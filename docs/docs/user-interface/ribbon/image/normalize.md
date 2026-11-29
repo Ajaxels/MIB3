@@ -26,6 +26,11 @@ Normalizes image intensities slice-by-slice across Z or time to reduce illuminat
 
 - **Automatic**: coefficients (mean and std) are computed from the data.
 - **Manual**: use the fixed target <span class="widget widget-edit">Mean</span> and <span class="widget widget-edit">Std</span> values.
+  Press <span class="widget widget-button">Measure</span> to take these values from the current dataset,
+  from the part selected in <span class="widget widget-dropdown">Target</span>; the image is not changed.
+  Then switch to another dataset and press <span class="widget widget-button">Normalize</span> to give it
+  the same intensities. Select one channel in <span class="widget widget-dropdown">Color channel</span>
+  before measuring.
 - **BasedOnSlice**: use the slice specified by <span class="widget widget-edit">Reference slice No</span> as the normalization reference.
 
 <span class="widget widget-dropdown">Color channel</span>: channels to normalize (`All channels`, `Shown channels`, or a specific channel).

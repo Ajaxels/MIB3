@@ -186,8 +186,8 @@ end
 
 % ---- Update the session settings with any Manual mode values ----
 if strcmp(obj.BatchOpt.Mode{1}, 'Manual')
-    obj.mibModel.sessionSettings.ContNorm.Mean = obj.BatchOpt.Mean;
-    obj.mibModel.sessionSettings.ContNorm.Std  = obj.BatchOpt.Std;
+    obj.mibModel.sessionSettings.ContNorm.Mean = obj.BatchOpt.Mean{1};
+    obj.mibModel.sessionSettings.ContNorm.Std  = obj.BatchOpt.Std{1};
 end
 
 % ---- Write action log ----

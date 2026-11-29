@@ -61,6 +61,7 @@ classdef ContrastNormalization < handle
         % --- External method file declarations ---
         gui_Callbacks(obj, source, event)
         continueBtn_Callback(obj, useBatchMode)
+        measureBtn_Callback(obj)
         options = normalizeZStack(obj, colorChannel, options)
         options = normalizeTimeSeries(obj, colorChannel, options)
         options = normalizeMaskedArea(obj, colorChannel, options)
@@ -293,7 +294,7 @@ classdef ContrastNormalization < handle
             %
             %      obj.updateContextualWidgets()
             %
-            % Enables ``Mean`` / ``Std`` only in Manual mode; ``ReferenceSliceNo``
+            % Enables ``Mean`` / ``Std`` and ``measureBtn`` only in Manual mode; ``ReferenceSliceNo``
             % only in BasedOnSlice mode; ``MaskLayer`` only for Masked area /
             % Background targets; ``TimeSeriesNormalization`` only for Time series.
 
@@ -307,6 +308,9 @@ classdef ContrastNormalization < handle
 
             h.Mean.Enable = matlab.lang.OnOffSwitchState(isManual);
             h.Std.Enable = matlab.lang.OnOffSwitchState(isManual);
+            if isfield(h, 'measureBtn')
+                h.measureBtn.Enable = matlab.lang.OnOffSwitchState(isManual);
+            end
             h.ReferenceSliceNo.Enable = matlab.lang.OnOffSwitchState(isBasedOnSlice);
             h.MaskLayer.Enable = matlab.lang.OnOffSwitchState(isMasked);
             h.TimeSeriesNormalization.Enable = matlab.lang.OnOffSwitchState(isTimeSeries);
@@ -330,7 +334,7 @@ classdef ContrastNormalization < handle
             h  = obj.view.handles;
             cb = @(src, evt) obj.gui_Callbacks(src, evt);
 
-            buttonTags = {'continueBtn', 'closeBtn', 'helpBtn'};
+            buttonTags = {'continueBtn', 'closeBtn', 'helpBtn', 'measureBtn'};
             for k = 1:numel(buttonTags)
                 if isfield(h, buttonTags{k})
                     h.(buttonTags{k}).ButtonPushedFcn = cb;

@@ -22,6 +22,9 @@ switch source.Tag
     case 'continueBtn'
         obj.continueBtn_Callback();
 
+    case 'measureBtn'
+        obj.measureBtn_Callback();
+
     case 'closeBtn'
         obj.closeWindow();
 

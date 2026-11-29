@@ -5778,7 +5778,12 @@
 <p><span class="widget widget-dropdown">Mode</span>:</p>
 <ul>
 <li><strong>Automatic</strong>: coefficients (mean and std) are computed from the data.</li>
-<li><strong>Manual</strong>: use the fixed target <span class="widget widget-edit">Mean</span> and <span class="widget widget-edit">Std</span> values.</li>
+<li><strong>Manual</strong>: use the fixed target <span class="widget widget-edit">Mean</span> and <span class="widget widget-edit">Std</span> values.
+  Press <span class="widget widget-button">Measure</span> to take these values from the current dataset,
+  from the part selected in <span class="widget widget-dropdown">Target</span>; the image is not changed.
+  Then switch to another dataset and press <span class="widget widget-button">Normalize</span> to give it
+  the same intensities. Select one channel in <span class="widget widget-dropdown">Color channel</span>
+  before measuring.</li>
 <li><strong>BasedOnSlice</strong>: use the slice specified by <span class="widget widget-edit">Reference slice No</span> as the normalization reference.</li>
 </ul>
 <p><span class="widget widget-dropdown">Color channel</span>: channels to normalize (<code>All channels</code>, <code>Shown channels</code>, or a specific channel).</p>
