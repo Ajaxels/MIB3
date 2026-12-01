@@ -273,6 +273,10 @@ Prefs.SegmTools.Superpixels.InvertWatershed = 1;
 Prefs.SegmTools.Superpixels.NoSLIC = 230;
 Prefs.SegmTools.Superpixels.CompactSLIC = 99;
 
+% ---------- Graphcut preferences ----------
+% [width height depth] in pixels of the local window of the 3D mode, centred on the view
+Prefs.SegmTools.Graphcut.LocalWindowSize = [768 768 128];
+
 % ---------- Segment-anything preferences ----------
 Prefs.SegmTools.SAM.samVersion = 'SAM2'; % use "SAM1" or "SAM2"
 Prefs.SegmTools.SAM1.linksFile = ['assets', filesep, 'json', filesep, 'sam_links.json'];     % location of sam_links.json file with SAM links settings, relative to MIB path!

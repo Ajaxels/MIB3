@@ -60,6 +60,20 @@ classdef Graphcut < handle
         % elapsed time of last segmentation (seconds); controls waitbar display
         timerElapsedMax
         % threshold (seconds): show waitbar when timerElapsed exceeds this
+        mibController
+        % handle to MibController (optional); needed to draw the outline of the local window
+        localWindowLast = []
+        % state of the last segmentation in the local window: struct with
+        %   .bounds - [x1 x2 y1 y2 z1 z2] of the window, in pixels of the dataset
+        %   .ownIds - ids of the supervoxels that the cut itself put into the object,
+        %             not those kept from the mask; in the same window they are not kept
+        localWindowOutline = []
+        % handle to the line that outlines the local window in the image view
+        localWindowCache = []
+        % what the local segmentation derives from the window and the graph only, kept
+        % while both stay the same (e.g. between real-time strokes): struct with .bounds
+        % (as localWindowLast.bounds), .localIds, .localSlic (uint32, window numbering),
+        % .isLabelled, .windowVoxels, .localGraph; cleared when the graph changes
     end
 
     events
@@ -93,7 +107,9 @@ classdef Graphcut < handle
                         obj.timerElapsed = toc;
                         fprintf('Elapsed time is %f seconds.\n', obj.timerElapsed);
                         notify(obj.mibModel, 'ShowMask');
-                    end 
+                    end
+                case {'ShowImage', 'AxesLimitsChanged'}
+                    obj.updateLocalWindowOutline();
             end
         end
 
@@ -102,20 +118,24 @@ classdef Graphcut < handle
     end
 
     methods
-        function obj = Graphcut(mibModel)
+        function obj = Graphcut(mibModel, mibController)
         % GRAPHCUT - Constructor; creates and shows the Graphcut segmentation window.
         %
         % Syntax:
         %   .. code-block:: matlab
         %
         %      controller = controllers.Graphcut(mibModel)
+        %      controller = controllers.Graphcut(mibModel, mibController)
         %
         % Input Arguments:
         %   - **mibModel** - handle to the ``MibModel`` instance
+        %   - **mibController** *(optional)* - handle to ``MibController``; without it the
+        %     local window of the 3D mode works but is not outlined in the image view
         %
         % Output Arguments:
         %   - **controller** - handle to the constructed ``Graphcut`` object
             obj.mibModel = mibModel;
+            if nargin > 1; obj.mibController = mibController; end
             obj.view.gui   = mibModel.mibGUI;
 
             id = obj.mibModel.getActiveId();
@@ -165,6 +185,8 @@ classdef Graphcut < handle
             obj.listener{1} = addlistener(obj.mibModel, 'UpdateGuiWidgets', @(s,e) obj.ViewListner_Callback2(obj, s, e));
             obj.listener{2} = addlistener(obj.mibModel, 'NewDataset',       @(s,e) obj.ViewListner_Callback2(obj, s, e));
             obj.listener{3} = addlistener(obj.mibModel, 'SetData',          @(s,e) obj.ViewListner_Callback2(obj, s, e));  % to update graphcut upon adding a seed
+            obj.listener{4} = addlistener(obj.mibModel, 'ShowImage',        @(s,e) obj.ViewListner_Callback2(obj, s, e));  % to move the outline of the local window
+            obj.listener{5} = addlistener(obj.mibModel, 'AxesLimitsChanged', @(s,e) obj.ViewListner_Callback2(obj, s, e));
 
             obj.view.gui.Visible = true;
         end
@@ -210,6 +232,10 @@ classdef Graphcut < handle
             handles.closeButton.ButtonPushedFcn              = @(~,~) obj.closeWindow();
             handles.recalculateGraph.ButtonPushedFcn         = @(~,~) obj.recalcGraph_Callback();
             handles.helpBtn.ButtonPushedFcn                  = @(~,~) obj.helpBtn_Callback();
+            handles.localWindowCheck.ValueChangedFcn         = @(~,~) obj.updateLocalWindowOutline();
+            handles.localWindowSettings.ButtonPushedFcn      = @(~,~) obj.localWindowSettings_Callback();
+            handles.localWindowSettings.Tooltip = sprintf('Size of the local window: %d x %d x %d pixels (width x height x depth)', ...
+                obj.mibModel.preferences.SegmTools.Graphcut.LocalWindowSize);
         end
 
         function helpBtn_Callback(obj)
@@ -229,6 +255,7 @@ classdef Graphcut < handle
             end
             if isvalid(obj.view.gui); delete(obj.view.gui); end
             for i = 1:numel(obj.listener); delete(obj.listener{i}); end
+            if ~isempty(obj.localWindowOutline) && isvalid(obj.localWindowOutline); delete(obj.localWindowOutline); end
             notify(obj, 'CloseEvent');
         end
 
@@ -245,6 +272,10 @@ classdef Graphcut < handle
                 obj.view.handles.mode3dRadio.Enable = 'on';
                 obj.view.handles.mode3dGridRadio.Enable = 'on';
             end
+            % the local window is cut from the graph of the 3D mode only
+            localWindowEnable = strcmp(obj.mode, 'mode3dRadio') && dataset.image.depth > 1;
+            obj.view.handles.localWindowCheck.Enable    = localWindowEnable;
+            obj.view.handles.localWindowSettings.Enable = localWindowEnable;
 
             % update color channel dropdown
             colorsNo = dataset.image.colors;
@@ -322,6 +353,8 @@ classdef Graphcut < handle
             obj.graphcut(1).Graph   = cell(1);
             obj.graphcut(1).grid    = struct;
             obj.graphcut(1).version = obj.graphcutVersion;
+            obj.localWindowLast = [];   % its supervoxel ids belong to the removed graph
+            obj.localWindowCache = [];
 
             superPixType = obj.view.handles.superpixTypePopup.Value;
             if strcmp(superPixType, 'SLIC')
@@ -586,11 +619,27 @@ classdef Graphcut < handle
             if obj.mibModel.preferences.System.DeveloperMode
                 fprintf('controllers.Graphcut.parforCheck_Callback: triggered\n');
             end
-            if obj.view.handles.parforCheck.Value
+            if obj.view.handles.parforCheck.Value && isempty(gcp('nocreate'))
+                % the dialog keeps the window from starting a calculation while the pool
+                % starts: until parpool returns gcp('nocreate') is empty, and a second
+                % parpool fails; parpool cannot stop midway, Cancel is checked once it returns
                 nWorkers = obj.mibModel.preferences.System.cpuParallelLimit;
-                if isempty(gcp('nocreate'))
-                    parpool(nWorkers);
+                progressBar = uiprogressdlg(obj.view.gui, 'Title', 'Parallel pool', ...
+                    'Message', sprintf('Starting a parallel pool of %d workers...', nWorkers), ...
+                    'Indeterminate', 'on', 'Cancelable', 'on');
+                try
+                    pool = parpool(nWorkers);
+                    if progressBar.CancelRequested
+                        delete(pool);
+                        obj.view.handles.parforCheck.Value = false;
+                    end
+                catch startError
+                    delete(progressBar);
+                    obj.view.handles.parforCheck.Value = false;
+                    utils.dlgs.showErrorDialog(obj.view.gui, startError, 'Parallel pool');
+                    return;
                 end
+                delete(progressBar);
             end
         end
 
@@ -600,6 +649,60 @@ classdef Graphcut < handle
         % Reads object/background seeds from the labels layer, builds the data term,
         % calls ``maxflow_v222``, and writes the resulting mask - either incrementally
         % (when ``shownLabelObj`` is already set) or in full.
+        %
+        % **Local window** (3D mode with ``localWindowCheck`` ticked): the cut runs only
+        % in the window of :func:`getLocalWindow`, W x H x D pixels around the centre of
+        % the view and the current slice, on the graph calculated for the whole sub-area:
+        %
+        % - the nodes are the supervoxels that have at least one voxel in the window,
+        %   renumbered ``1..n``; the graph is ``Graph{1}(localIds, localIds)``, so the
+        %   edge weights are those of the whole volume (normalised by its range of edge
+        %   values and its mean contact size), not recalculated for the window
+        % - the seeds are those of the labels inside the window; seeds outside it are
+        %   ignored. Unseeded supervoxels, also those cut by the edge of the window, get
+        %   the neutral data term 0.5 / 0.5. Because of that a window **without a
+        %   background seed** would become object as a whole: it is refused, the mask
+        %   is not changed, and a warning asks to start the segmentation in the window
+        %   with a background seed (also in real-time mode, where the first object
+        %   stroke triggers it)
+        % - a supervoxel with masked voxels inside the window is **kept**: fixed to the
+        %   object like a seed, so that a part segmented from another window stays. Any
+        %   masked voxel counts, so that a supervoxel cut by the edge of an earlier window
+        %   (written only up to that edge) is completed, not cleared: the result has no
+        %   notches along old window edges. The mask is read, not a stored state, so an
+        %   undo or a manual edit of the mask counts. Not kept:
+        %
+        %   - in the same window as the previous local cut (``localWindowLast.bounds``),
+        %     the supervoxels that this cut itself added (``localWindowLast.ownIds``);
+        %     otherwise every result would hold itself, and erasing a seed or a
+        %     background seed on a leak would change nothing
+        %   - every connected group of kept supervoxels (connected by edges of the
+        %     window graph) with a background seed on a supervoxel that is more than
+        %     half masked: the whole group is decided by the cut again, so one
+        %     background seed on a kept object removes it when it has no object seed in
+        %     the window. A background seed on a supervoxel of the rim that is only
+        %     partly masked removes that supervoxel only (seeds override the keep)
+        %
+        %   A soft pull towards the object was tried first and rejected (offline check
+        %   ``development/graphcut/checkLocalWindow.m``, 2026-12-01): the edge weights
+        %   span many orders of magnitude (``exp(-E / range * factor)``), so no pull
+        %   strength both kept an unseeded object and let one background seed remove it
+        % - the mask is written inside the window only, the mask outside stays;
+        %   ``segmentBtn_Callback`` backs up only the window. Only the voxels that
+        %   changed are written (``PixelIdxList``), nothing when none changed
+        % - speed: the numbering of the supervoxels of the window, their voxel counts
+        %   and the window graph depend only on the window and the graph, and are kept
+        %   in ``localWindowCache`` while both stay the same, so a real-time stroke reads
+        %   only the labels and the mask of the window. The numbering uses a presence
+        %   vector instead of ``unique`` (no sort). With *Developer mode* on, every cut
+        %   prints its times (read, prepare, maxflow, write) in the command window
+        % - binned graphs: labels and mask are resized to the binned window with
+        %   ``'nearest'`` and the result back to the full-resolution window
+        % - XY orientation only; a graph whose ``slic`` does not have the size of the
+        %   sub-area and binning fields is refused with a message
+        %
+        % ``shownLabelObj``, ``seedObj``, ``seedBg`` and ``PixelIdxList`` are not used
+        % in the local window.
             id = obj.mibModel.getActiveId();
             dataset = obj.mibModel.I{id};
             bgMaterialId   = find(strcmp(obj.view.handles.backgroundMaterialPopup.Items, obj.view.handles.backgroundMaterialPopup.Value));
@@ -829,6 +932,167 @@ classdef Graphcut < handle
                     end
                     index = index + 1;
                 end
+                singleToolScores = 4;
+
+            elseif strcmp(obj.mode, 'mode3dRadio') && obj.view.handles.localWindowCheck.Value
+                % local window: the cut runs only on the supervoxels inside the window,
+                % with the part of the graph of the whole volume that links them
+                timerStart = tic;
+                window = obj.getLocalWindow();
+                if isempty(window)
+                    if ~isempty(progressBar); delete(progressBar); end
+                    utils.dlgs.showErrorDialog(obj.view.gui, ...
+                        sprintf('The local window works in the XY orientation only.\nPlease switch to XY or untick "use local window".'), ...
+                        'Local window');
+                    return;
+                end
+                if ~isequal(size(obj.graphcut(1).slic, 1:3), window.gridSize)
+                    if ~isempty(progressBar); delete(progressBar); end
+                    utils.dlgs.showErrorDialog(obj.view.gui, ...
+                        sprintf(['The supervoxels do not match the sub-area and binning fields.\n' ...
+                        'Please press the Superpixels/Graph button to calculate them again.']), ...
+                        'Local window');
+                    return;
+                end
+                windowOptions.x = window.x;
+                windowOptions.y = window.y;
+                windowOptions.z = window.z;
+                windowOptions.blockModeSwitch = 0;
+                windowBounds = [window.x window.y window.z];
+
+                if ~isempty(progressBar); progressBar.Value = 0.1; progressBar.Message = 'Reading the local window...'; end
+                seedImg = cell2mat(obj.mibModel.getData3D('labels', [], 3, [], windowOptions));
+                maskFull = cell2mat(obj.mibModel.getData3D('mask', [], 3, [], windowOptions)) > 0;   % full resolution, to find the changed voxels
+                maskImg = maskFull;
+
+                % the supervoxels of the window, numbered 1..numNodes (0, the lines of
+                % graphs made with dilation 'post', stays 0), their voxel counts and the
+                % part of the graph that links them; they depend only on the window and
+                % the graph, so they are kept while both stay the same (real-time strokes)
+                cache = obj.localWindowCache;
+                if isempty(cache) || ~isequal(cache.bounds, windowBounds)
+                    slicWindow = obj.graphcut(1).slic(window.rows(1):window.rows(2), window.columns(1):window.columns(2), ...
+                        window.slices(1):window.slices(2));
+                    maxLabel = max(double(obj.graphcut(1).noPix), double(max(slicWindow, [], 'all')));
+                    isPresent = false(maxLabel + 1, 1);
+                    isPresent(double(slicWindow(:)) + 1) = true;    % faster than unique: no sorting
+                    isPresent(1) = false;
+                    cache.localIds = find(isPresent) - 1;
+                    numNodes = numel(cache.localIds);
+                    globalToLocal = zeros(maxLabel + 1, 1, 'uint32');
+                    globalToLocal(cache.localIds + 1) = 1:numNodes;
+                    cache.localSlic = globalToLocal(double(slicWindow) + 1);
+                    clear slicWindow globalToLocal isPresent
+                    cache.isLabelled = cache.localSlic > 0;
+                    cache.windowVoxels = accumarray(double(cache.localSlic(cache.isLabelled)), 1, [numNodes 1]);
+                    cache.localGraph = obj.graphcut(1).Graph{1}(cache.localIds, cache.localIds);
+                    cache.bounds = windowBounds;
+                    obj.localWindowCache = cache;
+                end
+                localIds   = cache.localIds;
+                localSlic  = cache.localSlic;
+                isLabelled = cache.isLabelled;
+                localGraph = cache.localGraph;
+                numNodes   = numel(localIds);
+                if numNodes == 0
+                    if ~isempty(progressBar); delete(progressBar); end
+                    return;
+                end
+                if binVal(1) ~= 1 || binVal(2) ~= 1
+                    resizeOptions.height = size(localSlic, 1);
+                    resizeOptions.width  = size(localSlic, 2);
+                    resizeOptions.depth  = size(localSlic, 3);
+                    resizeOptions.method = 'nearest';
+                    seedImg = utils.resizeImage3d(seedImg, [], resizeOptions);
+                    maskImg = utils.resizeImage3d(uint8(maskFull), [], resizeOptions) > 0;
+                end
+                timeRead = toc(timerStart);
+
+                % seeds of the window only
+                labelObj = double(unique(localSlic(isLabelled & seedImg == seedMaterialId)));
+                if noMaterials == 2
+                    labelBg = double(unique(localSlic(isLabelled & seedImg == bgMaterialId)));
+                else
+                    labelBg = double(unique(localSlic(isLabelled & ~ismember(seedImg, [0 seedMaterialId]))));
+                end
+                if isempty(labelBg)
+                    % with the neutral data term nothing pulls towards the background:
+                    % the cut would put the whole window into the object
+                    if ~isempty(progressBar); delete(progressBar); end
+                    dlgOpt.MsgBoxOnly = true;
+                    dlgOpt.WindowHeight = 180;
+                    dlgOpt.Icon = 'puffin_warning';
+                    utils.dlgs.inputUniversalDlg(obj.view.gui, '', {''}, ...
+                        {sprintf(['Please start the segmentation in the local window by placing a background seed.\n\n' ...
+                        'Without a background seed the whole window would become the object, so the mask was not changed.'])}, ...
+                        'Local window', dlgOpt);
+                    return;
+                end
+                labelObj(ismember(labelObj, labelBg)) = [];
+
+                % supervoxels with masked voxels are kept: fixed to the object, so that a
+                % part segmented from another window stays, and one cut by the edge of an
+                % earlier window is completed instead of cleared. Not kept: the own result
+                % of the previous cut in this same window (erasing a seed or fixing a leak
+                % works as in the 3D mode), and every connected group of kept supervoxels
+                % with a background seed on a mostly masked supervoxel (the cut decides the
+                % group again); a seed just outside the rim releases nothing
+                isMaskedVoxel = isLabelled & maskImg;
+                maskedVoxels = accumarray(double(localSlic(isMaskedVoxel)), 1, [numNodes 1]);
+                isKept = maskedVoxels > 0;
+                isMostlyMasked = maskedVoxels > cache.windowVoxels / 2;
+                if ~isempty(obj.localWindowLast) && isequal(obj.localWindowLast.bounds, windowBounds)
+                    isKept(ismember(localIds, obj.localWindowLast.ownIds)) = false;
+                end
+                keptNodes = find(isKept);
+                if ~isempty(keptNodes)
+                    keptGroup = conncomp(graph(localGraph(keptNodes, keptNodes)));
+                    isReleasing = ismember(keptNodes, labelBg) & isMostlyMasked(keptNodes);
+                    releasedGroups = unique(keptGroup(isReleasing));
+                    isKept(keptNodes(ismember(keptGroup, releasedGroups))) = false;
+                end
+
+                if ~isempty(progressBar); progressBar.Value = 0.45; progressBar.Message = 'Generating data term...'; end
+                T = zeros([numNodes, 2]) + 0.5;
+                T(isKept,   1) = 0;       T(isKept,   2) = 999999;
+                T(labelObj, 1) = 0;       T(labelObj, 2) = 999999;
+                T(labelBg,  1) = 999999;  T(labelBg,  2) = 0;
+                timePrepare = toc(timerStart) - timeRead;
+
+                if ~isempty(progressBar); progressBar.Value = 0.55; progressBar.Message = 'Doing maxflow/mincut...'; end
+                [~, labels] = maxflow_v222(localGraph, sparse(T));
+                timeCut = toc(timerStart) - timeRead - timePrepare;
+
+                if ~isempty(progressBar); progressBar.Value = 0.75; progressBar.Message = 'Generating the mask...'; end
+                isObject = [false; labels(:) > 0];
+                Mask = isObject(localSlic + 1);
+                Mask(seedImg == bgMaterialId) = false;
+                if strcmp(obj.graphcut(1).superPixType, 'Watershed') && strcmp(obj.graphcut(1).dilateMode, 'post')
+                    Mask = imdilate(Mask, ones([3 3 3]));
+                end
+                if binVal(1) ~= 1 || binVal(2) ~= 1
+                    resizeOptions.width  = window.x(2) - window.x(1) + 1;
+                    resizeOptions.height = window.y(2) - window.y(1) + 1;
+                    resizeOptions.depth  = window.z(2) - window.z(1) + 1;
+                    resizeOptions.method = 'nearest';
+                    Mask = utils.resizeImage3d(uint8(Mask), [], resizeOptions) > 0;
+                end
+                % only the voxels that changed are written, as in the incremental update
+                % of the other 3D modes; nothing is written when the result is the same
+                changedIndices = find(Mask ~= maskFull);
+                if ~isempty(changedIndices)
+                    setDataOpt = struct();
+                    setDataOpt.PixelIdxList = dataset.convertPixelIdxListCrop2Full(changedIndices, windowOptions);
+                    obj.mibModel.setData3D(uint8(Mask(changedIndices)), 'mask', [], [], [], setDataOpt);
+                end
+                timeWrite = toc(timerStart) - timeRead - timePrepare - timeCut;
+                if obj.mibModel.preferences.System.DeveloperMode
+                    fprintf(['Graphcut local window: %d supervoxels, %d voxels changed | read %.3f s, prepare %.3f s, ' ...
+                        'maxflow %.3f s, write %.3f s\n'], numNodes, numel(changedIndices), timeRead, timePrepare, timeCut, timeWrite);
+                end
+
+                obj.localWindowLast.bounds = windowBounds;
+                obj.localWindowLast.ownIds = setdiff(localIds(labels(:) > 0), localIds(isKept));
                 singleToolScores = 4;
 
             else    % 3D modes
@@ -1234,6 +1498,24 @@ classdef Graphcut < handle
                     parLoopOptions.waitbar         = [];
                     parLoopOptions.tilesX          = tilesX;
                     parLoopOptions.tilesY          = tilesY;
+                    % 3D mode, parallel checkbox: the Watershed runs in blocks on the pool
+                    % (utils.labelsInBlocks), SLIC as well (without lines between the
+                    % blocks), both in calcSupervoxels; the grid mode keeps its parfor over tiles
+                    parLoopOptions.pool            = [];
+                    if strcmp(obj.mode, 'mode3dRadio') && obj.view.handles.parforCheck.Value
+                        parLoopOptions.pool = gcp('nocreate');
+                        if isempty(parLoopOptions.pool)
+                            progressBar.Message = 'Starting the parallel pool...';
+                            try
+                                parLoopOptions.pool = parpool(obj.mibModel.preferences.System.cpuParallelLimit);
+                            catch startError
+                                % for example a pool still starting from the Home ribbon
+                                delete(progressBar);
+                                utils.dlgs.showErrorDialog(obj.view.gui, startError, 'Parallel pool');
+                                return;
+                            end
+                        end
+                    end
 
                     Graphcut = obj.graphcut;
                     img      = cell([numel(obj.graphcut(1).grid.bb), 1]);
@@ -1937,6 +2219,10 @@ classdef Graphcut < handle
             obj.view.handles.chopZedit.Enable    = 'off';
             obj.view.handles.parforCheck.Enable  = 'off';
             obj.view.handles.segmentAllBtn.Enable = 'off';
+            % the local window is cut from the graph of the 3D mode only
+            obj.view.handles.localWindowCheck.Enable    = obj.view.handles.mode3dRadio.Value;
+            obj.view.handles.localWindowSettings.Enable = obj.view.handles.mode3dRadio.Value;
+            obj.updateLocalWindowOutline();
 
             if strcmp(obj.view.handles.superpixTypePopup.Value, 'SLIC')
                 obj.view.handles.superpixelEdit.Value           = obj.slicSize;
@@ -1945,6 +2231,8 @@ classdef Graphcut < handle
                 if obj.view.handles.mode3dRadio.Value
                     obj.view.handles.chopXedit.Enable = 'on';
                     obj.view.handles.chopYedit.Enable = 'on';
+                    % 3D mode: SLIC and the graph run in blocks on the parallel pool
+                    obj.view.handles.parforCheck.Enable = 'on';
                 end
                 obj.view.handles.superpixelSize.Text    = sprintf('Size of superpixels');
                 obj.view.handles.superpixelSize.Tooltip = 'set approximate size of each superpixel (2D) or supervoxel (3D); smaller gives better segmentation but slower';
@@ -1956,6 +2244,10 @@ classdef Graphcut < handle
                 obj.view.handles.superpixelSize.Text    = sprintf('Reduce superpixels number');
                 obj.view.handles.superpixelSize.Tooltip = 'reduce oversegmentation; higher number gives bigger superpixels';
                 obj.view.handles.superpixelEdit.Tooltip = 'reduce oversegmentation; higher number gives bigger superpixels';
+                % 3D mode: the watershed runs in blocks on the parallel pool
+                if obj.view.handles.mode3dRadio.Value
+                    obj.view.handles.parforCheck.Enable = 'on';
+                end
             end
 
             if obj.view.handles.mode3dGridRadio.Value
@@ -1964,6 +2256,10 @@ classdef Graphcut < handle
                 obj.view.handles.chopZedit.Enable    = 'on';
                 obj.view.handles.parforCheck.Enable  = 'on';
                 obj.view.handles.segmentAllBtn.Enable = 'on';
+                obj.view.handles.parforCheck.Tooltip = 'Calculate the subvolumes of the grid at the same time on the parallel pool';
+            else
+                obj.view.handles.parforCheck.Tooltip = ['Calculate superpixels and graph in blocks on the parallel pool: ' ...
+                    'several times faster, a few superpixels at the block borders differ'];
             end
 
             if ~strcmp(parameter, 'keep')
@@ -2016,6 +2312,7 @@ classdef Graphcut < handle
                 progressBar = uiprogressdlg(obj.view.gui, 'Value', 0, 'Message', 'Calculating boundary weights...', 'Title', 'Recalculating graph', 'Indeterminate', true);
             end
 
+            obj.localWindowCache = [];   % holds a part of the graph that is rebuilt here
             weightByContact = isfield(obj.view.handles, 'weightByContactCheck') && obj.view.handles.weightByContactCheck.Value;
             missingArea = false;
             for graphId = 1:numel(obj.graphcut)
@@ -2069,6 +2366,176 @@ classdef Graphcut < handle
                     sprintf(['The graph has no contact sizes: it was calculated with an older version of MIB.\n' ...
                     'The edges are not weighted by contact size. Press Calculate Superpixels to calculate them.']), ...
                     'Contact sizes missing');
+            end
+        end
+
+        function localWindowSettings_Callback(obj)
+        % LOCALWINDOWSETTINGS_CALLBACK - Ask for the size of the local window of the 3D mode.
+        %
+        % Syntax:
+        %   .. code-block:: matlab
+        %
+        %      obj.localWindowSettings_Callback()
+        %
+        % Opens a dialog with the width, height and depth of the window, in pixels of
+        % the dataset at full resolution (before binning), and stores them in
+        % ``obj.localWindowSize`` as ``[width height depth]``. Each value is limited to
+        % ``1`` .. the size of the dataset in that dimension; a stored size larger than
+        % the current dataset is shown clipped to it. Cancel keeps the previous size.
+        % The tooltip of the settings button shows the size.
+        %
+        % Changing the size does not touch the superpixels or the graph: the window is
+        % cut from the graph of the 3D mode at every segmentation, when
+        % ``localWindowCheck`` is ticked.
+            if obj.mibModel.preferences.System.DeveloperMode
+                fprintf('controllers.Graphcut.localWindowSettings_Callback: triggered\n');
+            end
+            id = obj.mibModel.getActiveId();
+            [height, width, depth] = obj.mibModel.I{id}.getDatasetDimensions('selection', 3, []);
+            datasetSize = [width height depth];
+            windowSize = min(obj.mibModel.preferences.SegmTools.Graphcut.LocalWindowSize, datasetSize);
+
+            prompts = {'Width (X), pixels:'; 'Height (Y), pixels:'; 'Depth (Z), slices:'};
+            defAns = cell(3, 1);
+            for dimension = 1:3
+                defAns{dimension} = struct('Spinner', true, 'Value', windowSize(dimension), ...
+                    'Limits', [1 datasetSize(dimension)], 'Step', 1, 'Round', true);
+            end
+            dlgOpt.LabelPosition = 'left';
+            dlgOpt.Focus = 1;
+            dlgOpt.HeaderLines = 2;
+            answer = utils.dlgs.inputUniversalDlg(obj.view.gui, ...
+                'Size of the local window, centred on the middle of the view and the current slice', ...
+                prompts, defAns, 'Local window', dlgOpt);
+            if isempty(answer); return; end
+
+            obj.mibModel.preferences.SegmTools.Graphcut.LocalWindowSize = round([answer{:}]);
+            obj.view.handles.localWindowSettings.Tooltip = ...
+                sprintf('Size of the local window: %d x %d x %d pixels (width x height x depth)', ...
+                obj.mibModel.preferences.SegmTools.Graphcut.LocalWindowSize);
+            obj.updateLocalWindowOutline();
+        end
+
+        function window = getLocalWindow(obj)
+        % GETLOCALWINDOW - Position of the local window of the 3D mode around the centre of the view.
+        %
+        % Syntax:
+        %   .. code-block:: matlab
+        %
+        %      window = obj.getLocalWindow()
+        %
+        % Output Arguments:
+        %   - **window** - ``[]`` when the view is not in the XY orientation, otherwise a
+        %     struct with:
+        %
+        %     - ``.x``, ``.y``, ``.z`` - ``[first last]`` of the window in pixels of the
+        %       dataset (full resolution), for ``getData3D``, ``setData3D`` and ``backup``
+        %     - ``.columns``, ``.rows``, ``.slices`` - ``[first last]`` of the window in
+        %       the supervoxel array ``obj.graphcut(1).slic`` (binned)
+        %     - ``.gridSize`` - ``[height width depth]`` that ``slic`` must have for the
+        %       current sub-area and binning
+        %
+        % The window has the size of ``preferences.SegmTools.Graphcut.LocalWindowSize``
+        % (``[width height depth]``, full-resolution pixels) and is centred on the centre
+        % of the view (``getAxesLimits``) and the current slice. It is placed inside the
+        % sub-area of the graph (the X / Y / Z fields): near its edge the window is
+        % shifted inwards so that it keeps its size, and it is clipped only when the
+        % sub-area is smaller than the window. The centre of the view may lie outside
+        % the sub-area; the window is then the part of the sub-area nearest to it.
+        %
+        % The window is placed on the binned grid of ``slic`` first and the
+        % full-resolution range is derived from it, so that the two describe the same
+        % region. The grid has ``ceil(size / bin)`` elements per dimension, as in
+        % ``superpixelsBtn_Callback``; when the size is not a multiple of the bin, one
+        % element covers ``size / ceil(size / bin)`` pixels, and the full-resolution
+        % edges are rounded down from that, which can differ by one pixel from the
+        % resizing of the whole volume.
+        %
+        % Needs no graph: it reads the sub-area and binning fields, so the outline can
+        % be shown before the supervoxels are calculated.
+            window = [];
+            id = obj.mibModel.getActiveId();
+            dataset = obj.mibModel.I{id};
+            if dataset.orientation ~= 3; return; end
+
+            areaX  = str2num(obj.view.handles.xSubareaEdit.Value); %#ok<ST2NM>
+            areaY  = str2num(obj.view.handles.ySubareaEdit.Value); %#ok<ST2NM>
+            areaZ  = str2num(obj.view.handles.zSubareaEdit.Value); %#ok<ST2NM>
+            binVal = str2num(obj.view.handles.binSubareaEdit.Value); %#ok<ST2NM>
+            areaFirst = [min(areaX) min(areaY) min(areaZ)];
+            areaSize  = [max(areaX) max(areaY) max(areaZ)] - areaFirst + 1;
+            gridSize  = ceil(areaSize ./ [binVal(1) binVal(1) binVal(2)]);   % [width height depth] of slic
+            pixelsPerCell = areaSize ./ gridSize;    % full-resolution pixels per element of slic
+
+            [axesX, axesY] = obj.mibModel.getAxesLimits();
+            centre = [mean(axesX), mean(axesY), dataset.slices{3}(1)] - areaFirst + 1;    % in the sub-area
+            windowCells = round(obj.mibModel.preferences.SegmTools.Graphcut.LocalWindowSize ./ pixelsPerCell);
+            windowCells = min(gridSize, max(1, windowCells));
+            firstCell = floor(centre ./ pixelsPerCell - windowCells / 2) + 1;
+            firstCell = min(max(firstCell, 1), gridSize - windowCells + 1);    % shifted inside the sub-area
+            lastCell  = firstCell + windowCells - 1;
+            firstPixel = floor((firstCell - 1) .* pixelsPerCell) + areaFirst;
+            lastPixel  = floor(lastCell .* pixelsPerCell) + areaFirst - 1;
+
+            window.x = [firstPixel(1) lastPixel(1)];
+            window.y = [firstPixel(2) lastPixel(2)];
+            window.z = [firstPixel(3) lastPixel(3)];
+            window.columns = [firstCell(1) lastCell(1)];
+            window.rows    = [firstCell(2) lastCell(2)];
+            window.slices  = [firstCell(3) lastCell(3)];
+            window.gridSize = gridSize([2 1 3]);
+        end
+
+        function updateLocalWindowOutline(obj)
+        % UPDATELOCALWINDOWOUTLINE - Draw, move or hide the outline of the local window in the image view.
+        %
+        % Syntax:
+        %   .. code-block:: matlab
+        %
+        %      obj.updateLocalWindowOutline()
+        %
+        % The outline is a dashed yellow line (tag ``hideDuringPan``) on the image
+        % axes of the active panel, around the window of :func:`getLocalWindow`. It is
+        % shown while the 3D mode is selected, ``localWindowCheck`` is ticked and the view
+        % is in the XY orientation, and hidden otherwise. Called on ``ShowImage`` and
+        % ``AxesLimitsChanged`` (the axes coordinates change with zoom and pan), on a mode
+        % change, from the checkbox and after the size dialog. The line takes no mouse
+        % clicks (``PickableParts = 'none'``), so the brush works through it, and
+        % ``showImage`` does not delete it, because it removes only the overlays tagged
+        % ``roi`` and ``measurements``. A pan changes the coordinate system of the axes
+        % without an event: ``MibImageDocument.gui_WindowButtonDownFcn`` hides every
+        % object tagged ``hideDuringPan`` when the pan starts, and the
+        % ``AxesLimitsChanged`` notified after the pan shows it again at the new
+        % position. Without ``obj.mibController`` nothing is drawn.
+            if isempty(obj.mibController) || ~isvalid(obj.mibController); return; end
+            window = [];
+            if strcmp(obj.mode, 'mode3dRadio') && obj.view.handles.localWindowCheck.Value
+                window = obj.getLocalWindow();
+            end
+            imViewAxes = [];
+            selectedSet = obj.mibModel.Sets.selectedSet;
+            if numel(obj.mibController.cImageDoc) >= selectedSet && ~isempty(obj.mibController.cImageDoc{selectedSet})
+                imViewAxes = obj.mibController.cImageDoc{selectedSet}.handles.imViewAxes;
+            end
+            if isempty(window) || isempty(imViewAxes) || ~isgraphics(imViewAxes)
+                if ~isempty(obj.localWindowOutline) && isvalid(obj.localWindowOutline)
+                    obj.localWindowOutline.Visible = 'off';
+                end
+                return;
+            end
+
+            % the first and last pixel of the window; their outer edges are at first-1 and last
+            [edgeX, edgeY] = obj.mibModel.convertDataToMouseCoordinates(window.x - [1 0], window.y - [1 0], 'shown');
+            outlineX = edgeX([1 2 2 1 1]);
+            outlineY = edgeY([1 1 2 2 1]);
+            if isempty(obj.localWindowOutline) || ~isvalid(obj.localWindowOutline) || obj.localWindowOutline.Parent ~= imViewAxes
+                if ~isempty(obj.localWindowOutline) && isvalid(obj.localWindowOutline); delete(obj.localWindowOutline); end
+                obj.localWindowOutline = line(imViewAxes, outlineX, outlineY, 'Color', [1 1 0], 'LineStyle', '--', ...
+                    'LineWidth', 1.5, 'HitTest', 'off', 'PickableParts', 'none', 'Tag', 'hideDuringPan');
+            else
+                obj.localWindowOutline.XData = outlineX;
+                obj.localWindowOutline.YData = outlineY;
+                obj.localWindowOutline.Visible = 'on';
             end
         end
 
@@ -2133,7 +2600,17 @@ classdef Graphcut < handle
             end
             id = obj.mibModel.getActiveId();
             tic
-            if ~strcmp(obj.mode, 'mode2dCurrentRadio')
+            window = [];
+            if strcmp(obj.mode, 'mode3dRadio') && obj.view.handles.localWindowCheck.Value
+                window = obj.getLocalWindow();
+            end
+            if ~isempty(window)
+                % the local segmentation writes only the window: store only the window
+                backupOptions.x = window.x;
+                backupOptions.y = window.y;
+                backupOptions.z = window.z;
+                obj.mibModel.backup('mask', 1, backupOptions);
+            elseif ~strcmp(obj.mode, 'mode2dCurrentRadio')
                 obj.mibModel.backup('mask', 1);
             else
                 obj.mibModel.backup('mask', 0);

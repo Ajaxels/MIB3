@@ -120,6 +120,13 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
           several rows at once
         - a model with up to 255 objects is rendered with the exact color of every object; models with
           more objects still cycle the colors
+    - **Graphcut, 3D volume mode**:
+        - **use local window**: every segmentation looks only at a box around the centre of the
+          view, so segmenting object after object in a large volume stays fast; objects segmented
+          earlier stay in the mask.
+          See [Local window](../../user-interface/ribbon/tools/tools-graphcut.md#local-window)
+        - **parallel**: the supervoxels and the graph are calculated on several CPU cores, for both
+          SLIC and Watershed; with 12 cores about 5 times faster for SLIC and 8 times for Watershed
     - **Fixes**:
         - Resize dataset: the Selection and Mask layers of a dataset with an instance model follow the
           new size, which previously caused an error when the resized image was displayed

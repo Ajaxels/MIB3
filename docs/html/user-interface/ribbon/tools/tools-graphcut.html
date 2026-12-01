@@ -2840,6 +2840,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Mode panel">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#local-window" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Local window
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -5643,6 +5660,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Mode panel">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#local-window" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Local window
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -5917,7 +5951,14 @@ Precomputing superpixels requires initial processing time but accelerates subseq
 <ul>
 <li><span class="widget widget-radio">2D, current slice only</span> — segments only the current slice in the <a href="../../image-document/index.html">Image View panel</a></li>
 <li><span class="widget widget-radio">2D, slice-by-slice</span> — applies 2D segmentation to each slice individually</li>
-<li><span class="widget widget-radio">3D, volume</span> — performs 3D segmentation on the entire dataset or a subarea (see <em>Subarea panel</em> below)</li>
+<li><span class="widget widget-radio">3D, volume</span> — performs 3D segmentation on the entire dataset or a subarea (see <em>Subarea panel</em> below)<ul>
+<li><label class="widget widget-checkbox">use local window</label> - every segmentation runs only
+  in a box around the centre of the <a href="../../image-document/index.html">Image View panel</a> instead of
+  the whole volume; see <a href="#local-window">Local window</a> below</li>
+<li><span class="widget widget-button">S</span> - sets the width, height and depth of the box, in
+  pixels of the dataset</li>
+</ul>
+</li>
 <li><span class="widget widget-radio">3D, volume, grid</span> — segments a large dataset by dividing it
   into subvolumes (defined by <em>Chop</em> fields); the subvolume centred in
   the <a href="../../image-document/index.html">Image View panel</a> is processed
@@ -5927,6 +5968,31 @@ Precomputing superpixels requires initial processing time but accelerates subseq
 </ul>
 <div class="clear-float"></div>
 
+<h3 id="local-window">Local window<a class="headerlink" href="#local-window" title="Permanent link">&para;</a></h3>
+<p>On a large dataset the objects of interest, for example nuclei or mitochondria, are usually much
+smaller than the whole volume. With <label class="widget widget-checkbox">use local window</label>
+the supervoxels are calculated once for the whole volume, but every segmentation looks only at what
+is around you: a box centred on the middle of the image view and on the current slice, outlined with
+a yellow dashed line. Only the seeds inside the box are used and only the mask inside the box
+changes, so each segmentation stays fast and <label class="widget widget-checkbox">Auto update</label>
+can be used on datasets that are too large for it otherwise.</p>
+<ol>
+<li>Select <span class="widget widget-radio">3D, volume</span>, tick
+   <label class="widget widget-checkbox">use local window</label> and press
+   <span class="widget widget-button">Calculate Superpixels</span> as usual</li>
+<li>Move the view to an object</li>
+<li>Paint a <em>Background</em> seed next to the object first, then <em>Object</em> seeds inside it, and press
+   <span class="widget widget-button">Segment</span> (or use <label class="widget widget-checkbox">Auto update</label>)</li>
+<li>Move the view to the next object and repeat. Objects segmented earlier stay in the mask,
+   also where the new box covers them</li>
+</ol>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Every new position of the box needs a <em>Background</em> seed inside it. Without one, the whole box
+would become the object, so the tool shows a warning and does not change the mask.</p>
+</div>
+<p>To remove a part of the mask that was segmented earlier, paint a <em>Background</em> seed on it and
+segment again.</p>
 <hr />
 <h2 id="subarea-panel">Subarea panel<a class="headerlink" href="#subarea-panel" title="Permanent link">&para;</a></h2>
 <p>The <em>Subarea panel</em> defines a dataset subset for processing, useful for large datasets or binning.</p>
@@ -5981,8 +6047,15 @@ Watershed excels for boundary-defined objects.</p>
   <em>3D, volume, grid</em> mode. Also controls SLIC supervoxel grid tiling.</li>
 <li><label class="widget widget-checkbox">autosave</label>: automatically prompts to save the graphcut
   structure to disk (<code>*.graph</code>) after superpixels are computed.</li>
-<li><label class="widget widget-checkbox">parallel</label>: enables parallel processing (parfor)
-  for Watershed clustering in <em>3D, volume, grid</em> mode. Starts a parallel pool if not already running.</li>
+<li><label class="widget widget-checkbox">parallel</label>: calculates the supervoxels and the graph on
+  several CPU cores at once, which is several times faster on a large dataset. Ticking it starts a
+  parallel pool if one is not running.<ul>
+<li><em>3D, volume</em>: the volume is split into blocks, at least one per CPU core.
+  A few supervoxels at the borders between blocks can differ from those calculated
+  without this option, which changes the segmentation very little.</li>
+<li><em>3D, volume, grid</em>: the subvolumes are calculated at the same time.</li>
+</ul>
+</li>
 <li><label class="widget widget-checkbox">use PixelIdxList</label>: pre-computes pixel index lists
   per superpixel. Speeds up mask updates at the cost of extra memory.</li>
 <li><span class="widget widget-button">Preview superpixels</span>: overlays the computed superpixel

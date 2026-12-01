@@ -31,7 +31,7 @@ switch mode
     case sprintf('Global\nthresholding')        % obj.handles.ribbonTools.globalthres
         obj.mibController.startController('controllers.GlobalThresholding');
     case 'Graphcut'        % obj.handles.ribbonTools.graphcut
-        obj.mibController.startController('controllers.Graphcut');
+        obj.mibController.startController('controllers.Graphcut', obj.mibController);
     case {'Measure tool', sprintf('Measure\ntool')}   % obj.handles.ribbonTools.measureTool
         obj.mibController.measureLength('tool');        % measure tool starts from measureLength
     case 'Line measure'   % obj.handles.ribbonTools.measure or obj.handles.ribbonTools.measureLine

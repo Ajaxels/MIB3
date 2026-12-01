@@ -332,6 +332,10 @@ if ~isfield(obj.preferences.ExternalDirs, 'PythonExecutionMode') || ...
         isempty(obj.preferences.ExternalDirs.PythonExecutionMode)
     obj.preferences.ExternalDirs.PythonExecutionMode = 'OutOfProcess';
 end
+% backfill the local window of Graphcut for preferences saved before this field existed
+if ~isfield(obj.preferences.SegmTools, 'Graphcut') || ~isfield(obj.preferences.SegmTools.Graphcut, 'LocalWindowSize')
+    obj.preferences.SegmTools.Graphcut.LocalWindowSize = [768 768 128];
+end
 io.zarr.Config.setLibrary(obj.preferences.IO.Zarr.Library);
 io.zarr.Config.setSmoothing(obj.preferences.IO.Zarr.Smoothing);
 io.zarr.Config.setPythonPath(obj.preferences.ExternalDirs.PythonInstallationPath);

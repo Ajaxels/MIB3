@@ -2619,6 +2619,17 @@
       "contributor": null
     },
     {
+      "id": "controllers_contrastnormalization_measurebtn_callback_m",
+      "label": "measureBtn_Callback.m",
+      "file_type": "code",
+      "source_file": "+controllers\\@ContrastNormalization\\measureBtn_Callback.m",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
       "id": "controllers_contrastnormalization_normalizebackground_m",
       "label": "normalizeBackground.m",
       "file_type": "code",
@@ -4546,6 +4557,39 @@
     {
       "id": "controllers_graphcut_graphcut_recalcgraph_callback",
       "label": "recalcGraph_Callback",
+      "file_type": "code",
+      "source_file": "+controllers\\@Graphcut\\Graphcut.m",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "controllers_graphcut_graphcut_localwindowsettings_callback",
+      "label": "localWindowSettings_Callback",
+      "file_type": "code",
+      "source_file": "+controllers\\@Graphcut\\Graphcut.m",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "controllers_graphcut_graphcut_getlocalwindow",
+      "label": "getLocalWindow",
+      "file_type": "code",
+      "source_file": "+controllers\\@Graphcut\\Graphcut.m",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "controllers_graphcut_graphcut_updatelocalwindowoutline",
+      "label": "updateLocalWindowOutline",
       "file_type": "code",
       "source_file": "+controllers\\@Graphcut\\Graphcut.m",
       "source_location": null,
@@ -35014,6 +35058,17 @@
       "contributor": null
     },
     {
+      "id": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_boxfragment",
+      "label": "boxFragment",
+      "file_type": "code",
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
       "id": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_wallwithholestillseparatestwocells",
       "label": "wallWithHoleStillSeparatesTwoCells",
       "file_type": "code",
@@ -35388,8 +35443,63 @@
       "contributor": null
     },
     {
+      "id": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_fillenclosedgivesholestothecellaroundthem",
+      "label": "fillEnclosedGivesHolesToTheCellAroundThem",
+      "file_type": "code",
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_openfragmentsareattheborderoranexcludedarea",
+      "label": "openFragmentsAreAtTheBorderOrAnExcludedArea",
+      "file_type": "code",
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
       "id": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_refragmentsplitstwoballsjoinedbyaneck",
       "label": "refragmentSplitsTwoBallsJoinedByANeck",
+      "file_type": "code",
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_refragmentfollowstheimageorthewall",
+      "label": "refragmentFollowsTheImageOrTheWall",
+      "file_type": "code",
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_refragmentjoinstheplacesofoneside",
+      "label": "refragmentJoinsThePlacesOfOneSide",
+      "file_type": "code",
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_refragmentfollowsanedgeathalfresolution",
+      "label": "refragmentFollowsAnEdgeAtHalfResolution",
       "file_type": "code",
       "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
       "source_location": null,
@@ -36160,6 +36270,28 @@
     {
       "id": "plugins_myplugins_membraneinstances_tests_membraneinstancestest_splitgivesthenewindextothesmallerside",
       "label": "splitGivesTheNewIndexToTheSmallerSide",
+      "file_type": "code",
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneInstancesTest.m",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "plugins_myplugins_membraneinstances_tests_membraneinstancestest_splitfragmentpicksthenewmembrane",
+      "label": "splitFragmentPicksTheNewMembrane",
+      "file_type": "code",
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneInstancesTest.m",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "plugins_myplugins_membraneinstances_tests_membraneinstancestest_splitfragmentmethodsandplacesofaside",
+      "label": "splitFragmentMethodsAndPlacesOfASide",
       "file_type": "code",
       "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneInstancesTest.m",
       "source_location": null,
@@ -41226,6 +41358,16 @@
     },
     {
       "source": "controllers_contrastnormalization_contrastnormalization_m",
+      "target": "controllers_contrastnormalization_measurebtn_callback_m",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "+controllers\\@ContrastNormalization\\ContrastNormalization.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "controllers_contrastnormalization_contrastnormalization_m",
       "target": "controllers_contrastnormalization_normalizebackground_m",
       "relation": "contains",
       "confidence": "EXTRACTED",
@@ -42907,6 +43049,36 @@
     {
       "source": "controllers_graphcut_graphcut_m",
       "target": "controllers_graphcut_graphcut_recalcgraph_callback",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "+controllers\\@Graphcut\\Graphcut.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "controllers_graphcut_graphcut_m",
+      "target": "controllers_graphcut_graphcut_localwindowsettings_callback",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "+controllers\\@Graphcut\\Graphcut.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "controllers_graphcut_graphcut_m",
+      "target": "controllers_graphcut_graphcut_getlocalwindow",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "+controllers\\@Graphcut\\Graphcut.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "controllers_graphcut_graphcut_m",
+      "target": "controllers_graphcut_graphcut_updatelocalwindowoutline",
       "relation": "contains",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
@@ -69166,6 +69338,16 @@
     },
     {
       "source": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_m",
+      "target": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_boxfragment",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_m",
       "target": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_wallwithholestillseparatestwocells",
       "relation": "contains",
       "confidence": "EXTRACTED",
@@ -69506,7 +69688,57 @@
     },
     {
       "source": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_m",
+      "target": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_fillenclosedgivesholestothecellaroundthem",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_m",
+      "target": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_openfragmentsareattheborderoranexcludedarea",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_m",
       "target": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_refragmentsplitstwoballsjoinedbyaneck",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_m",
+      "target": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_refragmentfollowstheimageorthewall",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_m",
+      "target": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_refragmentjoinstheplacesofoneside",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneFragmentsTest.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_m",
+      "target": "plugins_myplugins_membraneinstances_tests_membranefragmentstest_refragmentfollowsanedgeathalfresolution",
       "relation": "contains",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
@@ -70197,6 +70429,26 @@
     {
       "source": "plugins_myplugins_membraneinstances_tests_membraneinstancestest_m",
       "target": "plugins_myplugins_membraneinstances_tests_membraneinstancestest_splitgivesthenewindextothesmallerside",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneInstancesTest.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_tests_membraneinstancestest_m",
+      "target": "plugins_myplugins_membraneinstances_tests_membraneinstancestest_splitfragmentpicksthenewmembrane",
+      "relation": "contains",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\tests\\MembraneInstancesTest.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_tests_membraneinstancestest_m",
+      "target": "plugins_myplugins_membraneinstances_tests_membraneinstancestest_splitfragmentmethodsandplacesofaside",
       "relation": "contains",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
@@ -74176,6 +74428,16 @@
     },
     {
       "source": "controllers_contrastnormalization_gui_callbacks_m",
+      "target": "controllers_contrastnormalization_measurebtn_callback_m",
+      "relation": "calls",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "+controllers\\@ContrastNormalization\\gui_Callbacks.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "controllers_contrastnormalization_gui_callbacks_m",
       "target": "controllers_contrastnormalization_contrastnormalization_closewindow",
       "relation": "calls",
       "confidence": "INFERRED",
@@ -74201,6 +74463,16 @@
       "confidence": "INFERRED",
       "confidence_score": 0.75,
       "source_file": "+controllers\\@ContrastNormalization\\gui_Callbacks.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "controllers_contrastnormalization_measurebtn_callback_m",
+      "target": "controllers_contrastnormalization_collectslicestats_m",
+      "relation": "calls",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "+controllers\\@ContrastNormalization\\measureBtn_Callback.m",
       "source_location": null,
       "weight": 1.0
     },
@@ -88856,6 +89128,16 @@
     },
     {
       "source": "plugins_myplugins_membraneinstances_membraneinstances_generateinstances_m",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_membraneinstances_projectfilepath",
+      "relation": "calls",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\generateInstances.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_membraneinstances_generateinstances_m",
       "target": "plugins_myplugins_membraneinstances_membraneinstances_membraneinstances_showncontainer",
       "relation": "calls",
       "confidence": "INFERRED",
@@ -88877,16 +89159,6 @@
     {
       "source": "plugins_myplugins_membraneinstances_membraneinstances_generateinstances_m",
       "target": "plugins_myplugins_membraneinstances_membraneinstances_membraneinstances_updatewidgets",
-      "relation": "calls",
-      "confidence": "INFERRED",
-      "confidence_score": 0.75,
-      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\generateInstances.m",
-      "source_location": null,
-      "weight": 1.0
-    },
-    {
-      "source": "plugins_myplugins_membraneinstances_membraneinstances_generateinstances_m",
-      "target": "plugins_myplugins_membraneinstances_membraneinstances_membraneinstances_projectfilepath",
       "relation": "calls",
       "confidence": "INFERRED",
       "confidence_score": 0.75,
@@ -89606,7 +89878,7 @@
     },
     {
       "source": "plugins_myplugins_membraneinstances_membraneinstances_pickridge_m",
-      "target": "plugins_myplugins_membraneinstances_membraneinstances_highlightridge_m",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_updateridgewidgets_m",
       "relation": "calls",
       "confidence": "INFERRED",
       "confidence_score": 0.75,
@@ -89616,7 +89888,7 @@
     },
     {
       "source": "plugins_myplugins_membraneinstances_membraneinstances_pickridge_m",
-      "target": "plugins_myplugins_membraneinstances_membraneinstances_updateridgewidgets_m",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_highlightridge_m",
       "relation": "calls",
       "confidence": "INFERRED",
       "confidence_score": 0.75,
@@ -89777,16 +90049,6 @@
     {
       "source": "plugins_myplugins_membraneinstances_membraneinstances_queueselected_m",
       "target": "plugins_myplugins_membraneinstances_membraneinstances_releaseridgehighlight_m",
-      "relation": "calls",
-      "confidence": "INFERRED",
-      "confidence_score": 0.75,
-      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\queueSelected.m",
-      "source_location": null,
-      "weight": 1.0
-    },
-    {
-      "source": "plugins_myplugins_membraneinstances_membraneinstances_queueselected_m",
-      "target": "plugins_myplugins_membraneinstances_membraneinstances_readfragmentbox_m",
       "relation": "calls",
       "confidence": "INFERRED",
       "confidence_score": 0.75,
@@ -90415,18 +90677,18 @@
       "weight": 1.0
     },
     {
-      "source": "plugins_myplugins_membraneinstances_membraneinstances_splitfragment_m",
-      "target": "plugins_myplugins_membraneinstances_membraneinstances_ensureridgestate_m",
+      "source": "plugins_myplugins_membraneinstances_membraneinstances_setridgemode_m",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_reassertridgemode_m",
       "relation": "calls",
       "confidence": "INFERRED",
       "confidence_score": 0.75,
-      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\splitFragment.m",
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\setRidgeMode.m",
       "source_location": null,
       "weight": 1.0
     },
     {
       "source": "plugins_myplugins_membraneinstances_membraneinstances_splitfragment_m",
-      "target": "plugins_myplugins_membraneinstances_membraneinstances_membraneinstances_showstatus",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_ensureridgestate_m",
       "relation": "calls",
       "confidence": "INFERRED",
       "confidence_score": 0.75,
@@ -90457,6 +90719,26 @@
     {
       "source": "plugins_myplugins_membraneinstances_membraneinstances_splitfragment_m",
       "target": "plugins_myplugins_membraneinstances_membraneinstances_readfragmentbox_m",
+      "relation": "calls",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\splitFragment.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_membraneinstances_splitfragment_m",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_membraneinstances_guifigure",
+      "relation": "calls",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\splitFragment.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_membraneinstances_splitfragment_m",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_membraneinstances_showstatus",
       "relation": "calls",
       "confidence": "INFERRED",
       "confidence_score": 0.75,
@@ -90507,6 +90789,36 @@
     {
       "source": "plugins_myplugins_membraneinstances_membraneinstances_splitfragment_m",
       "target": "plugins_myplugins_membraneinstances_membraneinstances_editridgetable_m",
+      "relation": "calls",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\splitFragment.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_membraneinstances_splitfragment_m",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_highlightridge_m",
+      "relation": "calls",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\splitFragment.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_membraneinstances_splitfragment_m",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_updateridgewidgets_m",
+      "relation": "calls",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\splitFragment.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_membraneinstances_splitfragment_m",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_destinationoptions_m",
       "relation": "calls",
       "confidence": "INFERRED",
       "confidence_score": 0.75,
@@ -90756,6 +91068,16 @@
     },
     {
       "source": "plugins_myplugins_membraneinstances_membraneinstances_undoridge_m",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_highlightridge_m",
+      "relation": "calls",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\undoRidge.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_membraneinstances_undoridge_m",
       "target": "plugins_myplugins_membraneinstances_membraneinstances_buildridgequeue_m",
       "relation": "calls",
       "confidence": "INFERRED",
@@ -90777,6 +91099,16 @@
     {
       "source": "plugins_myplugins_membraneinstances_membraneinstances_undoridge_m",
       "target": "plugins_myplugins_membraneinstances_membraneinstances_updateridgewidgets_m",
+      "relation": "calls",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\undoRidge.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_membraneinstances_undoridge_m",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_membraneinstances_showstatus",
       "relation": "calls",
       "confidence": "INFERRED",
       "confidence_score": 0.75,
@@ -90936,6 +91268,16 @@
     },
     {
       "source": "plugins_myplugins_membraneinstances_membraneinstances_updateridgewidgets_m",
+      "target": "core_annotations_annotations_m",
+      "relation": "calls",
+      "confidence": "INFERRED",
+      "confidence_score": 0.7,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\updateRidgeWidgets.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_membraneinstances_updateridgewidgets_m",
       "target": "plugins_myplugins_membraneinstances_membraneinstances_membraneinstances_cacheisusable",
       "relation": "calls",
       "confidence": "INFERRED",
@@ -91007,6 +91349,16 @@
     {
       "source": "plugins_myplugins_membraneinstances_membraneinstances_updateridgewidgets_m",
       "target": "plugins_myplugins_membraneinstances_membraneinstances_reassigntarget_m",
+      "relation": "calls",
+      "confidence": "INFERRED",
+      "confidence_score": 0.75,
+      "source_file": "plugins\\MyPlugins\\MembraneInstances\\@MembraneInstances\\updateRidgeWidgets.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "plugins_myplugins_membraneinstances_membraneinstances_updateridgewidgets_m",
+      "target": "plugins_myplugins_membraneinstances_membraneinstances_destinationoptions_m",
       "relation": "calls",
       "confidence": "INFERRED",
       "confidence_score": 0.75,
@@ -94115,6 +94467,16 @@
       "weight": 1.0
     },
     {
+      "source": "controllers_contrastnormalization_measurebtn_callback_m",
+      "target": "utils_dlgs_showerrordialog_m",
+      "relation": "calls",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "+controllers\\@ContrastNormalization\\measureBtn_Callback.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
       "source": "controllers_contrastnormalization_normalizebackground_m",
       "target": "utils_dlgs_showerrordialog_m",
       "relation": "calls",
@@ -94687,6 +95049,26 @@
     {
       "source": "controllers_graphcut_calcsupervoxels_m",
       "target": "utils_resizeimage3d_m",
+      "relation": "calls",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "+controllers\\@Graphcut\\calcSupervoxels.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "controllers_graphcut_calcsupervoxels_m",
+      "target": "utils_planlabelblocks_m",
+      "relation": "calls",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "+controllers\\@Graphcut\\calcSupervoxels.m",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "controllers_graphcut_calcsupervoxels_m",
+      "target": "utils_labelsinblocks_m",
       "relation": "calls",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,

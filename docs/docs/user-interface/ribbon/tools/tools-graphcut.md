@@ -53,6 +53,11 @@ The *Mode panel* lets you select the segmentation scope.
 - <span class="widget widget-radio">2D, current slice only</span> — segments only the current slice in the [Image View panel](../../image-document/index.md)
 - <span class="widget widget-radio">2D, slice-by-slice</span> — applies 2D segmentation to each slice individually
 - <span class="widget widget-radio">3D, volume</span> — performs 3D segmentation on the entire dataset or a subarea (see *Subarea panel* below)
+    - <label class="widget widget-checkbox">use local window</label> - every segmentation runs only
+      in a box around the centre of the [Image View panel](../../image-document/index.md) instead of
+      the whole volume; see [Local window](#local-window) below
+    - <span class="widget widget-button">S</span> - sets the width, height and depth of the box, in
+      pixels of the dataset
 - <span class="widget widget-radio">3D, volume, grid</span> — segments a large dataset by dividing it
   into subvolumes (defined by *Chop* fields); the subvolume centred in
   the [Image View panel](../../image-document/index.md) is processed
@@ -61,6 +66,32 @@ The *Mode panel* lets you select the segmentation scope.
   Use <span class="widget widget-button">Segment All</span> to process all subvolumes.
 
 <div class="clear-float"></div>
+
+### Local window
+
+On a large dataset the objects of interest, for example nuclei or mitochondria, are usually much
+smaller than the whole volume. With <label class="widget widget-checkbox">use local window</label>
+the supervoxels are calculated once for the whole volume, but every segmentation looks only at what
+is around you: a box centred on the middle of the image view and on the current slice, outlined with
+a yellow dashed line. Only the seeds inside the box are used and only the mask inside the box
+changes, so each segmentation stays fast and <label class="widget widget-checkbox">Auto update</label>
+can be used on datasets that are too large for it otherwise.
+
+1. Select <span class="widget widget-radio">3D, volume</span>, tick
+   <label class="widget widget-checkbox">use local window</label> and press
+   <span class="widget widget-button">Calculate Superpixels</span> as usual
+2. Move the view to an object
+3. Paint a *Background* seed next to the object first, then *Object* seeds inside it, and press
+   <span class="widget widget-button">Segment</span> (or use <label class="widget widget-checkbox">Auto update</label>)
+4. Move the view to the next object and repeat. Objects segmented earlier stay in the mask,
+   also where the new box covers them
+
+!!! warning
+    Every new position of the box needs a *Background* seed inside it. Without one, the whole box
+    would become the object, so the tool shows a warning and does not change the mask.
+
+To remove a part of the mask that was segmented earlier, paint a *Background* seed on it and
+segment again.
 
 ---
 
@@ -119,8 +150,13 @@ Watershed excels for boundary-defined objects.
   *3D, volume, grid* mode. Also controls SLIC supervoxel grid tiling.
 - <label class="widget widget-checkbox">autosave</label>: automatically prompts to save the graphcut
   structure to disk (`*.graph`) after superpixels are computed.
-- <label class="widget widget-checkbox">parallel</label>: enables parallel processing (parfor)
-  for Watershed clustering in *3D, volume, grid* mode. Starts a parallel pool if not already running.
+- <label class="widget widget-checkbox">parallel</label>: calculates the supervoxels and the graph on
+  several CPU cores at once, which is several times faster on a large dataset. Ticking it starts a
+  parallel pool if one is not running.
+    - *3D, volume*: the volume is split into blocks, at least one per CPU core.
+      A few supervoxels at the borders between blocks can differ from those calculated
+      without this option, which changes the segmentation very little.
+    - *3D, volume, grid*: the subvolumes are calculated at the same time.
 - <label class="widget widget-checkbox">use PixelIdxList</label>: pre-computes pixel index lists
   per superpixel. Speeds up mask updates at the cost of extra memory.
 - <span class="widget widget-button">Preview superpixels</span>: overlays the computed superpixel

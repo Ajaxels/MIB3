@@ -134,6 +134,11 @@ if strcmp(operation, 'pan') %& strcmp(modifier,'alt')
             ~isempty(obj.quickMeasure.textH) && isvalid(obj.quickMeasure.textH)
         obj.quickMeasure.textH.Visible = false;
     end
+    % Hide overlays of child tools (Tag 'hideDuringPan', e.g. the local window of Graphcut):
+    % they are in axes coordinates, which change below; their owner shows them again on
+    % AxesLimitsChanged, notified after the pan
+    overlaysOfTools = findobj(obj.handles.imViewAxes, 'Tag', 'hideDuringPan');
+    if ~isempty(overlaysOfTools); set(overlaysOfTools, 'Visible', 'off'); end
     % Decide whether "fast pan" mode is enabled.
     % In fast-pan we do not force full-res redraw here; otherwise we fetch
     % full RGB and re-plot annotations/ROIs for smooth panning.
