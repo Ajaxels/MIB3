@@ -54,6 +54,8 @@ graphify-out/manifest.json
 graphify-out/cost.json
 # cache/ can be committed for speed, or skipped to keep the repo small
 graphify-out/cache/
+# a graphify run from inside mib/ creates a second, cache-only output folder
+mib/graphify-out/
 
 # Scratch space - docs/CLAUDE.md calls temp/ scratch only, and its cached zarr
 # stores carry the internal paths of whoever produced them. Never commit it.
