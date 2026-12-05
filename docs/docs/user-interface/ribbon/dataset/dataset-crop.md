@@ -128,12 +128,22 @@ The BigData output writes one time point. For a time series, set
 **Faster cropping with several processor cores**
 
 Check <span class="widget widget-checkbox">parallel processing</span> to let several processor cores 
-read and write the image at the same time. This is faster for large crops.
+read and write the image and its model at the same time. This is faster for large crops.
 
 - The checkbox is available only when the dataset is BigData and *Output type* is **BigData**.
 - If no parallel pool is running, MIB starts one first, which takes a few seconds. You can also start 
   and stop the pool yourself from *Home ribbon -> Preferences -> Parallel pool*.
-- The model is always copied by one core, also with this checkbox.
+
+**Cropping a dataset opened from a URL**
+
+When the dataset was opened from a remote store (*Home ribbon -> Import -> URL / Zarr*), MIB 
+downloads the slices it needs into a temporary folder inside the output `.zarr3` folder, one block 
+of slices at a time, and deletes that folder when the crop is written.
+
+- Keep free disk space for about three blocks of the cropped area besides the crop itself. A block is 
+  as deep as the store's chunks: 128 slices for OpenOrganelle datasets.
+- A remote store sends whole blocks, so a crop of a few slices still downloads one whole block of 
+  the cropped area and can take several minutes.
 
 **Stopping a crop and finishing it later**
 

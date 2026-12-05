@@ -104,6 +104,21 @@ classdef ChunkCache
                 alignedBbox = [ (fetchFirst .* chunkShape + 1)', ...
                                 min((fetchLast + 1) .* chunkShape, arrayShape)' + 1 ];
 
+                % A fetch larger than the whole budget would be evicted as soon as
+                % it was stored, so caching it only costs memory: a band of 4096
+                % full rows over 128-deep chunks is ~5 GB aligned for a request of
+                % 16 slices (~0.6 GB). Ask the engine for the request itself - it
+                % downloads and decodes the same chunks, but returns only the part
+                % asked for. Voxels are compared with bytes, a lower bound for
+                % every data type, so the test never errs towards caching.
+                if prod(alignedBbox(:, 2) - alignedBbox(:, 1)) > store.budgetBytes
+                    raw = readFcn(bbox);
+                    store.misses = store.misses + sum(~found);
+                    store.hits   = store.hits + sum(found);
+                    io.zarr.ChunkCache.storeAccess(store);
+                    return;
+                end
+
                 fetched = readFcn(alignedBbox);
                 store   = io.zarr.ChunkCache.splitAndStore(store, cacheKey, fetched, ...
                     alignedBbox, fetchFirst, fetchLast, chunkShape, arrayShape);

@@ -80,8 +80,9 @@ classdef FilteredSliceProvider < io.savers.SliceProvider
 % pool (``saveStreamResumable`` with a pool, ``parallel.pool.Constant``). The
 % image handle with its open readers is ``Transient`` and is not serialised:
 % the provider keeps the store path, and its first read on a worker opens the
-% store again (``io.loaders.Zarr3VirtualSetupLoader``, as
-% ``controllers.BigDataOptions.openStoreInBuffer`` does), so every worker
+% store again with the loader of its format (``io.loaders.Zarr2VirtualSetupLoader``
+% for a zarr v2 store such as a remote OpenOrganelle image, otherwise
+% ``io.loaders.Zarr3VirtualSetupLoader``), so every worker
 % reads with its own readers and chunk cache. The block function is
 % serialised with what it captured; it must not capture a handle that cannot
 % be (a controller, a figure). A provider captured by a block function (a
@@ -112,6 +113,13 @@ classdef FilteredSliceProvider < io.savers.SliceProvider
 
     properties (Access = private, Transient)
         Source                            % core.MibVirtualImage subclass with a pyramid; [] on a pool worker until the first read
+        ReadAheadBlock = []               % source block read by readAhead, [y x z c]
+        ReadAheadBox = []                 % its [rowFirst rowLast columnFirst columnLast zFirst zLast], level pixels
+        StagingArray = []                 % io.zarr.Array of the staged copy, opened on first use
+    end
+
+    properties (SetAccess = private)
+        StagingPath  char = ''            % local copy of a remote source being read, '' = read the source (see stagingPlan)
     end
 
     properties (Access = private)
@@ -127,6 +135,14 @@ classdef FilteredSliceProvider < io.savers.SliceProvider
         SliceRange   (1,2) double = [1 1] % [first last] level slices that are streamed
         LevelDepth   (1,1) double = 1     % slices of the level, the clamp of the Z halo
         TimePoint    (1,1) double = 1     % time point that is read
+        SourceChunkYXZ  (1,3) double = [0 0 0]   % chunk of the read level, level voxels; 0 = unknown
+        SourceOriginYXZ (1,3) double = [1 1 1]   % first voxel of the dataset in the level array (a store opened as a region)
+        SourceDataClass char = 'uint8'    % class of the source reads
+        SourceChannels  (1,1) double = 1  % channels of the source reads
+        StagingLayers double = zeros(0, 2)   % [first last] level slices of each source chunk layer to copy
+        StagingRows    (1,2) double = [1 1]  % level rows of the copy, halo included, aligned to source chunks
+        StagingColumns (1,2) double = [1 1]  % level columns of the copy
+        StagingChunkZ  (1,1) double = 1      % chunk depth of the copy, divides the source chunk depth
     end
 
     methods
@@ -212,6 +228,30 @@ classdef FilteredSliceProvider < io.savers.SliceProvider
             end
             obj.TimePoint = options.TimePoint;
             depth  = sliceRange(2) - sliceRange(1) + 1;
+
+            % the chunk grid of the read level, which stagingPlan aligns to
+            obj.SourceDataClass = source.dataClass;
+            obj.SourceChannels = numel(colChannel);
+            if isempty(colChannel); obj.SourceChannels = source.colors; end
+            pyramid = source.pyramid;
+            if isfield(pyramid, 'chunkSizes') && isfield(pyramid, 'axisOrder') && ~isempty(pyramid.axisOrder)
+                levelChunk = [];
+                if iscell(pyramid.chunkSizes) && numel(pyramid.chunkSizes) >= level
+                    levelChunk = double(pyramid.chunkSizes{level});
+                elseif isnumeric(pyramid.chunkSizes) && size(pyramid.chunkSizes, 1) >= level
+                    levelChunk = double(pyramid.chunkSizes(level, :));
+                end
+                axisOrder = pyramid.axisOrder;
+                if iscell(axisOrder); axisOrder = axisOrder{min(level, numel(axisOrder))}; end
+                axisOrder = lower(char(axisOrder));
+                if numel(levelChunk) == numel(axisOrder) && all(ismember('yxz', axisOrder))
+                    obj.SourceChunkYXZ = levelChunk([find(axisOrder == 'y', 1), find(axisOrder == 'x', 1), ...
+                        find(axisOrder == 'z', 1)]);
+                end
+            end
+            if isfield(pyramid, 'levelRegionOrigins') && size(pyramid.levelRegionOrigins, 1) >= level
+                obj.SourceOriginYXZ = double(pyramid.levelRegionOrigins(level, :));
+            end
             if ~isempty(options.RegionMask) && ~isequal(size(options.RegionMask), [height width])
                 error('io:FilteredSliceProvider:wrongRegion', 'The region mask is %d x %d, the region %d x %d.', ...
                     size(options.RegionMask, 1), size(options.RegionMask, 2), height, width);
@@ -259,16 +299,260 @@ classdef FilteredSliceProvider < io.savers.SliceProvider
                     class(rows), z, rowFirst, rowLast, obj.DataClass);
             end
         end
+
+        function readAhead(obj, zFirst, zLast, rowFirst, rowLast)
+            % READAHEAD - Read the source of slices zFirst..zLast, rows rowFirst..rowLast in one request.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %       provider.readAhead(zFirst, zLast, rowFirst, rowLast)
+            %       provider.readAhead()     % release the block
+            %
+            % ``getSliceRows`` reads one slice per request, and a request costs
+            % whole chunks: a store chunked 128 deep (OpenOrganelle EM) sends 128
+            % slices to deliver one, and when the band is larger than the chunk
+            % cache (``io.zarr.ChunkCache``) the next slice downloads the same
+            % chunks again. A writer that is about to ask for consecutive slices of
+            % one band (``Zarr3Saver.writeLevel0Band``, ``writeDirectSlab``) calls
+            % this first; the slices it then asks for, with the same rows, are cut
+            % from the block, so the chunks of the slab are fetched once instead of
+            % once per slice. Measured on ``jrc_mus-liver-7`` over S3: a 3-slice
+            % crop of the full 9650 x 9700 plane downloaded ~22 GB slice by slice.
+            %
+            % The block holds the halo too (rows, columns and slices as
+            % ``getSliceRows`` reads them), so the processed result is identical to
+            % reading slice by slice; a request it does not cover is read as
+            % before. Memory is one source block of the band, ``(rows + 2 *
+            % HaloYX) x width x (slices + 2 * HaloZ) x colors``. The block is
+            % ``Transient``: it is never sent to a pool worker with the provider.
+            %
+            % Input Arguments:
+            %   - **zFirst**, **zLast** - slices, counted from the first of ``SliceRange``
+            %   - **rowFirst**, **rowLast** - rows, counted from the top of ``Region``
+            %   - no arguments - drop the block
+            obj.ReadAheadBlock = [];
+            obj.ReadAheadBox = [];
+            if nargin < 2; return; end
+            [readFirst, readLast, columnFirst, columnLast] = obj.readWindow(rowFirst, rowLast);
+            sliceFirst = max(1, obj.SliceRange(1) + zFirst - 1 - obj.HaloZ);
+            sliceLast  = min(obj.LevelDepth, obj.SliceRange(1) + zLast - 1 + obj.HaloZ);
+            obj.ReadAheadBlock = obj.readSource(readFirst, readLast, columnFirst, columnLast, sliceFirst, sliceLast);
+            obj.ReadAheadBox = [readFirst readLast columnFirst columnLast sliceFirst sliceLast];
+        end
+
+        function plan = stagingPlan(obj, slabDepth, numberOfWorkers)
+            % STAGINGPLAN - How a remote source would be copied locally, layer by layer; [] when it is not worth it.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %       plan = provider.stagingPlan(slabDepth)
+            %       plan = provider.stagingPlan(slabDepth, numberOfWorkers)
+            %
+            % A remote store sends whole chunks, and the writer asks for
+            % ``slabDepth`` slices at a time (one output slab, see ``readAhead``).
+            % A source chunk that feeds several slabs is downloaded once per slab:
+            % 8 times for OpenOrganelle EM (chunked 128 deep) written in 16-deep
+            % slabs, and twice when the slabs are as deep as the chunks but off
+            % their grid in Z (a crop from slice 1416 of a store whose layers start
+            % at 1409, 1537, ...: every 128-slice slab straddles two layers), or
+            % when a Z halo reaches across a layer boundary.
+            % ``io.savers.Zarr3Saver.saveStreamResumable`` instead copies each
+            % *chunk layer* of the source (the slices one row of chunks spans in Z)
+            % once into a local zarr array, writes the slabs of that layer from the
+            % copy, and deletes it: every chunk is downloaded exactly once, memory
+            % stays one band, the disk holds at most the layers one slab reads.
+            % When every layer feeds at most one slab - slabs a multiple of the
+            % chunk depth and on its grid, or a single slab - the direct read
+            % (``readAhead``) already downloads each chunk once and no plan is made.
+            %
+            % Only the voxels the provider reads are copied: the slices of
+            % ``SliceRange`` with the Z halo, the rows and columns of ``Region``
+            % with the halo, each widened to whole source chunks so no chunk is
+            % fetched twice. A store opened as a region (``levelRegionOrigins``)
+            % keeps its chunk grid; the copy is indexed like the source array.
+            %
+            % Input Arguments:
+            %   - **slabDepth** - [double] slices the writer reads at a time
+            %   - **numberOfWorkers** - *(optional)* [double] workers that copy a
+            %     layer at once, default 1: a layer is split into at least this many
+            %     blocks (whole chunk rows permitting), else a crop narrower than
+            %     256 MB per layer would be one block, downloaded by one worker
+            %     while the rest wait
+            %
+            % Output Arguments:
+            %   - **plan** - ``[]`` for a local source, an unknown chunk grid or
+            %     when no source layer feeds more than one slab; otherwise a struct:
+            %
+            %     - ``.layers`` - ``[n x 2]`` first and last level slice of each layer
+            %     - ``.rowBlocks`` - ``[m x 2]`` level rows of the copy tasks of a
+            %       layer, whole source chunk rows, ~256 MB of source each
+            %     - ``.columns`` - ``[first last]`` level columns of the copy
+            if nargin < 3; numberOfWorkers = 1; end
+            numberOfWorkers = max(1, numberOfWorkers);
+            plan = [];
+            chunk = obj.SourceChunkYXZ;
+            if ~io.RemoteStore.isRemote(obj.SourcePath) || any(chunk <= 0); return; end
+            origin = obj.SourceOriginYXZ;
+
+            % dataset slice d is array slice d + origin - 1; chunk layer L (0-based)
+            % holds array slices L*c+1 .. (L+1)*c, i.e. dataset L*c-origin+2 .. (L+1)*c-origin+1
+            layerOfSlice = @(slice) floor((slice + origin(3) - 2) / chunk(3));
+            neededFirst = max(1, obj.SliceRange(1) - obj.HaloZ);
+            neededLast  = min(obj.LevelDepth, obj.SliceRange(2) + obj.HaloZ);
+            layerIds = (layerOfSlice(neededFirst):layerOfSlice(neededLast))';
+
+            % worth it only when some layer feeds more than one slab: chunks deeper
+            % than a slab, slabs off the chunk grid in Z, or a Z halo across a boundary
+            slabFirsts = obj.SliceRange(1):slabDepth:obj.SliceRange(2);
+            slabLasts = min(slabFirsts + slabDepth - 1, obj.SliceRange(2));
+            slabsPerLayer = zeros(numel(layerIds), 1);
+            for slabIndex = 1:numel(slabFirsts)
+                slabLayers = layerOfSlice(max(1, slabFirsts(slabIndex) - obj.HaloZ)): ...
+                    layerOfSlice(min(obj.LevelDepth, slabLasts(slabIndex) + obj.HaloZ));
+                slabsPerLayer(slabLayers - layerIds(1) + 1) = slabsPerLayer(slabLayers - layerIds(1) + 1) + 1;
+            end
+            if max(slabsPerLayer) <= 1; return; end
+
+            plan.layers = [max(neededFirst, layerIds * chunk(3) - origin(3) + 2), ...
+                min(neededLast, (layerIds + 1) * chunk(3) - origin(3) + 1)];
+
+            [rowFirst, rowLast, columnFirst, columnLast] = obj.readWindow(1, obj.SliceSize(1));
+            rows = alignToChunks([rowFirst rowLast], chunk(1), origin(1), obj.LevelSize(1));
+            columns = alignToChunks([columnFirst columnLast], chunk(2), origin(2), obj.LevelSize(2));
+            bytesPerVoxel = numel(typecast(zeros(1, obj.SourceDataClass), 'uint8'));
+            bytesPerRow = chunk(3) * (columns(2) - columns(1) + 1) * obj.SourceChannels * bytesPerVoxel;
+            rowsPerBlock = max(1, floor(256 * 2^20 / bytesPerRow / chunk(1))) * chunk(1);
+            % at least one block per worker, so a small crop is downloaded by all of them
+            numberOfChunkRows = ceil((rows(2) - rows(1) + 1) / chunk(1));
+            rowsPerBlock = min(rowsPerBlock, ceil(numberOfChunkRows / numberOfWorkers) * chunk(1));
+            % the first block starts on a chunk row, so every block does
+            blockFirsts = (rows(1):rowsPerBlock:rows(2))';
+            plan.rowBlocks = [blockFirsts, min(blockFirsts + rowsPerBlock - 1, rows(2))];
+            plan.columns = columns;
+        end
+
+        function enableStaging(obj, stagingPath, plan, slabDepth)
+            % ENABLESTAGING - Read from a local copy at stagingPath from now on, creating its array.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %       provider.enableStaging(stagingPath, plan, slabDepth)
+            %
+            % Called by the writer before the provider is sent to the workers. The
+            % copy is a zarr v3 array ``[z y x c]`` indexed like the source level
+            % array (dataset voxel + ``levelRegionOrigins`` - 1), chunked like the
+            % source in Y and X and ``slabDepth`` deep - or the source depth when
+            % ``slabDepth`` does not divide it - so no chunk of the copy spans two
+            % layers and ``unstageLayer`` can delete a layer by its chunk folders.
+            % An existing copy (a resumed run) is kept with its staged layers.
+            % From here on every read comes from the copy and is refused for a
+            % layer not marked staged (``io:FilteredSliceProvider:notStaged``):
+            % a missing chunk would read as zeros.
+            %
+            % Input Arguments:
+            %   - **stagingPath** - [char] folder of the copy
+            %   - **plan** - struct from ``stagingPlan``
+            %   - **slabDepth** - [double] slices the writer reads at a time
+            obj.StagingPath = char(stagingPath);
+            obj.StagingLayers = plan.layers;
+            [rowFirst, rowLast] = deal(plan.rowBlocks(1, 1), plan.rowBlocks(end, 2));
+            obj.StagingRows = [rowFirst rowLast];
+            obj.StagingColumns = plan.columns;
+            chunk = obj.SourceChunkYXZ;
+            obj.StagingChunkZ = slabDepth;
+            if mod(chunk(3), slabDepth) ~= 0; obj.StagingChunkZ = chunk(3); end
+            obj.StagingArray = [];
+            if ~isfile(fullfile(obj.StagingPath, 'zarr.json'))
+                origin = obj.SourceOriginYXZ;
+                shape = [obj.LevelDepth + origin(3) - 1, obj.LevelSize(1) + origin(1) - 1, ...
+                    obj.LevelSize(2) + origin(2) - 1, obj.SourceChannels];
+                ZarrArray.create(obj.StagingPath, shape, obj.SourceDataClass, ...
+                    'chunkShape', [obj.StagingChunkZ, chunk(1), chunk(2), obj.SourceChannels]);
+            end
+        end
+
+        function disableStaging(obj)
+            % DISABLESTAGING - Read the source again; the copy on disk is left as it is.
+            obj.StagingPath = '';
+            obj.StagingArray = [];
+        end
+
+        function layers = layersOfSlices(obj, zFirst, zLast)
+            % LAYERSOFSLICES - ``[first last]`` staged layers that slices zFirst..zLast (and their Z halo) read.
+            %
+            % ``zFirst``, ``zLast`` count from the first slice of ``SliceRange``.
+            layers = obj.layersOfLevelSlices( ...
+                max(1, obj.SliceRange(1) + zFirst - 1 - obj.HaloZ), ...
+                min(obj.LevelDepth, obj.SliceRange(1) + zLast - 1 + obj.HaloZ));
+            layers = layers([1 end]);
+        end
+
+        function stageBlock(obj, layerIndex, rowFirst, rowLast)
+            % STAGEBLOCK - Copy rows rowFirst..rowLast of a layer from the source into the local copy.
+            %
+            % Runs on a pool worker (``Zarr3Saver.stageSourceBlock``). The rows are
+            % whole source chunk rows (``stagingPlan``), and the read covers whole
+            % chunks in Z, so each source chunk is downloaded by exactly one call.
+            layer = obj.StagingLayers(layerIndex, :);
+            block = obj.readSourceStore(rowFirst, rowLast, obj.StagingColumns(1), obj.StagingColumns(2), layer(1), layer(2));
+            origin = obj.SourceOriginYXZ;
+            box = [layer(1) + origin(3) - 1, layer(2) + origin(3); ...
+                rowFirst + origin(1) - 1, rowLast + origin(1); ...
+                obj.StagingColumns(1) + origin(2) - 1, obj.StagingColumns(2) + origin(2); ...
+                1, obj.SourceChannels + 1];
+            obj.stagingArray().write(permute(block, [3 1 2 4]), box);
+        end
+
+        function tf = isLayerStaged(obj, layerIndex)
+            % ISLAYERSTAGED - True when every block of the layer was copied (markLayerStaged).
+            tf = isfile(obj.layerMarker(layerIndex));
+        end
+
+        function markLayerStaged(obj, layerIndex)
+            % MARKLAYERSTAGED - Record that every block of the layer is in the copy.
+            fileId = fopen(obj.layerMarker(layerIndex), 'w');
+            fclose(fileId);
+        end
+
+        function unstageLayer(obj, layerIndex)
+            % UNSTAGELAYER - Delete the copy of a layer (its chunk folders), marker first. No error when absent.
+            if isempty(obj.StagingPath); return; end
+            marker = obj.layerMarker(layerIndex);
+            if isfile(marker); delete(marker); end
+            layer = obj.StagingLayers(layerIndex, :) + obj.SourceOriginYXZ(3) - 1;   % array slices
+            for chunkIndex = floor((layer(1) - 1) / obj.StagingChunkZ):floor((layer(2) - 1) / obj.StagingChunkZ)
+                chunkFolder = fullfile(obj.StagingPath, 'c', num2str(chunkIndex));
+                if isfolder(chunkFolder); rmdir(chunkFolder, 's'); end
+            end
+        end
     end
 
     methods (Access = private)
-        function rows = processRows(obj, z, rowFirst, rowLast)
-            % PROCESSROWS - Read the band with its halo, apply the function, crop the halo.
-            %
-            % ``rowFirst``, ``rowLast`` count from the top of the region and ``z``
-            % from the first slice of the range; the reads are in level rows,
-            % columns and slices.
-            z = obj.SliceRange(1) + z - 1;          % the level slice
+        function layers = layersOfLevelSlices(obj, sliceFirst, sliceLast)
+            % LAYERSOFLEVELSLICES - Indices of the staged layers overlapping level slices sliceFirst..sliceLast.
+            layers = find(obj.StagingLayers(:, 2) >= sliceFirst & obj.StagingLayers(:, 1) <= sliceLast)';
+            if isempty(layers)
+                error('io:FilteredSliceProvider:notStaged', ...
+                    'Level slices %d-%d are outside the copied source slices.', sliceFirst, sliceLast);
+            end
+        end
+
+        function marker = layerMarker(obj, layerIndex)
+            % LAYERMARKER - File recording that a layer is completely copied.
+            marker = fullfile(obj.StagingPath, sprintf('.staged_%d', obj.StagingLayers(layerIndex, 1)));
+        end
+
+        function array = stagingArray(obj)
+            % STAGINGARRAY - The local copy, opened once per process.
+            if isempty(obj.StagingArray); obj.StagingArray = io.zarr.Array(obj.StagingPath); end
+            array = obj.StagingArray;
+        end
+
+        function [readFirst, readLast, columnFirst, columnLast] = readWindow(obj, rowFirst, rowLast)
+            % READWINDOW - Level rows and columns read for rows rowFirst..rowLast of the region, halo included.
             levelFirst = obj.Region(1) + rowFirst - 1;
             levelLast = obj.Region(1) + rowLast - 1;
             readFirst = max(1, levelFirst - obj.HaloYX);
@@ -281,27 +565,29 @@ classdef FilteredSliceProvider < io.savers.SliceProvider
                 columnFirst = max(1, obj.Region(3) - obj.HaloYX);
                 columnLast = min(obj.LevelSize(2), obj.Region(4) + obj.HaloYX);
             end
+        end
+
+        function rows = processRows(obj, z, rowFirst, rowLast)
+            % PROCESSROWS - Read the band with its halo, apply the function, crop the halo.
+            %
+            % ``rowFirst``, ``rowLast`` count from the top of the region and ``z``
+            % from the first slice of the range; the reads are in level rows,
+            % columns and slices. The source comes from the ``readAhead`` block
+            % when it covers the read, otherwise from the store.
+            z = obj.SliceRange(1) + z - 1;          % the level slice
+            levelFirst = obj.Region(1) + rowFirst - 1;
+            levelLast = obj.Region(1) + rowLast - 1;
+            [readFirst, readLast, columnFirst, columnLast] = obj.readWindow(rowFirst, rowLast);
             zFirst = max(1, z - obj.HaloZ);
             zLast  = min(obj.LevelDepth, z + obj.HaloZ);
 
-            if isempty(obj.Source)
-                % deserialised on a pool worker: the image handle is Transient, open the store again
-                loaderOptions = struct('datasetMode', 'BigData');
-                loader = io.loaders.Zarr3VirtualSetupLoader(loaderOptions);
-                [imageInfo, files] = loader.loadMetadata({obj.SourcePath}, loaderOptions);
-                [imageData, imageInfo] = loader.loadImages(files, imageInfo, loaderOptions);
-                obj.Source = core.MibBigDataImage(imageData, imageInfo);
-            end
-            readOptions.pyramidLevel = obj.Level;
-            readOptions.y = [(readFirst - 1) * obj.ScaleYXZ(1) + 1, readLast * obj.ScaleYXZ(1)];
-            if columnFirst == 1 && columnLast == obj.LevelSize(2)
-                readOptions.x = [1, obj.FullWidth];
+            box = obj.ReadAheadBox;
+            if ~isempty(box) && isequal(box(1:4), [readFirst readLast columnFirst columnLast]) && ...
+                    zFirst >= box(5) && zLast <= box(6)
+                block = obj.ReadAheadBlock(:, :, (zFirst - box(5) + 1):(zLast - box(5) + 1), :);
             else
-                readOptions.x = [(columnFirst - 1) * obj.ScaleYXZ(2) + 1, columnLast * obj.ScaleYXZ(2)];
+                block = obj.readSource(readFirst, readLast, columnFirst, columnLast, zFirst, zLast);
             end
-            readOptions.z = [(zFirst - 1) * obj.ScaleYXZ(3) + 1, zLast * obj.ScaleYXZ(3)];
-            readOptions.t = [obj.TimePoint, obj.TimePoint];
-            block = obj.Source.getData('image', 3, obj.ColChannel, readOptions);   % [y x z c]
 
             keepRows = (levelFirst - readFirst + 1):(levelLast - readFirst + 1);
             keepColumns = (obj.Region(3) - columnFirst + 1):(obj.Region(4) - columnFirst + 1);
@@ -333,6 +619,58 @@ classdef FilteredSliceProvider < io.savers.SliceProvider
             end
         end
 
+        function block = readSource(obj, readFirst, readLast, columnFirst, columnLast, zFirst, zLast)
+            % READSOURCE - Read level rows, columns and slices, ``[y x z c]``: from the local copy when staging, else the source.
+            if isempty(obj.StagingPath)
+                block = obj.readSourceStore(readFirst, readLast, columnFirst, columnLast, zFirst, zLast);
+                return;
+            end
+            % a chunk that was never copied reads as zeros: refuse a slice of a layer not marked staged
+            for layerIndex = obj.layersOfLevelSlices(zFirst, zLast)
+                if ~obj.isLayerStaged(layerIndex)
+                    error('io:FilteredSliceProvider:notStaged', ...
+                        'Slices %d-%d of the source are not copied yet (%s).', ...
+                        obj.StagingLayers(layerIndex, 1), obj.StagingLayers(layerIndex, 2), obj.StagingPath);
+                end
+            end
+            origin = obj.SourceOriginYXZ;
+            box = [zFirst + origin(3) - 1, zLast + origin(3); ...
+                readFirst + origin(1) - 1, readLast + origin(1); ...
+                columnFirst + origin(2) - 1, columnLast + origin(2); ...
+                1, obj.SourceChannels + 1];
+            block = permute(obj.stagingArray().read(box), [2 3 1 4]);   % [z y x c] -> [y x z c]
+            block = reshape(block, readLast - readFirst + 1, columnLast - columnFirst + 1, zLast - zFirst + 1, obj.SourceChannels);
+        end
+
+        function block = readSourceStore(obj, readFirst, readLast, columnFirst, columnLast, zFirst, zLast)
+            % READSOURCESTORE - Read level rows, columns and slices of the source store, ``[y x z c]``.
+            if isempty(obj.Source)
+                % deserialised on a pool worker: the image handle is Transient, open the store again
+                % with the loader of its format - a remote OME-Zarr source (OpenOrganelle) is v2
+                loaderOptions = struct('datasetMode', 'BigData');
+                if strcmp(io.ExtensionRegistryLoad.detectZarrFormatExtension(obj.SourcePath), 'zarr2')
+                    loader = io.loaders.Zarr2VirtualSetupLoader(loaderOptions);
+                else
+                    loader = io.loaders.Zarr3VirtualSetupLoader(loaderOptions);
+                end
+                [imageInfo, files] = loader.loadMetadata({obj.SourcePath}, loaderOptions);
+                [imageData, imageInfo] = loader.loadImages(files, imageInfo, loaderOptions);
+                obj.Source = core.MibBigDataImage(imageData, imageInfo);
+            end
+            readOptions.pyramidLevel = obj.Level;
+            readOptions.y = [(readFirst - 1) * obj.ScaleYXZ(1) + 1, readLast * obj.ScaleYXZ(1)];
+            if columnFirst == 1 && columnLast == obj.LevelSize(2)
+                readOptions.x = [1, obj.FullWidth];
+            else
+                readOptions.x = [(columnFirst - 1) * obj.ScaleYXZ(2) + 1, columnLast * obj.ScaleYXZ(2)];
+            end
+            readOptions.z = [(zFirst - 1) * obj.ScaleYXZ(3) + 1, zLast * obj.ScaleYXZ(3)];
+            readOptions.t = [obj.TimePoint, obj.TimePoint];
+            block = obj.Source.getData('image', 3, obj.ColChannel, readOptions);   % [y x z c]
+            % getData drops trailing singleton dimensions; keep [y x z c] for the cut in processRows
+            block = reshape(block, size(block, 1), size(block, 2), zLast - zFirst + 1, size(block, 4));
+        end
+
         function processed = applyBlockFunction(obj, block, z, firstRow)
             % APPLYBLOCKFUNCTION - Call the block function with as many of (block, z, firstRow) as it takes.
             switch obj.BlockInputs
@@ -345,4 +683,13 @@ classdef FilteredSliceProvider < io.savers.SliceProvider
             end
         end
     end
+end
+
+function range = alignToChunks(range, chunkLength, origin, levelLength)
+% ALIGNTOCHUNKS - Widen a [first last] range of dataset voxels to whole chunks of the level array.
+%
+% Dataset voxel d is array voxel d + origin - 1; the result is clamped to the dataset.
+arrayFirst = floor((range(1) + origin - 2) / chunkLength) * chunkLength + 1;
+arrayLast = ceil((range(2) + origin - 1) / chunkLength) * chunkLength;
+range = [max(1, arrayFirst - origin + 1), min(levelLength, arrayLast - origin + 1)];
 end

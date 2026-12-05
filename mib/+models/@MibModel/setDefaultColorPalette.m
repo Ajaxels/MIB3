@@ -67,7 +67,8 @@ end
 
 switch paletteName
     case 'current2default'
-        obj.preferences.Colors.ModelMaterialColors = obj.I{id}.labels.materialColors;
+        % repaired: a padded model table would otherwise reach every later model through preferences
+        obj.preferences.Colors.ModelMaterialColors = utils.repairMaterialColors(obj.I{id}.labels.materialColors);
         return;
     case 'default2current'
         palette = obj.preferences.Colors.ModelMaterialColors;

@@ -181,7 +181,8 @@ switch mode
         % update obj.mibModel.preferences.Colors from the current dataset
         % otherwise the materials color table won't be properly populated
         id = obj.mibModel.getActiveId;
-        obj.mibModel.preferences.Colors.ModelMaterialColors = obj.mibModel.I{id}.labels.materialColors;
+        % repaired: a padded model table would otherwise reach every later model through preferences
+        obj.mibModel.preferences.Colors.ModelMaterialColors = utils.repairMaterialColors(obj.mibModel.I{id}.labels.materialColors);
         obj.mibController.startController('controllers.Preferences', obj.mibController);  % a new appdesigner version
 
     case 'Parallel pool'     % obj.handles.ribbonHome.parallelPool - start or stop the parallel pool
@@ -206,11 +207,22 @@ switch mode
             poolEntry.Enabled = true;
             if ~isempty(startError); utils.dlgs.showErrorDialog(parentFig, startError, 'Parallel pool'); end
         elseif ~isempty(pool)
-            % Busy covers parfor and parfeval of every tool; deleting the pool now would kill the run
+            % Busy covers parfor and parfeval of every tool, and also work already
+            % cancelled: a worker inside a MEX call (a zarr read of a remote store)
+            % cannot be interrupted and stays busy until the call returns, still
+            % downloading. Deleting the pool ends the workers at once - and any run
+            % still using them - so ask rather than refuse.
             if pool.Busy
-                poolEntry.Value = true;
-                utils.dlgs.showErrorDialog(parentFig, 'The parallel pool is processing a run. Finish or cancel the run, then stop the pool.', 'Parallel pool');
-                return;
+                answer = utils.dlgs.inputQuestDlg(parentFig, ...
+                    sprintf(['The parallel pool is still busy.\n\n' ...
+                    'Stopping it ends any run that uses it. After Cancel, the workers may still be ' ...
+                    'finishing their last part, for example downloading from a remote store.\n\n' ...
+                    'Stop the pool anyway?']), ...
+                    'Parallel pool', 'Stop pool', 'Cancel', 'Cancel');
+                if ~strcmp(answer, 'Stop pool')
+                    poolEntry.Value = true;
+                    return;
+                end
             end
             delete(pool);
         end

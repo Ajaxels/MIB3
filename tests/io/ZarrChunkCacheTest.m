@@ -158,6 +158,24 @@ classdef ZarrChunkCacheTest < matlab.unittest.TestCase
             testCase.verifyLessThanOrEqual(info.bytes, info.budgetBytes);
         end
 
+        function aFetchLargerThanTheBudgetIsReadExactlyAndNotCached(testCase)
+            % One slice across the whole array aligns to 16 slices of chunks,
+            % 31376 voxels, over a 5242-byte budget: caching it would evict it at
+            % once, so the engine is asked for the request itself (1961 voxels)
+            % instead of the aligned block - the memory of a 4096-row band of a
+            % 128-deep remote store was ~5 GB per slice before.
+            io.zarr.ChunkCache.setBudgetMB(0.005);
+            bbox = [1 2; 1, testCase.ArrayShape(2) + 1; 1, testCase.ArrayShape(3) + 1];
+            actual = io.zarr.ChunkCache.read('store', bbox, testCase.ChunkShape, ...
+                testCase.ArrayShape, @(b) testCase.countingRead(b));
+
+            testCase.verifyEqual(actual, testCase.directRead(bbox));
+            testCase.verifyEqual(testCase.ElementsRead, prod(bbox(:, 2) - bbox(:, 1)), ...
+                'the engine must be asked for the request, not the chunk-aligned block');
+            info = io.zarr.ChunkCache.stats();
+            testCase.verifyEqual(info.chunkCount, 0, 'nothing is stored from a bypassed fetch');
+        end
+
         function statsAndClearReportWhatIsHeld(testCase)
             io.zarr.ChunkCache.read('store', [1 17; 1 9; 1 11], testCase.ChunkShape, ...
                 testCase.ArrayShape, @(b) testCase.countingRead(b));

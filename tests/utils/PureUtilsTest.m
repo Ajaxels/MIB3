@@ -7,6 +7,7 @@ classdef PureUtilsTest < matlab.unittest.TestCase
 %   utils.calculatePixSizes           - resolution → physical pixel size
 %   utils.calculateResolution         - physical pixel size → resolution
 %   MibDataset.convertPixelsToUnits / convertUnitsToPixels - round-trip
+%   utils.repairMaterialColors        - runs of black rows recolored
 
     methods (TestClassSetup)
         function addPaths(testCase)
@@ -15,6 +16,38 @@ classdef PureUtilsTest < matlab.unittest.TestCase
     end
 
     methods (Test, TestTags = {'Unit'})
+
+        % -----------------------------------------------------------------
+        % utils.repairMaterialColors
+        % -----------------------------------------------------------------
+
+        function repairMaterialColors_runOfBlackRowsRecolored(testCase)
+            colors = [1 0 0; zeros(997, 3); 0 1 0];
+            [repaired, numberOfRepairedRows] = utils.repairMaterialColors(colors);
+
+            testCase.verifyEqual(numberOfRepairedRows, 997);
+            testCase.verifyTrue(all(any(repaired, 2)), 'a black row is left');
+            testCase.verifyEqual(repaired([1 end], :), colors([1 end], :), 'a colored row changed');
+        end
+
+        function repairMaterialColors_singleBlackRowKept(testCase)
+            % one black material can be a color chosen in Preferences
+            colors = [1 0 0; 0 0 0; 0 1 0; 0 0 0];
+            [repaired, numberOfRepairedRows] = utils.repairMaterialColors(colors);
+
+            testCase.verifyEqual(numberOfRepairedRows, 0);
+            testCase.verifyEqual(repaired, colors);
+        end
+
+        function repairMaterialColors_darkRowsAreNotBlack(testCase)
+            colors = [0.01 0 0; 0 0 0.01; 1 1 1];
+            testCase.verifyEqual(utils.repairMaterialColors(colors), colors);
+        end
+
+        function repairMaterialColors_notAColorTableReturnedUnchanged(testCase)
+            testCase.verifyEqual(utils.repairMaterialColors([]), []);
+            testCase.verifyEqual(utils.repairMaterialColors(zeros(4, 2)), zeros(4, 2));
+        end
 
         % -----------------------------------------------------------------
         % utils.updatePixSizeAndResolution

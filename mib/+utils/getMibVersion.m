@@ -55,6 +55,6 @@ end
 % here, and a second copy that falls behind makes MIB discard the preferences
 % saved by the newer version (see models.MibModel.initializePreferences)
 
-mibVersion = 'ver. 2026.1131 / 02.12.2026';
+mibVersion = 'ver. 2026.1132 / 05.12.2026';
 
 end

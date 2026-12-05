@@ -214,6 +214,12 @@ end
 % action added since they were saved
 obj.preferences.KeyShortcuts = mergeKeyShortcuts(defaultKeyShortcuts, obj.preferences.KeyShortcuts);
 
+% ------------ material colors ------------
+% A saved palette may hold runs of black rows copied from a model whose color table
+% was padded by indexed growth; every model taking its colors from preferences would
+% then draw those materials invisible
+obj.preferences.Colors.ModelMaterialColors = utils.repairMaterialColors(obj.preferences.Colors.ModelMaterialColors);
+
 % force update of cpuParallelLimit; when the limit was not provided to the
 % constructor it is computed lazily (get.cpuParallelLimitMax) to avoid the
 % slow parcluster query during startup - the lazy getter applies this clamp

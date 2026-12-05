@@ -59,6 +59,8 @@ Standalone utility functions
 
 .. autofunction:: purgeChildController
 
+.. autofunction:: repairMaterialColors
+
 .. autofunction:: resizeImage3d
 
 .. autofunction:: saveProjectStructure

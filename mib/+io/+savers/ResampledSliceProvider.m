@@ -166,8 +166,13 @@ classdef ResampledSliceProvider < io.savers.SliceProvider
             % resamples them axis by axis in ``PassOrder``.
             if isempty(obj.Source)
                 % deserialised on a pool worker: the image handle is Transient, open the store again
+                % with the loader of its format - a remote OME-Zarr source (OpenOrganelle) is v2
                 loaderOptions = struct('datasetMode', 'BigData');
-                loader = io.loaders.Zarr3VirtualSetupLoader(loaderOptions);
+                if strcmp(io.ExtensionRegistryLoad.detectZarrFormatExtension(obj.SourcePath), 'zarr2')
+                    loader = io.loaders.Zarr2VirtualSetupLoader(loaderOptions);
+                else
+                    loader = io.loaders.Zarr3VirtualSetupLoader(loaderOptions);
+                end
                 [imageInfo, files] = loader.loadMetadata({obj.SourcePath}, loaderOptions);
                 [imageData, imageInfo] = loader.loadImages(files, imageInfo, loaderOptions);
                 obj.Source = core.MibBigDataImage(imageData, imageInfo);

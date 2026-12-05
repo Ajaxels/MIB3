@@ -106,17 +106,17 @@ classdef Zarr3SaverTest < matlab.unittest.TestCase
 
             % level 2 is the first Z-downsampled level here (cumZFactor=2): 40
             % source slices -> ceil(40/2)=20 output slices, batched into a
-            % chunkZ=16 write + a 4-slice trailing flush. Each output slice is the
-            % rounded mean of its 2 source slices (Zarr3Saver.reduceZBuffer).
+            % chunkZ=16 write + a 4-slice trailing flush. With 'nearest' each output
+            % slice is the second source slice of its pair, never a blend
+            % (Zarr3Saver.reduceZBuffer); the second slices carry distinct values,
+            % so a slice landing at the wrong Z-index is still caught.
             arr2 = grp.openArray('2');
             testCase.verifyEqual(arr2.shape(), [50 45 20]);
             vol2 = arr2.read();
             for z = 1:20
-                v1 = double(mod(2*z - 2, 7));
-                v2 = double(mod(2*z - 1, 7));
-                expected = uint8(round((v1 + v2) / 2));
+                expected = uint8(mod(2*z - 1, 7));    % value of source slice 2*z
                 testCase.verifyEqual(unique(vol2(:, :, z)), expected, ...
-                    sprintf('level2 z=%d must equal round(mean(source z=%d,%d)), unscrambled by batching', z, 2*z-1, 2*z));
+                    sprintf('level2 z=%d must equal source z=%d (nearest), unscrambled by batching', z, 2*z));
             end
         end
 

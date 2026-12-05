@@ -105,6 +105,64 @@ classdef ProcessImageToStoreTest < matlab.unittest.TestCase
             testCase.verifyEqual(result, volume(31:250, 17:200, 2));
         end
 
+        function readAheadGivesTheSlicesReadOneByOne(testCase)
+            % readAhead serves the slices of a slab from one source read; the result
+            % must be what slice-by-slice reading gives, with the Y, X and Z halo of
+            % a 3D function inside a box, and a request outside the block must
+            % still be read from the store.
+            [image, ~, ~] = testCase.buildBigData();
+            gaussian3 = @(block) imgaussfilt3(block, 1);
+            options = {'HaloYX', 3, 'HaloZ', 1, 'Region', [31 250 17 200]};
+            bySlice = io.savers.FilteredSliceProvider(image, 1, [], gaussian3, options{:});
+            withReadAhead = io.savers.FilteredSliceProvider(image, 1, [], gaussian3, options{:});
+
+            withReadAhead.readAhead(1, 3, 41, 120);
+            for z = 1:3
+                testCase.verifyEqual(withReadAhead.getSliceRows(z, 41, 120), bySlice.getSliceRows(z, 41, 120), ...
+                    sprintf('slice %d differs when served from the read-ahead block', z));
+            end
+            testCase.verifyEqual(withReadAhead.getSliceRows(2, 1, 40), bySlice.getSliceRows(2, 1, 40), ...
+                'rows outside the block must be read from the store');
+            withReadAhead.readAhead();
+            testCase.verifyEqual(withReadAhead.getSliceRows(3, 41, 120), bySlice.getSliceRows(3, 41, 120));
+        end
+
+        function stagedCopyIsReadOnlyOnceStaged(testCase)
+            % The local copy of a remote source, driven by hand over a local store
+            % (stagingPlan itself plans only for a remote one): a read before a
+            % layer is copied is refused, as a missing chunk would read as zeros;
+            % the copy gives the source values with the halo; deleting a layer
+            % removes its chunk folders and refuses its reads again.
+            [image, ~, scratch] = testCase.buildBigData();
+            gaussian = @(block) imgaussfilt(block, 1);
+            options = {'HaloYX', 3, 'Region', [31 250 17 200]};
+            direct = io.savers.FilteredSliceProvider(image, 1, [], gaussian, options{:});
+            staged = io.savers.FilteredSliceProvider(image, 1, [], gaussian, options{:});
+            % the fixture is chunked one slice deep: three layers of one slice
+            plan = struct('layers', [1 1; 2 2; 3 3], 'rowBlocks', [1 128; 129 256; 257 300], 'columns', [1 260]);
+            stagingPath = fullfile(scratch, 'staging');
+            staged.enableStaging(stagingPath, plan, 16);
+
+            testCase.verifyError(@() staged.getSliceRows(2, 1, 64), 'io:FilteredSliceProvider:notStaged');
+            for layerIndex = 1:3
+                for blockIndex = 1:size(plan.rowBlocks, 1)
+                    staged.stageBlock(layerIndex, plan.rowBlocks(blockIndex, 1), plan.rowBlocks(blockIndex, 2));
+                end
+                staged.markLayerStaged(layerIndex);
+            end
+            for z = 1:3
+                testCase.verifyEqual(staged.getSliceRows(z, 1, 220), direct.getSliceRows(z, 1, 220), ...
+                    sprintf('slice %d read from the copy differs from the source', z));
+            end
+
+            staged.unstageLayer(1);
+            testCase.verifyFalse(isfolder(fullfile(stagingPath, 'c', '0')), 'the chunk folder of layer 1 is left');
+            testCase.verifyTrue(isfolder(fullfile(stagingPath, 'c', '1')), 'layer 2 must stay');
+            testCase.verifyError(@() staged.getSliceRows(1, 1, 64), 'io:FilteredSliceProvider:notStaged');
+            staged.disableStaging();
+            testCase.verifyEqual(staged.getSliceRows(1, 1, 64), direct.getSliceRows(1, 1, 64));
+        end
+
         function wrongSliceRangeIsRefused(testCase)
             [image, ~, scratch] = testCase.buildBigData();
             testCase.verifyError(@() utils.bigdata.processImageToStore(image, @(block) block, ...
@@ -138,6 +196,49 @@ classdef ProcessImageToStoreTest < matlab.unittest.TestCase
         end
     end
 
+    methods (Test, TestTags = {'Integration', 'RequiresNetwork'})
+
+        function remoteCropIsCopiedLayerByLayer(testCase)
+            % A box of the OpenOrganelle jrc_mus-liver-7 EM (zarr v2 over S3, chunks
+            % 128 deep) cropped through the engine: slices 1500-1560 straddle two
+            % chunk layers, so both are copied and the slab across the boundary
+            % reads from both. The store must equal a direct read of the source and
+            % the copy must be gone afterwards.
+            host = 'janelia-cosem-datasets.s3.amazonaws.com';
+            testCase.assumeTrue(mibtest.helpers.hasNetwork(host), 'no network access to the OpenOrganelle bucket');
+            url = ['https://' host '/jrc_mus-liver-7/jrc_mus-liver-7.zarr/recon-1/em/fibsem-uint8'];
+            image = testCase.openBigData(url);
+            region = [2001 2512 3001 3512];
+            sliceRange = [1500 1560];
+
+            probe = io.savers.FilteredSliceProvider(image, 1, [], @(block) block, Region = region, SliceRange = sliceRange);
+            plan = probe.stagingPlan(16);
+            testCase.verifyEqual(plan.layers, [1500 1536; 1537 1560], 'the slices split at the 128-slice chunk boundary');
+            testCase.verifyEqual(plan.columns, [2945 3584], 'the box widened to whole 128-column chunks');
+
+            % slabs as deep as the chunks: a plan only when they are off the chunk
+            % grid (layers start at 1409, 1537, ...), so each layer feeds two slabs
+            planFor = @(slices) io.savers.FilteredSliceProvider(image, 1, [], @(block) block, ...
+                Region = region, SliceRange = slices).stagingPlan(128);
+            offGrid = planFor([1416 1700]);
+            testCase.verifyEqual(offGrid.layers, [1416 1536; 1537 1664; 1665 1700], ...
+                '128-deep slabs from 1416 straddle the layers: copy them');
+            testCase.verifyEmpty(planFor([1409 1664]), '128-deep slabs on the grid read each layer once');
+            testCase.verifyEmpty(planFor([1500 1560]), 'a single slab reads each layer once');
+
+            tf = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            % 16-deep output chunks: four slabs over two layers, so the copy of the
+            % second layer runs alongside the writing of the first
+            outputPath = utils.bigdata.processImageToStore(image, @(block) block, fullfile(tf.Folder, 'crop.zarr3'), ...
+                Region = region, SliceRange = sliceRange, SaverOptions = struct('ChunkSize', [128 128 16]));
+            testCase.verifyFalse(isfolder(fullfile(outputPath, '.mib_staging')), 'the local copy is left behind');
+            expected = image.getData('image', 3, [], struct('pyramidLevel', 1, ...
+                'y', region(1:2), 'x', region(3:4), 'z', sliceRange, 't', [1 1]));
+            expected = reshape(expected, region(2) - region(1) + 1, region(4) - region(3) + 1, []);
+            testCase.verifyEqual(testCase.readLevel(outputPath, 1), expected);
+        end
+    end
+
     methods
         function [image, volume, scratch] = buildBigData(testCase)
             % A 300 x 260 x 3 uint8 BigData image with 3 levels and 64 x 64 chunks.
@@ -156,11 +257,15 @@ classdef ProcessImageToStoreTest < matlab.unittest.TestCase
         end
 
         function image = openBigData(~, storePath)
-            % Open a store as the BigData dataset of a fresh headless MibModel.
+            % Open a store (local, or a URL of a zarr v2 or v3 image) as the BigData dataset of a fresh headless MibModel.
             mibFolder = fullfile(fileparts(fileparts(fileparts(mfilename('fullpath')))), 'mib');
             mibModel = models.MibModel(1, mibFolder, Verbose = false, Preferences = 'defaults');
             loaderOptions = struct('datasetMode', 'BigData');
-            loader = io.loaders.Zarr3VirtualSetupLoader(loaderOptions);
+            if strcmp(io.ExtensionRegistryLoad.detectZarrFormatExtension(storePath), 'zarr2')
+                loader = io.loaders.Zarr2VirtualSetupLoader(loaderOptions);
+            else
+                loader = io.loaders.Zarr3VirtualSetupLoader(loaderOptions);
+            end
             [imageInfo, files] = loader.loadMetadata({storePath}, loaderOptions);
             [imageRaw, imageInfo] = loader.loadImages(files, imageInfo, loaderOptions);
             mibModel.I{1}.initialize(imageRaw, imageInfo, 'BigData');

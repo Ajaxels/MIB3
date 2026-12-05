@@ -83,8 +83,11 @@ if modelType < 256  %% Types 63 and 255 ----------------------------------------
     obj.labels.materialNames = list;
 
     nMats = numel(list);
-    if size(obj.labels.materialColors, 1) < nMats
-        obj.labels.materialColors(nMats, :) = rand(1, 3);
+    % fill every missing row: assigning only row nMats would pad the gap with
+    % black rows, and those materials would be drawn invisible
+    nColors = size(obj.labels.materialColors, 1);
+    if nColors < nMats
+        obj.labels.materialColors(nColors+1:nMats, :) = rand(nMats - nColors, 3);
     end
 
     obj.labels.materialsCount = nMats;
@@ -135,9 +138,11 @@ else  %% Types 65535 and 4294967295 -------------------------------------------
 
     materialName = num2str(newMaterialIndex);
 
-    % Ensure a colour row exists for this index
-    if size(obj.labels.materialColors, 1) < newMaterialIndex
-        obj.labels.materialColors(newMaterialIndex, :) = rand(1, 3);
+    % Ensure a colour row exists for this index, and for every index below it:
+    % assigning only row newMaterialIndex would pad the gap with black rows
+    nColors = size(obj.labels.materialColors, 1);
+    if nColors < newMaterialIndex
+        obj.labels.materialColors(nColors+1:newMaterialIndex, :) = rand(newMaterialIndex - nColors, 3);
     end
 
     % Determine which row of materialNames to update

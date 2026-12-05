@@ -585,6 +585,18 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % unbanded one: every resize is by exactly 0.5 and a band reads enough
             % rows around it to resize exactly like the whole slice.
             %
+            % **Remote source copied layer by layer.** A provider that offers
+            % ``stagingPlan`` (``io.savers.FilteredSliceProvider``) and reads a
+            % remote store whose chunk layers feed more than one slab each (chunks
+            % deeper than a slab, or slabs off the chunk grid in Z) gets its level 0
+            % written by ``runStagedLevel0``: each chunk layer of the source is
+            % copied once into ``<filename>/.mib_staging``, the slabs it feeds are
+            % written from the copy, and the layer is deleted. Every source chunk is
+            % downloaded once instead of once per slab (8 times for 128-deep chunks
+            % and 16-deep slabs, twice for 128-deep slabs off the grid); disk holds
+            % at most the layers one slab reads, of the read region; the folder
+            % is removed when level 0 is complete and kept for a resume otherwise.
+            %
             % **XY downsampling** is by exactly 0.5 per level (``imresize(...,
             % 0.5)``), matching the ``2^k`` scale in the metadata; for an odd size
             % this differs from resizing to ``[Yl Xl]``, which stretches by
@@ -653,6 +665,9 @@ classdef Zarr3Saver < io.savers.BaseSaver
             %     - ``.reportDone`` - [logical] print the one-line "written ... in ..."
             %       summary to the command window when finished, default true; a caller
             %       that reports the result itself (``ImageConverter``) sets it false
+            %     - ``.NextStep`` - [char] the caller's step after this store, shown
+            %       as "Next: ..." during the last stage of the dialog (``'copy of the
+            %       model'`` from ``core.MibDataset.cropToBigData``), default none
             %
             %   - **pool** - *(optional)* process-based ``parallel.Pool``; ``[]`` runs
             %     the tasks on the client
@@ -758,12 +773,26 @@ classdef Zarr3Saver < io.savers.BaseSaver
 
             levelNames = {levelInfo.name};
             levelSizes = [[levelInfo.Yl]', [levelInfo.Xl]'];
+            slabDepth = levelInfo(1).chunkZ;
+            numberOfWorkers = 0;    % 0: the client writes, see runTasks
+            if ~isempty(pool); numberOfWorkers = pool.NumWorkers; end
+            % a remote source whose chunk layers feed several slabs is copied locally layer by
+            % layer (runStagedLevel0), before the provider is sent to the workers
+            staging = [];
+            if ismethod(provider, 'stagingPlan')
+                staging = provider.stagingPlan(slabDepth, max(1, numberOfWorkers));
+            end
+            if ~isempty(staging)
+                staging.path = fullfile(filename, '.mib_staging');
+                provider.enableStaging(staging.path, staging, slabDepth);
+                % the caller's provider reads its source again after the run
+                restoreProvider = onCleanup(@() provider.disableStaging());
+            end
             if isempty(pool)
                 providerArgument = struct('Value', provider);   % same .Value access as a pool Constant
             else
                 providerArgument = parallel.pool.Constant(provider);
             end
-            slabDepth = levelInfo(1).chunkZ;
             zFirsts = 1:slabDepth:Z;
             zLasts = min(zFirsts + slabDepth - 1, Z);
 
@@ -778,6 +807,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
                 slabIndex = slabIndex(:)'; bandIndex = bandIndex(:)';
                 taskGroups = {struct( ...
                     'key', arrayfun(@(s, b) sprintf('L0_Z%d_Y%d', zFirsts(s), yFirsts(b)), slabIndex, bandIndex, 'UniformOutput', false), ...
+                    'slices', arrayfun(@(s) [zFirsts(s) zLasts(s)], slabIndex, 'UniformOutput', false), ...
                     'label', arrayfun(@(s, b) sprintf('level 0, Z %d-%d, Y %d-%d', zFirsts(s), zLasts(s), yFirsts(b), yLasts(b)), ...
                         slabIndex, bandIndex, 'UniformOutput', false), ...
                     'function', @io.savers.Zarr3Saver.writeLevel0Band, 'numberOfOutputs', 1, ...
@@ -789,6 +819,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
                 numberOfDirectLevels = find([plan.cumZFactor] > 1, 1) - 1;
                 if isempty(numberOfDirectLevels); numberOfDirectLevels = nLevels; end
                 taskGroups = {struct('key', arrayfun(@(first) sprintf('L0_Z%d', first), zFirsts, 'UniformOutput', false), ...
+                    'slices', arrayfun(@(first, last) [first last], zFirsts, zLasts, 'UniformOutput', false), ...
                     'label', arrayfun(@(first, last) sprintf('level 0, Z %d-%d', first, last), zFirsts, zLasts, 'UniformOutput', false), ...
                     'function', @io.savers.Zarr3Saver.writeDirectSlab, 'numberOfOutputs', 1, ...
                     'arguments', arrayfun(@(first, last) {filename, levelNames(1:numberOfDirectLevels), ...
@@ -834,9 +865,23 @@ classdef Zarr3Saver < io.savers.BaseSaver
             end
             numberOfTasks = sum(cellfun(@numel, taskGroups));
             doneTasks = numEntries(finishedTasks);
+            if ~isempty(staging)
+                % the copy tasks count as parts too: a layer still read by a pending
+                % level-0 task and not copied yet is copied in full
+                pendingSlices = vertcat(taskGroups{1}(~isKey(finishedTasks, string({taskGroups{1}.key}))).slices);
+                layersToCopy = false(size(staging.layers, 1), 1);
+                for pendingIndex = 1:size(pendingSlices, 1)
+                    layers = provider.layersOfSlices(pendingSlices(pendingIndex, 1), pendingSlices(pendingIndex, 2));
+                    layersToCopy(layers(1):layers(2)) = true;
+                end
+                for layerIndex = find(layersToCopy)'
+                    layersToCopy(layerIndex) = ~provider.isLayerStaged(layerIndex);
+                end
+                numberOfTasks = numberOfTasks + nnz(layersToCopy) * size(staging.rowBlocks, 1);
+            end
 
             if isempty(pool); workerText = 'on this computer'; else; workerText = sprintf('on %d workers', pool.NumWorkers); end
-            baseMessage = sprintf('Writing %s\n%s', filename, workerText);
+            baseMessage = sprintf('Writing %s', filename);
             wb = obj.createProgressDialog('Saving Zarr...', baseMessage, true);
             if ~isempty(wb); wb.Value = doneTasks / numberOfTasks; end
 
@@ -848,10 +893,13 @@ classdef Zarr3Saver < io.savers.BaseSaver
             runTimer = tic;
             coarseTimer = [];
             coarseDone = 0;
-            thenText = '';
+            % the caller's step after this store (cropToBigData: the model) follows the last stage
+            lastThenText = '';
+            if isfield(options, 'NextStep') && ~isempty(options.NextStep); lastThenText = char(options.NextStep); end
+            thenText = lastThenText;
             if numel(taskGroups) > 1
-                thenText = sprintf('then pyramid levels %d-%d', numberOfDirectLevels, nLevels - 1);
-                if numberOfDirectLevels == nLevels - 1; thenText = sprintf('then pyramid level %d', nLevels - 1); end
+                thenText = sprintf('lower-resolution pyramid levels %d-%d', numberOfDirectLevels, nLevels - 1);
+                if numberOfDirectLevels == nLevels - 1; thenText = sprintf('lower-resolution pyramid level %d', nLevels - 1); end
             end
             for groupIndex = 1:numel(taskGroups)
                 tasks = taskGroups{groupIndex};
@@ -859,17 +907,24 @@ classdef Zarr3Saver < io.savers.BaseSaver
                 if groupIndex == 1
                     firstStage = 'Level 0';     % the slab path writes the levels that keep the full Z with level 0
                     if numberOfDirectLevels > 1; firstStage = sprintf('Levels 0-%d', numberOfDirectLevels - 1); end
-                    progress = struct('message', baseMessage, 'runTimer', runTimer, 'stage', firstStage, ...
+                    progress = struct('message', baseMessage, 'workers', numberOfWorkers, 'runTimer', runTimer, 'stage', firstStage, ...
                         'stageTimer', runTimer, 'stageDone', 0, 'doneSeconds', 0, 'stageTotal', remainingPerGroup(1), 'then', thenText);
                 else
                     if isempty(coarseTimer); coarseTimer = tic; end
-                    progress = struct('message', baseMessage, 'runTimer', runTimer, ...
+                    progress = struct('message', baseMessage, 'workers', numberOfWorkers, 'runTimer', runTimer, ...
                         'stage', sprintf('Pyramid level %d of %d', numberOfDirectLevels + groupIndex - 2, nLevels - 1), ...
                         'stageTimer', coarseTimer, 'stageDone', coarseDone, 'doneSeconds', toc(coarseTimer), ...
-                        'stageTotal', sum(remainingPerGroup(2:end)), 'then', '');
+                        'stageTotal', sum(remainingPerGroup(2:end)), 'then', lastThenText);
                 end
-                [finishedTasks, doneTasks, cancelled] = io.savers.Zarr3Saver.runTasks( ...
-                    tasks, pool, wb, doneTasks, numberOfTasks, finishedTasks, progressFile, progress);
+                if groupIndex == 1 && ~isempty(staging)
+                    [finishedTasks, doneTasks, cancelled] = io.savers.Zarr3Saver.runStagedLevel0( ...
+                        tasks, provider, providerArgument, staging, pool, wb, doneTasks, numberOfTasks, ...
+                        finishedTasks, progressFile, progress);
+                    if ~cancelled && isfolder(staging.path); rmdir(staging.path, 's'); end
+                else
+                    [finishedTasks, doneTasks, cancelled] = io.savers.Zarr3Saver.runTasks( ...
+                        tasks, pool, wb, doneTasks, numberOfTasks, finishedTasks, progressFile, progress);
+                end
                 if cancelled
                     if ~isempty(wb); delete(wb); end
                     fprintf('Zarr3Saver: stopped after %s; %d of %d parts of %s are written\n', ...
@@ -1996,6 +2051,9 @@ classdef Zarr3Saver < io.savers.BaseSaver
             end
 
             maxLabel = 0;
+            % one source read for the whole slab, see writeLevel0Band
+            hasReadAhead = ismethod(provider, 'readAhead');
+            if hasReadAhead; provider.readAhead(zFirst, zLast, 1, provider.SliceSize(1)); end
             for z = zFirst:zLast
                 slice = provider.getSlice(z, 1);   % [Y X C]
                 if trackMaxLabel; maxLabel = max(maxLabel, double(max(slice, [], 'all'))); end
@@ -2015,6 +2073,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
                     slabs{L}(:, :, z - zFirst + 1, :) = reshape(cast(xySlice, imgClass), Yl, Xl, 1, C);
                 end
             end
+            if hasReadAhead; provider.readAhead(); end   % the worker keeps the provider between tasks
 
             for L = 1:numberOfLevels
                 io.savers.Zarr3Saver.writeRegion(fullfile(storePath, levelNames{L}), slabs{L}, 1, zFirst, C);
@@ -2045,12 +2104,25 @@ classdef Zarr3Saver < io.savers.BaseSaver
             C = provider.NumChannels;
             band = zeros(yLast - yFirst + 1, provider.SliceSize(2), zLast - zFirst + 1, C, provider.DataClass);
             maxLabel = 0;
+            % one source read for the whole slab: a zarr source chunked deeper than
+            % one slice is otherwise fetched again for every slice of the band
+            hasReadAhead = ismethod(provider, 'readAhead');
+            if hasReadAhead; provider.readAhead(zFirst, zLast, yFirst, yLast); end
             for z = zFirst:zLast
                 rows = provider.getSliceRows(z, yFirst, yLast);   % [rows X C]
                 if trackMaxLabel; maxLabel = max(maxLabel, double(max(rows, [], 'all'))); end
                 band(:, :, z - zFirst + 1, :) = reshape(rows, size(band, 1), size(band, 2), 1, C);
             end
+            if hasReadAhead; provider.readAhead(); end   % the worker keeps the provider between tasks
             io.savers.Zarr3Saver.writeRegion(fullfile(storePath, levelName), band, yFirst, zFirst, C);
+        end
+
+        function stageSourceBlock(providerConstant, layerIndex, rowFirst, rowLast)
+            % STAGESOURCEBLOCK - Copy one block of rows of a source layer into the provider's local copy.
+            %
+            % Runs on a pool worker; see ``runStagedLevel0`` and
+            % ``io.savers.FilteredSliceProvider.stageBlock``.
+            providerConstant.Value.stageBlock(layerIndex, rowFirst, rowLast);
         end
 
         function buildLevelBand(storePath, sourceName, targetName, sourceSize, targetSize, ...
@@ -2399,17 +2471,165 @@ classdef Zarr3Saver < io.savers.BaseSaver
             end
         end
 
+        function [finishedTasks, doneTasks, cancelled] = runStagedLevel0(tasks, provider, providerArgument, staging, ...
+                pool, wb, doneTasks, totalTasks, finishedTasks, progressFile, progress)
+            % RUNSTAGEDLEVEL0 - Run the level-0 tasks of a remote source, copying it locally one chunk layer at a time.
+            %
+            % A remote store sends whole chunks; when a chunk layer feeds several
+            % slabs (``provider.stagingPlan``), reading the source directly downloads
+            % each chunk once per slab it feeds. Here the first layer is copied into
+            % the provider's local copy (``stageSourceBlock`` tasks, one per block
+            % of rows, on the pool when there is one) and marked staged; then for
+            % each layer, in order, one ``runTasks`` call runs
+            %
+            %   - the level-0 tasks whose last layer it is (they read the copy),
+            %     together with
+            %   - the copy of the next layer, which is marked staged when the call
+            %     returns,
+            %
+            % and every layer no pending task reads any more is deleted. A layer is
+            % skipped when it is marked already (a resumed run) or no pending task
+            % reads it.
+            %
+            % **Why the overlap.** Measured 2026-12-02 (jrc_mus-liver-7, full width,
+            % 12 workers): the network gave ~77 MB/s to 12 workers reading, while one
+            % process alone reads 16-25 MB/s, so 4-5 workers fill it; a local copy
+            % write costs ~1.5 s per 160 MB block. Copying and writing in turn left
+            % the network idle while the slabs of a layer were written, ~45 % of
+            % the time (layers took ~6 min). The two kinds of tasks are spread
+            % evenly through one queue, so the pool keeps downloading while it
+            % writes and both finish about together.
+            %
+            % Every source chunk is downloaded once; the disk holds at most the
+            % layers one slab reads plus the next layer: three when the slab is
+            % not deeper than a chunk.
+            %
+            % The copy tasks (``record`` false) are not written to the progress
+            % log: a layer counts as copied only when its marker exists, written
+            % after all its blocks, so a layer interrupted while copying is copied
+            % again in full on resume and a chunk never copied can never be read
+            % (it would read as zeros). They are counted in ``totalTasks`` and in
+            % the dialog: alone they are the stage shown, mixed in they are a line
+            % of their own (``progress.note``). The level-0 tasks are recorded as
+            % by ``runTasks``. The time left is projected over all tasks of the
+            % stage, copies and level-0 tasks alike (``progress.estimate``).
+            %
+            % Input Arguments:
+            %   - **tasks** - pending level-0 tasks (``runTasks`` struct plus ``.slices``)
+            %   - **provider** - the client's ``io.savers.FilteredSliceProvider``, staging enabled
+            %   - **providerArgument** - the provider as the tasks receive it
+            %   - **staging** - plan from ``stagingPlan`` with ``.path``
+            %   - the rest - as for ``runTasks``
+            cancelled = false;
+            numberOfLayers = size(staging.layers, 1);
+            taskLayers = zeros(numel(tasks), 2);
+            for taskIndex = 1:numel(tasks)
+                taskLayers(taskIndex, :) = provider.layersOfSlices(tasks(taskIndex).slices(1), tasks(taskIndex).slices(2));
+            end
+            pending = true(numel(tasks), 1);
+            level0Done = 0;
+            numberOfBlocks = size(staging.rowBlocks, 1);
+            layersToCopy = false(numberOfLayers, 1);
+            for layerIndex = 1:numberOfLayers
+                layersToCopy(layerIndex) = any(taskLayers(:, 1) <= layerIndex & taskLayers(:, 2) >= layerIndex) && ...
+                    ~provider.isLayerStaged(layerIndex);
+            end
+            % the time left of the whole stage, projected from its tasks done: copy
+            % blocks and level-0 tasks run mixed (below), so one average serves both
+            estimate = struct('timer', tic, 'done', 0, 'total', nnz(layersToCopy) * numberOfBlocks + numel(tasks), ...
+                'doneSeconds', 0, 'perTask', 1);
+            tasks = tasks(:);
+            [tasks.record] = deal(true);
+            for layerIndex = 0:numberOfLayers
+                % one call: the level-0 tasks whose last layer is this one, mixed
+                % with the copy of the next layer (layer 0: only the copy of layer 1)
+                copyTasks = tasks([]);
+                nextLayer = layerIndex + 1;
+                if nextLayer <= numberOfLayers && layersToCopy(nextLayer)
+                    layer = staging.layers(nextLayer, :);
+                    copyTasks = struct( ...
+                        'key', arrayfun(@(block) sprintf('S_Z%d_Y%d', layer(1), staging.rowBlocks(block, 1)), ...
+                            (1:numberOfBlocks)', 'UniformOutput', false), ...
+                        'label', arrayfun(@(block) sprintf('copy of source slices %d-%d, Y %d-%d', layer(1), layer(2), ...
+                            staging.rowBlocks(block, 1), staging.rowBlocks(block, 2)), (1:numberOfBlocks)', 'UniformOutput', false), ...
+                        'function', @io.savers.Zarr3Saver.stageSourceBlock, 'numberOfOutputs', 0, ...
+                        'arguments', arrayfun(@(block) {providerArgument, nextLayer, staging.rowBlocks(block, 1), ...
+                            staging.rowBlocks(block, 2)}, (1:numberOfBlocks)', 'UniformOutput', false), ...
+                        'slices', {[]}, 'record', false);
+                    copyTasks = orderfields(copyTasks, tasks);
+                    downloadText = sprintf('Download of slices %d-%d (%d of %d)', layer(1), layer(2), nextLayer, numberOfLayers);
+                end
+                runNow = pending & taskLayers(:, 2) == layerIndex;
+                if isempty(copyTasks) && ~any(runNow); continue; end
+
+                callProgress = progress;
+                callProgress.estimate = estimate;
+                if ~any(runNow)
+                    % nothing to write yet: the download is the stage shown
+                    callTasks = copyTasks;
+                    callProgress.stage = downloadText;
+                    callProgress.stageTimer = tic;
+                    callProgress.stageDone = 0;
+                    callProgress.doneSeconds = 0;
+                    callProgress.stageTotal = numberOfBlocks;
+                    callProgress.then = 'level 0 of these slices';
+                else
+                    % spread the level-0 tasks evenly through the copy blocks: the
+                    % workers are taken in queue order, so both kinds run side by
+                    % side throughout - the downloads keep the network busy while
+                    % the rest write - and finish about together
+                    callTasks = [tasks(runNow); copyTasks];
+                    [~, queueOrder] = sort([((1:nnz(runNow)) - 0.5) / nnz(runNow), ((1:numel(copyTasks)) - 0.5) / numel(copyTasks)]);
+                    callTasks = callTasks(queueOrder);
+                    callProgress.stageDone = level0Done;
+                    callProgress.doneSeconds = toc(progress.stageTimer);
+                    if ~isempty(copyTasks); callProgress.note = downloadText; end
+                end
+                [finishedTasks, doneTasks, cancelled] = io.savers.Zarr3Saver.runTasks(callTasks, pool, wb, ...
+                    doneTasks, totalTasks, finishedTasks, progressFile, callProgress);
+                if cancelled; return; end
+                estimate.done = estimate.done + numel(callTasks);
+                estimate.doneSeconds = toc(estimate.timer);
+                if ~isempty(copyTasks); provider.markLayerStaged(nextLayer); end
+                level0Done = level0Done + nnz(runNow);
+                pending(runNow) = false;
+
+                for earlierLayer = 1:layerIndex
+                    if ~any(pending & taskLayers(:, 1) <= earlierLayer & taskLayers(:, 2) >= earlierLayer)
+                        provider.unstageLayer(earlierLayer);
+                    end
+                end
+            end
+        end
+
         function [finishedTasks, doneTasks, cancelled] = runTasks(tasks, pool, wb, doneTasks, totalTasks, finishedTasks, progressFile, progress)
             % RUNTASKS - Run saveStreamResumable's tasks, record each finished one, show progress, honour Cancel.
             %
-            % ``progress`` (struct: ``message``, ``runTimer``, ``stage``,
-            % ``stageTimer``, ``stageDone``, ``doneSeconds``, ``stageTotal``,
-            % ``then``) drives the text of ``wb``: the stage, its parts done, the
-            % time since the run started, and the time left of the stage - its
-            % time projected from the parts finished (``doneSeconds``, the stage
-            % time when the last one finished, / ``stageDone`` x ``stageTotal``)
-            % minus its time so far, so it counts down between parts - followed
-            % by ``then``. The text is written after each task and, with a pool,
+            % ``progress`` (struct: ``message``, ``workers``, ``runTimer``,
+            % ``stage``, ``stageTimer``, ``stageDone``, ``doneSeconds``,
+            % ``stageTotal``, ``then``) drives the text of ``wb``, four lines:
+            % ``message``; the stage, its parts done and where they run
+            % (``workers``, 0 for the client); the time since the run started and
+            % the time left of the stage; ``Next:`` and ``then``, when not empty.
+            % The time left is the stage time projected from the parts finished
+            % (``doneSeconds``, the stage time when the last one finished) minus
+            % its time so far, so it counts down between parts. The projection
+            % counts rounds of ``workers`` parts, not parts: a pool of 12 finishes
+            % its first 12 parts at about the same time, so the time of the first
+            % part times 21 parts would overstate a 21-part stage ~10x, while
+            % ``doneSeconds / ceil(stageDone / workers) x ceil(stageTotal / workers)``
+            % is right from the first part on; with ``workers`` 0 or 1 it is the
+            % plain time per part x parts. It is shown once a part has finished:
+            % before that there is nothing to project from. An optional
+            % ``progress.estimate`` (``timer``, ``done``, ``total``,
+            % ``doneSeconds``, ``perTask``) replaces the stage's parts in the
+            % projection when its ``total`` > 0: units of a stage longer than
+            % these tasks (``runStagedLevel0``: the copy blocks and level-0 tasks
+            % of all layers), ``done`` growing by ``perTask`` per finished task.
+            % An optional ``progress.note`` is shown as a line of its own below the
+            % times. A task with ``record`` false (a copy block) is neither added
+            % to ``finishedTasks`` nor logged, and in a call that also has recorded
+            % tasks it is not counted as a part of the stage. The text is written after each task and, with a pool,
             % every half second while waiting for one; without a pool the client
             % computes the task itself and the text stands still meanwhile.
             % Level 0 and the coarser levels are separate stages, because their
@@ -2435,6 +2655,9 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % (level, Z range).
             cancelled = false;
             if isempty(tasks); return; end
+            % a call mixing recorded tasks with unrecorded ones (copy blocks) counts
+            % only the recorded ones as parts of the stage shown
+            anyRecorded = ~isfield(tasks, 'record') || any([tasks.record]);
             showProgress();
             futures = parallel.FevalFuture.empty;
             if ~isempty(pool)
@@ -2480,13 +2703,22 @@ classdef Zarr3Saver < io.savers.BaseSaver
                     if task.numberOfOutputs > 0; largestValue = fetchOutputs(futures(taskIndex)); end
                 end
 
-                finishedTasks(string(task.key)) = largestValue;
-                fileId = fopen(progressFile, 'a');
-                fprintf(fileId, '%s %.17g\n', task.key, largestValue);
-                fclose(fileId);
+                isRecorded = ~isfield(task, 'record') || task.record;
+                if isRecorded
+                    finishedTasks(string(task.key)) = largestValue;
+                    fileId = fopen(progressFile, 'a');
+                    fprintf(fileId, '%s %.17g\n', task.key, largestValue);
+                    fclose(fileId);
+                end
                 doneTasks = doneTasks + 1;
-                progress.stageDone = progress.stageDone + 1;
-                progress.doneSeconds = toc(progress.stageTimer);
+                if isRecorded || ~anyRecorded
+                    progress.stageDone = progress.stageDone + 1;
+                    progress.doneSeconds = toc(progress.stageTimer);
+                end
+                if isfield(progress, 'estimate') && progress.estimate.perTask > 0
+                    progress.estimate.done = progress.estimate.done + progress.estimate.perTask;
+                    progress.estimate.doneSeconds = toc(progress.estimate.timer);
+                end
                 if ~isempty(wb); wb.Value = doneTasks / totalTasks; end
                 showProgress();
             end
@@ -2494,16 +2726,32 @@ classdef Zarr3Saver < io.savers.BaseSaver
             function showProgress()
                 % the stage, its parts, the time spent and the time left in the dialog; nested, it reads progress and wb
                 if isempty(wb); return; end
-                message = sprintf('%s\n%s: %d of %d parts. Elapsed %s', progress.message, progress.stage, ...
-                    progress.stageDone, progress.stageTotal, io.savers.Zarr3Saver.durationText(toc(progress.runTimer)));
-                if progress.stageDone > 0
-                    % the stage's time projected from the parts finished, minus its time so far: counts down between parts
-                    secondsLeft = max(0, progress.doneSeconds / progress.stageDone * progress.stageTotal - toc(progress.stageTimer));
-                    message = sprintf('%s, about %s left', message, io.savers.Zarr3Saver.durationText(secondsLeft));
-                    if ~isempty(progress.then); message = sprintf('%s (%s)', message, progress.then); end
-                elseif ~isempty(progress.then)
-                    message = sprintf('%s; %s', message, progress.then);
+                if progress.workers == 0
+                    workerText = 'on this computer';
+                else
+                    workerText = sprintf('on %d workers', progress.workers);
                 end
+                message = sprintf('%s\n%s: %d of %d parts %s\nElapsed %s', progress.message, progress.stage, ...
+                    progress.stageDone, progress.stageTotal, workerText, io.savers.Zarr3Saver.durationText(toc(progress.runTimer)));
+                % what the time left is projected from: the stage's parts, or the units of a
+                % longer stage this run is part of (runStagedLevel0: the downloads of all layers)
+                [unitsDone, unitsTotal, unitsSeconds, unitsTimer] = deal(progress.stageDone, ...
+                    progress.stageTotal, progress.doneSeconds, progress.stageTimer);
+                if isfield(progress, 'estimate') && progress.estimate.total > 0
+                    [unitsDone, unitsTotal, unitsSeconds, unitsTimer] = deal(progress.estimate.done, ...
+                        progress.estimate.total, progress.estimate.doneSeconds, progress.estimate.timer);
+                end
+                if unitsDone > 0
+                    % the pool runs up to ``workers`` parts at once: project over rounds
+                    % of parts, not parts, then subtract the time so far (counts down
+                    % between parts); one worker or none gives parts x time per part
+                    partsAtOnce = max(1, progress.workers);
+                    secondsPerRound = unitsSeconds / ceil(unitsDone / partsAtOnce);
+                    secondsLeft = max(0, secondsPerRound * ceil(unitsTotal / partsAtOnce) - toc(unitsTimer));
+                    message = sprintf('%s, about %s left', message, io.savers.Zarr3Saver.durationText(secondsLeft));
+                end
+                if isfield(progress, 'note') && ~isempty(progress.note); message = sprintf('%s\n%s', message, progress.note); end
+                if ~isempty(progress.then); message = sprintf('%s\nNext: %s', message, progress.then); end
                 wb.Message = message;
             end
         end

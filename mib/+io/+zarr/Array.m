@@ -75,13 +75,25 @@ classdef Array < handle
         function data = read(obj, bbox)
             % READ - read a region (or the whole array if bbox omitted/empty).
             %   bbox: [nDims x 2] [start, end+1) 1-based (declared/C-order).
+            %
+            % A remote read that fails on the network is repeated after 1, 2, 4
+            % and 8 s before the error is raised; see ``isTransientNetworkError``.
             if nargin < 2; bbox = []; end
             if strcmp(obj.backend, 'native')
-                try
-                    if isempty(bbox); data = obj.nativeArr.read(); else; data = obj.nativeArr.read(bbox); end
-                    return;
-                catch nativeError
-                    obj.fallbackToPython(nativeError);   % rethrows unless it switched
+                retryPauses = [1 2 4 8];   % s
+                for attempt = 1:numel(retryPauses) + 1
+                    try
+                        if isempty(bbox); data = obj.nativeArr.read(); else; data = obj.nativeArr.read(bbox); end
+                        return;
+                    catch nativeError
+                        if attempt <= numel(retryPauses) && io.zarr.Array.isHttp(obj.path) && ...
+                                io.zarr.Array.isTransientNetworkError(nativeError)
+                            pause(retryPauses(attempt));
+                            continue;
+                        end
+                        obj.fallbackToPython(nativeError);   % rethrows unless it switched
+                        break;
+                    end
                 end
             end
             data = io.zarr.PyBackend.readArray(obj.ensurePy(false), bbox, obj.ensureMeta());
@@ -261,6 +273,30 @@ classdef Array < handle
             tf = strcmp(nativeError.identifier, 'zarr:error') && ...
                  (contains(nativeError.message, 'unsupported', 'IgnoreCase', true) || ...
                   contains(nativeError.message, 'unknown field', 'IgnoreCase', true));
+        end
+
+        function tf = isTransientNetworkError(nativeError)
+            % ISTRANSIENTNETWORKERROR - can the same remote read succeed if repeated?
+            %
+            % A long remote read - a crop of an OpenOrganelle EM volume, with
+            % several pool workers each fetching chunks over S3 - sends thousands
+            % of requests, and one of them occasionally fails before any response
+            % arrives: the native engine (reqwest) then reports *error sending
+            % request for url (...)*. The chunk itself is fine; the same request a
+            % moment later returns it. Without a retry that single failure stopped
+            % the whole write (seen 2026-12-02 on ``jrc_mus-liver-7``, chunk
+            % ``s0/11/0/68``, which answered 200 when fetched right after).
+            %
+            % Only failures of the transfer are matched: the request could not be
+            % sent or its body was cut off, a timeout, a reset connection, and the
+            % S3 throttling / server-side 5xx answers. A missing chunk or array, an
+            % access refusal and a codec complaint are permanent and are raised at
+            % once - repeating them would only delay the same error by 15 s.
+            transientPatterns = {'error sending request', 'error decoding response body', ...
+                'timed out', 'timeout', 'connection reset', 'connection closed', ...
+                'connection refused', 'SlowDown', 'Service Unavailable', 'Internal Server Error', ...
+                'Bad Gateway', 'Gateway Timeout'};
+            tf = contains(nativeError.message, transientPatterns, 'IgnoreCase', true);
         end
 
         function reportFallback(arrayPath, nativeError)

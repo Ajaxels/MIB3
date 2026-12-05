@@ -54,6 +54,31 @@ classdef MaterialsTest < matlab.unittest.TestCase
             testCase.verifyTrue(result);
         end
 
+        function addMaterial_labels255_shortColorTableGetsNoBlackRows(testCase)
+            % growing the table by its last row alone padded the gap with [0 0 0],
+            % drawing those materials invisible
+            ds = MaterialsTest.emptyLabels255Dataset();
+            ds.addMaterial('A');
+            ds.addMaterial('B');
+            ds.labels.materialColors = [1 0 0];
+
+            ds.addMaterial('C');
+
+            testCase.verifySize(ds.labels.materialColors, [3 3]);
+            testCase.verifyTrue(all(any(ds.labels.materialColors, 2)), 'a padded row is black');
+        end
+
+        function addMaterial_labels65535_indexBeyondColorTableGetsNoBlackRows(testCase)
+            ds = core.MibDataset(uint8(zeros(16, 16, 4, 1)), dictionary(), 'Standard', 'labels63');
+            ds.createModel(65535);
+            ds.labels.materialColors = [1 0 0];
+
+            ds.addMaterial('', 999);
+
+            testCase.verifySize(ds.labels.materialColors, [999 3]);
+            testCase.verifyTrue(all(any(ds.labels.materialColors, 2)), 'a padded row is black');
+        end
+
         % -----------------------------------------------------------------
         % renameMaterial
         % -----------------------------------------------------------------
