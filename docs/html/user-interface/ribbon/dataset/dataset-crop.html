@@ -1354,9 +1354,26 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../home/home-mib3Dviewer.html" class="md-nav__link">
+    
+    
+      
         
+      
+        
+      
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_2_2_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_7_2_2_5" id="__nav_7_2_2_5_label" tabindex="0">
+            
   
   
   <span class="md-ellipsis">
@@ -1369,7 +1386,76 @@
   
   
 
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="4" aria-labelledby="__nav_7_2_2_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_2_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+  MIB 3D Viewer
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../home/home-mib3Dviewer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MIB 3D Volume Rendering
+
+    
+  </span>
+  
+  
+
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../home/home-mib3Dviewer-animation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Animation editor
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -6025,12 +6111,21 @@ memory of the computer. The crop is always written at full resolution (level s0)
 <span class="widget widget-edit">Time (min:max)</span> to a single time point, for example <code>3:3</code>.</p>
 <p><strong>Faster cropping with several processor cores</strong></p>
 <p>Check <span class="widget widget-checkbox">parallel processing</span> to let several processor cores 
-read and write the image at the same time. This is faster for large crops.</p>
+read and write the image and its model at the same time. This is faster for large crops.</p>
 <ul>
 <li>The checkbox is available only when the dataset is BigData and <em>Output type</em> is <strong>BigData</strong>.</li>
 <li>If no parallel pool is running, MIB starts one first, which takes a few seconds. You can also start 
   and stop the pool yourself from <em>Home ribbon -&gt; Preferences -&gt; Parallel pool</em>.</li>
-<li>The model is always copied by one core, also with this checkbox.</li>
+</ul>
+<p><strong>Cropping a dataset opened from a URL</strong></p>
+<p>When the dataset was opened from a remote store (<em>Home ribbon -&gt; Import -&gt; URL / Zarr</em>), MIB 
+downloads the slices it needs into a temporary folder inside the output <code>.zarr3</code> folder, one block 
+of slices at a time, and deletes that folder when the crop is written.</p>
+<ul>
+<li>Keep free disk space for about three blocks of the cropped area besides the crop itself. A block is 
+  as deep as the store's chunks: 128 slices for OpenOrganelle datasets.</li>
+<li>A remote store sends whole blocks, so a crop of a few slices still downloads one whole block of 
+  the cropped area and can take several minutes.</li>
 </ul>
 <p><strong>Stopping a crop and finishing it later</strong></p>
 <p>If you press <span class="widget widget-button">Cancel</span> while the image is written, MIB asks 

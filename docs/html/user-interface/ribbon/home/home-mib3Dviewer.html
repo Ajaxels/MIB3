@@ -18,7 +18,7 @@
         <link rel="prev" href="./home-makevideo.html">
       
       
-        <link rel="next" href="./home-batchprocessing.html">
+        <link rel="next" href="./home-mib3Dviewer-animation.html">
       
       
         
@@ -1358,6 +1358,59 @@
   
   
   
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_2_2_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_7_2_2_5" id="__nav_7_2_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MIB 3D Viewer
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="4" aria-labelledby="__nav_7_2_2_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_7_2_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+  MIB 3D Viewer
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+    
+  
+  
+  
     <li class="md-nav__item md-nav__item--active">
       
       
@@ -1373,7 +1426,7 @@
   <span class="md-ellipsis">
     
   
-  MIB 3D Viewer
+  MIB 3D Volume Rendering
 
     
   </span>
@@ -1390,7 +1443,7 @@
   <span class="md-ellipsis">
     
   
-  MIB 3D Viewer
+  MIB 3D Volume Rendering
 
     
   </span>
@@ -1537,20 +1590,44 @@
   
 </li>
       
-        <li class="md-nav__item">
-  <a href="#3d-controls-animation" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        3D Controls -&gt; Animation
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
     </ul>
   
 </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./home-mib3Dviewer-animation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Animation editor
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
       
     </li>
   
@@ -5779,17 +5856,6 @@
   
 </li>
       
-        <li class="md-nav__item">
-  <a href="#3d-controls-animation" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        3D Controls -&gt; Animation
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
     </ul>
   
 </nav>
@@ -5958,6 +6024,34 @@
   
 
       
+        
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+    
+      <li class="md-path__item">
+        <a href="home-mib3Dviewer.html" class="md-path__link">
+          
+  
+  <span class="md-ellipsis">
+    MIB 3D Viewer
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
     </ol>
   </nav>
 
@@ -6017,16 +6111,6 @@ During the transfer, it is possible to select color channels or downsample the d
 </tr>
 <tr>
 <td></td>
-<td><strong>Load animation path</strong></td>
-<td>animations created using the 3D viewer can be saved and loaded back using this operation.</td>
-</tr>
-<tr>
-<td></td>
-<td><strong>Save animation path</strong></td>
-<td>save the current animation path to the disk.</td>
-</tr>
-<tr>
-<td></td>
 <td><strong>Make snapshot</strong></td>
 <td>starts the <a href="home-makesnapshot.html">MIB snapshot tool</a> to create an image snapshot of the current view.</td>
 </tr>
@@ -6038,7 +6122,17 @@ During the transfer, it is possible to select color channels or downsample the d
 <tr>
 <td></td>
 <td><strong>Make animation movie</strong></td>
-<td>starts the <a href="home-makevideo.html">MIB movie maker tool</a> to create an animation movie along a predefined path set in the <em>Animation tab</em>.</td>
+<td>starts the <a href="home-makevideo.html">MIB movie maker tool</a> to make a movie of the animation designed in the <a href="home-mib3Dviewer-animation.html">Animation editor</a>.</td>
+</tr>
+<tr>
+<td><strong>Tools section</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td></td>
+<td><strong>Animation editor</strong></td>
+<td>opens the <a href="home-mib3Dviewer-animation.html">Animation editor</a> for designing movies.</td>
 </tr>
 <tr>
 <td><strong>View section</strong></td>
@@ -6096,6 +6190,7 @@ During the transfer, it is possible to select color channels or downsample the d
 <li><label class="widget widget-checkbox">Show axes</label>: show or hide 3D axes; clicking the axes changes orientation.</li>
 <li><label class="widget widget-checkbox">Show box</label>: show or hide the bounding box around the volume.</li>
 <li><span class="widget widget-button">Help</span>: open this help section of MIB.</li>
+<li><span class="widget widget-button">Animation</span>: open the <a href="home-mib3Dviewer-animation.html">Animation editor</a> for designing movies.</li>
 <li><span class="widget widget-edit">Ambient light</span>: define strength of the ambient light in the scene.</li>
 <li><span class="widget widget-edit">Diffuse light</span>: define strength of the diffuse light in the scene.</li>
 <li><span class="widget widget-edit">Rotation</span>: define rotation center:<ul>
@@ -6211,34 +6306,6 @@ covering all of them, after asking; objects that touch end up as one connected s
 <div class="clear-float"></div>
 
 <hr />
-<h2 id="3d-controls-animation">3D Controls -&gt; Animation<a class="headerlink" href="#3d-controls-animation" title="Permanent link">&para;</a></h2>
-<p><a class="glightbox" data-title="3D Controls -&gt; Animation Tab" data-type="image" href="images/menuFileRenderingMIB_R2022b_3DControls_Animation.png"><img align="left" alt="3D Controls -&gt; Animation Tab" class="on-glb" src="images/menuFileRenderingMIB_R2022b_3DControls_Animation.png" width="300" /></a></p>
-<p>The <em>Animation</em> tab allows setting key frames for making movies with volume animations.
-<br>Rendering is done via<br>
-<code>Ribbon → Home → Make animation movie</code><br>
-Animations can be saved/loaded from<br>
-<code>Ribbon → Home → Load/Save animation path</code>.</p>
-<div class="clear-float"></div>
-
-<p>List of widgets for designing animations:</p>
-<ul>
-<li><strong>Keyframes table</strong>: animations are based on key frames added with <span class="widget widget-button">Add keyframe</span>. Right-click for additional operations:<ul>
-<li><strong>Jump to the keyframe</strong>: update the viewer to the selected keyframe.</li>
-<li><strong>Insert a keyframe</strong>: insert the current scene into the sequence.</li>
-<li><strong>Replace keyframe</strong>: replace the selected keyframe with the current view.</li>
-<li><strong>Remove keyframe</strong>: remove the selected keyframe.</li>
-</ul>
-</li>
-<li><span class="widget widget-button">Add keyframe</span>: add a keyframe to the sequence.</li>
-<li><label class="widget widget-checkbox">Auto jump</label>: automatically update the scene to match a clicked keyframe.</li>
-<li><span class="widget widget-button">Spin test</span>: test spinning around the specified axis (<span class="widget widget-dropdown">Z-axis</span>).</li>
-<li><span class="widget widget-edit">No. frames</span>: define number of frames for the preview.</li>
-<li><span class="widget widget-button">Delete all</span>: delete all keyframes.</li>
-<li><span class="widget widget-button">Preview</span>: preview the animation.</li>
-</ul>
-<div class="clear-float"></div>
-
-<hr />
 <p><em>Back to <a href="../../../index.html">MIB</a> | <a href="../../index.html">User interface</a> | <a href="../index.html">Ribbon</a> | <a href="index.html">Home</a></em></p>
 
 
@@ -6296,13 +6363,13 @@ Animations can be saved/loaded from<br>
         
         
           
-          <a href="./home-batchprocessing.html" class="md-footer__link md-footer__link--next" aria-label="Next: Batch processing">
+          <a href="./home-mib3Dviewer-animation.html" class="md-footer__link md-footer__link--next" aria-label="Next: Animation editor">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Batch processing
+                Animation editor
               </div>
             </div>
             <div class="md-footer__button md-icon">

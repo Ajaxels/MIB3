@@ -131,6 +131,7 @@ Application settings, 3D rendering, and informational dialogs.
 
    About
    ActionLog
+   AnimationEditor
    Preferences
    VolRenApp
    VolRenAppViewer

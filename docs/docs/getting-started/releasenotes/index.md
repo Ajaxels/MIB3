@@ -10,6 +10,15 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
      hides the box on the website. -->
 
 ???+ info "NEXT RELEASE (in development)"
+    - **3D viewer, Animation editor**: a new window for designing movies of the 3D viewer on a
+      timeline. The camera flies between keyframes along an arc around the dataset, with turns
+      inserted anywhere; at the same time the settings of *3D Controls* (colormap, slices,
+      transparency of materials and surfaces, renderer and more) can change at chosen moments,
+      recorded with the *Record* button. Animations are saved as files; old animation paths can be
+      loaded. It replaces the *Animation* tab of *3D Controls*.
+      See [Animation editor](../../user-interface/ribbon/home/home-mib3Dviewer-animation.md)
+    - **Make movie of the 3D viewer**: *Spin* and *Animation* modes; the spin is set by its number of
+      frames. See [Make movie](../../user-interface/ribbon/home/home-makevideo.md#movies-of-the-3d-viewer)
     - **OME-Zarr pyramids**: every coarser level is now exactly half the size of the level above, so
       all levels line up with the full-resolution image, also in other OME-Zarr viewers. The same
       data gives the same pyramid whether it is converted to BigData, saved as OME-Zarr, or written

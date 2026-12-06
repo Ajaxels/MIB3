@@ -46,11 +46,11 @@ Menu gives access to the following operations:
 | Section            | Operation                   | Description                                                                                             |
 |--------------------|-----------------------------|---------------------------------------------------------------------------------------------------------|
 | **File section**   |                             |                                                                                                         |
-|                    | **Load animation path**     | animations created using the 3D viewer can be saved and loaded back using this operation.              |
-|                    | **Save animation path**     | save the current animation path to the disk.                                                           |
 |                    | **Make snapshot**           | starts the [MIB snapshot tool](home-makesnapshot.md) to create an image snapshot of the current view.      |
 |                    | **Make spin movie**         | starts the [MIB movie maker tool](home-makevideo.md) to create a movie of a camera spin around the object. |
-|                    | **Make animation movie**    | starts the [MIB movie maker tool](home-makevideo.md) to create an animation movie along a predefined path set in the *Animation tab*. |
+|                    | **Make animation movie**    | starts the [MIB movie maker tool](home-makevideo.md) to make a movie of the animation designed in the [Animation editor](home-mib3Dviewer-animation.md). |
+| **Tools section**  |                             |                                                                                                         |
+|                    | **Animation editor**        | opens the [Animation editor](home-mib3Dviewer-animation.md) for designing movies.                                   |
 | **View section**   |                             |                                                                                                         |
 |                    | **Default view**            | reset the view to its default state (also via <span class="widget widget-button">Home</span> in the upper-right corner of the **3D Viewer**). |
 |                    | **XY view**                 | set the view from above (also via <span class="widget widget-button">Z</span> in the axes, lower-left corner). |
@@ -73,6 +73,7 @@ The Viewer tab allows control over the following widgets and parameters:
 - <label class="widget widget-checkbox">Show axes</label>: show or hide 3D axes; clicking the axes changes orientation.
 - <label class="widget widget-checkbox">Show box</label>: show or hide the bounding box around the volume.
 - <span class="widget widget-button">Help</span>: open this help section of MIB.
+- <span class="widget widget-button">Animation</span>: open the [Animation editor](home-mib3Dviewer-animation.md) for designing movies.
 - <span class="widget widget-edit">Ambient light</span>: define strength of the ambient light in the scene.
 - <span class="widget widget-edit">Diffuse light</span>: define strength of the diffuse light in the scene.
 - <span class="widget widget-edit">Rotation</span>: define rotation center:
@@ -194,36 +195,6 @@ List of widgets for tweaking visualization settings:
   - **Remove surface(s)**: remove the selected surface from the 3D viewer.
 
 <label class="widget widget-checkbox">Hide all</label>: toggle show/hide all surfaces from the view
-
-<div class="clear-float"></div>
-
----
-
-## 3D Controls -> Animation
-
-![3D Controls -> Animation Tab](images/menuFileRenderingMIB_R2022b_3DControls_Animation.png){.on-glb align=left width="300"}
-
-The *Animation* tab allows setting key frames for making movies with volume animations.
-<br>Rendering is done via<br>
-`Ribbon → Home → Make animation movie`<br>
-Animations can be saved/loaded from<br>
-`Ribbon → Home → Load/Save animation path`.
-
-<div class="clear-float"></div>
-
-List of widgets for designing animations:
-
-- **Keyframes table**: animations are based on key frames added with <span class="widget widget-button">Add keyframe</span>. Right-click for additional operations:
-    - **Jump to the keyframe**: update the viewer to the selected keyframe.
-    - **Insert a keyframe**: insert the current scene into the sequence.
-    - **Replace keyframe**: replace the selected keyframe with the current view.
-    - **Remove keyframe**: remove the selected keyframe.
-- <span class="widget widget-button">Add keyframe</span>: add a keyframe to the sequence.
-- <label class="widget widget-checkbox">Auto jump</label>: automatically update the scene to match a clicked keyframe.
-- <span class="widget widget-button">Spin test</span>: test spinning around the specified axis (<span class="widget widget-dropdown">Z-axis</span>).
-- <span class="widget widget-edit">No. frames</span>: define number of frames for the preview.
-- <span class="widget widget-button">Delete all</span>: delete all keyframes.
-- <span class="widget widget-button">Preview</span>: preview the animation.
 
 <div class="clear-float"></div>
 

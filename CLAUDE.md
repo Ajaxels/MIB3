@@ -142,7 +142,8 @@ in `+loaders/`: AmiraMesh, BioFormats, HDF5, Imod, Imread, MibImg, Nrrd, VideoRe
 - Event-driven: `events`/`notify`/`addlistener`. Listener naming: `listner1_Standard`,
   `listenerNewDataset`, etc.
 - `.asv` files are MATLAB autosave backups — ignore them.
-- Pixel/voxel size: `MibDataset.pixSize` struct — `.x .y .z .t .units .tunits`.
+- Pixel/voxel size: `MibImage.pixSize` struct, reached as `obj.mibModel.I{id}.image.pixSize` (not
+  `I{id}.pixSize`, which does not exist) - `.x .y .z .t .units .tunits`.
 - Image orientation: `3` = XY (default), `1` = ZX, `2` = ZY.
 
 ---

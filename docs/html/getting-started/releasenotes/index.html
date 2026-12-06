@@ -1352,9 +1352,26 @@
   
   
   
-    <li class="md-nav__item">
-      <a href="../../user-interface/ribbon/home/home-mib3Dviewer.html" class="md-nav__link">
+    
+    
+      
         
+      
+        
+      
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7_2_2_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_7_2_2_5" id="__nav_7_2_2_5_label" tabindex="0">
+            
   
   
   <span class="md-ellipsis">
@@ -1367,7 +1384,76 @@
   
   
 
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="4" aria-labelledby="__nav_7_2_2_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7_2_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+  MIB 3D Viewer
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-interface/ribbon/home/home-mib3Dviewer.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MIB 3D Volume Rendering
+
+    
+  </span>
+  
+  
+
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-interface/ribbon/home/home-mib3Dviewer-animation.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Animation editor
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
     </li>
   
 
@@ -5548,6 +5634,15 @@ For the downloads visit <a href="https://mib.helsinki.fi/downloads.html">MIB web
 <details class="info" open="open">
 <summary>NEXT RELEASE (in development)</summary>
 <ul>
+<li><strong>3D viewer, Animation editor</strong>: a new window for designing movies of the 3D viewer on a
+  timeline. The camera flies between keyframes along an arc around the dataset, with turns
+  inserted anywhere; at the same time the settings of <em>3D Controls</em> (colormap, slices,
+  transparency of materials and surfaces, renderer and more) can change at chosen moments,
+  recorded with the <em>Record</em> button. Animations are saved as files; old animation paths can be
+  loaded. It replaces the <em>Animation</em> tab of <em>3D Controls</em>.
+  See <a href="../../user-interface/ribbon/home/home-mib3Dviewer-animation.html">Animation editor</a></li>
+<li><strong>Make movie of the 3D viewer</strong>: <em>Spin</em> and <em>Animation</em> modes; the spin is set by its number of
+  frames. See <a href="../../user-interface/ribbon/home/home-makevideo.html#movies-of-the-3d-viewer">Make movie</a></li>
 <li><strong>OME-Zarr pyramids</strong>: every coarser level is now exactly half the size of the level above, so
   all levels line up with the full-resolution image, also in other OME-Zarr viewers. The same
   data gives the same pyramid whether it is converted to BigData, saved as OME-Zarr, or written

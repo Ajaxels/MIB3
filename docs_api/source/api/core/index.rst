@@ -50,6 +50,16 @@ Overlays and annotations
    Measurements
    RoiRegion
 
+3D viewer animation
+-------------------
+
+The animation document of the 3D viewer, edited by :class:`controllers.AnimationEditor`.
+
+.. toctree::
+   :maxdepth: 1
+
+   AnimationTimeline
+
 Supporting classes
 ------------------
 

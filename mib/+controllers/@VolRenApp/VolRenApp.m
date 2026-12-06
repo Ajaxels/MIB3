@@ -57,15 +57,8 @@ classdef VolRenApp < handle
         alphaPlotHandle
         % handle to the alpha plot
         animationFilename
-        % template for the animation filename
-        animationPath
-        % a structure with animation path:
-        %
-        % - ``.CameraPosition`` - matrix of camera positions ``[keyFrame, x, y, z]``
-        % - ``.CameraUpVector`` - matrix of camera up vectors ``[keyFrame, x, y, z]``
-        % - ``.CameraTarget`` - matrix of camera target positions ``[keyFrame, x, y, z]``
-        animationPreviewRunning
-        % logical switch defining whether the animation is previewed
+        % ``<dataset path>\<dataset name>.animation``; the animation editor derives the
+        % default name of its JSON file from it (``<dataset name>_animation.json``)
         defaultView
         % a structure with the default camera position
         figPosStored
@@ -73,8 +66,6 @@ classdef VolRenApp < handle
         %
         % - ``.mibVolRenAppFigure`` - position of the main figure
         % - ``.mainGridLayoutRowHeights`` - heights of rows in ``obj.view.handles.mainGridLayout``
-        keyFrameTableIndex
-        % index of the selected key frame
         matlabVersion
         % current version of MATLAB
         maxIntValue
@@ -110,8 +101,9 @@ classdef VolRenApp < handle
         % - ``.BackgroundColor`` - color for the background
         % - ``.colormapName`` - default colormap name, or ``'custom'`` (not yet implemented)
         % - ``.colormapInvert`` - ``true``/``false``, whether to invert the colormap
-        % - ``.animationPath`` - a structure with animation path
-        % - ``.noFramesPreview`` - number of frames for the animation preview
+        % - ``.Animation.noFrames``, ``.Animation.fps`` - length and speed of a new animation
+        % - ``.Animation.timeline`` - :attr:`animation` as a struct, stored when the viewer
+        %   closes and restored when it opens again in the same session
         surfList
         % a cell array of generated surfaces
         surfListAlpha
@@ -151,12 +143,28 @@ classdef VolRenApp < handle
         % one-shot ``timer`` debouncing live overlay refreshes so a burst of edits collapses into one refetch
         liveUpdatePending
         % logical flag set when a live overlay refresh is queued and waiting for the debounce timer
+        animation
+        % ``core.AnimationTimeline`` with the animation of the viewer; edited by
+        % ``controllers.AnimationEditor``, kept here so that closing the editor does not lose it,
+        % and stored in ``Settings.Animation.timeline`` when the viewer closes
+        animationApplying
+        % logical, ``true`` while :meth:`animationApplyFrame` / :meth:`animationSetProperty`
+        % change widgets; :meth:`notifyAnimationProperty` is silent then, so playing an
+        % animation never records keys into it
+        animationAppliedValues
+        % ``dictionary`` (property id -> ``{value}``) of the values last applied by
+        % :meth:`animationApplyFrame`; a track value equal to it is not applied again, so an
+        % unchanged colormap is not rebuilt on every frame. Reset by :meth:`animationResetApplyCache`
     end
 
     events
         %> Description of events
         CloseEvent
         % event firing when window is closed
+        AnimationPropertyChanged
+        % event firing when the user changes an animatable property in the window; the event
+        % data is ``core.ToggleEventData`` with the property id in ``.Parameters``
+        % (see :meth:`animationPropertyList`); used by the *Record* mode of the animation editor
     end
 
     methods (Static)
@@ -166,12 +174,19 @@ classdef VolRenApp < handle
                     obj.updateWidgets();
                 case 'SlicePlanesChanged'
                     % update slice sliders and editboxes
+                    previousSlices = [obj.view.handles.xSliderEdit.Value, obj.view.handles.ySliderEdit.Value, obj.view.handles.zSliderEdit.Value];
                     obj.view.handles.xSlider.Value = max([1, floor(double(obj.volume.SlicePlaneValues(1,4)))]);      % x-plane
                     obj.view.handles.ySlider.Value = max([1, floor(double(obj.volume.SlicePlaneValues(2,4)))]);      % y-plane
                     obj.view.handles.zSlider.Value = max([1, floor(double(obj.volume.SlicePlaneValues(3,4)))]);      % z-plane
                     obj.view.handles.xSliderEdit.Value = obj.view.handles.xSlider.Value;
                     obj.view.handles.ySliderEdit.Value = obj.view.handles.ySlider.Value;
                     obj.view.handles.zSliderEdit.Value = obj.view.handles.zSlider.Value;
+                    % a plane dragged in the viewer is a change of its slice property
+                    currentSlices = [obj.view.handles.xSliderEdit.Value, obj.view.handles.ySliderEdit.Value, obj.view.handles.zSliderEdit.Value];
+                    axisNames = 'xyz';
+                    for axisId = find(currentSlices ~= previousSlices)
+                        obj.notifyAnimationProperty(['Volume.' axisNames(axisId) 'Slice']);
+                    end
             end
         end
 
@@ -198,8 +213,47 @@ classdef VolRenApp < handle
 
     methods
         % declaration of methods in external files
+        addCallbacks(obj)                                       % assign the callbacks of the widgets
         [overlayIdx, overlayInfo] = buildOverlayIndexVolume(obj, overlayData, overlayType)   % map an overlay layer onto the 255 color slots of volshow
-        
+        propertyList = animationPropertyList(obj)               % animatable properties of the window
+        value = animationGetProperty(obj, propertyId)           % current value of an animatable property
+        animationSetProperty(obj, propertyId, value)            % apply a value of an animatable property
+        animationApplyFrame(obj, frame, timeline, applyCamera)  % apply camera and property tracks of one frame
+
+        function notifyAnimationProperty(obj, propertyId)
+            % NOTIFYANIMATIONPROPERTY - Tell the animation editor that the user changed a property.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      obj.notifyAnimationProperty(propertyId)
+            %
+            % Fires ``AnimationPropertyChanged`` with ``core.ToggleEventData(propertyId)``.
+            % Called at the end of every user-facing setter of an animatable property.
+            % Silent while :attr:`animationApplying` is ``true``, i.e. while an animation
+            % frame is applied, so playback never records keys.
+            %
+            % Input Arguments:
+            %   - **propertyId** - [char] property id, see :meth:`animationPropertyList`
+
+            if obj.animationApplying; return; end
+            notify(obj, 'AnimationPropertyChanged', core.ToggleEventData(propertyId));
+        end
+
+        function animationResetApplyCache(obj)
+            % ANIMATIONRESETAPPLYCACHE - Forget the values applied by :meth:`animationApplyFrame`.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      obj.animationResetApplyCache()
+            %
+            % Call before playback, scrubbing or recording a movie: the user may have changed
+            % widgets since the last applied frame, so every track value must be applied once.
+
+            obj.animationAppliedValues = dictionary(string.empty, {});
+        end
+
         function obj = VolRenApp(mibModel, varargin)
             % VOLRENAPP - Class constructor for the VolRenApp controller.
             %
@@ -243,9 +297,6 @@ classdef VolRenApp < handle
             % Prefs.VolRen.Volume.colormapInvert = true;
             % Prefs.VolRen.Volume.markerSize = 15;
 
-            obj.Settings.animationPath = struct();
-            obj.Settings.noFramesPreview = 120;     % number of frames for the animation preview mode
-
             obj.childControllers = {};    % initialize child controllers
             obj.childControllersIds = {};
 
@@ -255,11 +306,26 @@ classdef VolRenApp < handle
             obj.volume = [];
             obj.volumeScaleFactor = 1;
             obj.pyramidLevel = 1;
-            obj.keyFrameTableIndex = [];
             obj.modelTableIndex = [];
             obj.surfaceTableIndex = [];
-            obj.animationPath = obj.Settings.Animation.animationPath;
-            obj.animationPreviewRunning = false;
+            obj.animationApplying = false;
+            obj.animationResetApplyCache();
+            obj.animation = [];
+            if isfield(obj.Settings.Animation, 'timeline') && isfield(obj.Settings.Animation.timeline, 'format')
+                % the timeline of the previous viewer of this session; a broken one is dropped
+                try
+                    obj.animation = core.AnimationTimeline.fromStruct(obj.Settings.Animation.timeline);
+                catch err
+                    warning('MIB:VolRenApp:animationRestore', 'The previous animation could not be restored: %s', err.message);
+                end
+            end
+            if isempty(obj.animation)
+                animationFps = 24;
+                if isfield(obj.Settings.Animation, 'fps'); animationFps = obj.Settings.Animation.fps; end
+                obj.animation = core.AnimationTimeline(obj.Settings.Animation.noFrames, animationFps);
+                obj.animation.datasetInfo = struct('filename', obj.mibModel.I{id}.image.filename, ...
+                    'pixSize', obj.mibModel.I{id}.image.pixSize);
+            end
             obj.noOverlayMaterials = 0;     % number of the model overlay materials
             obj.overlayShownMaterials = [];          % vertor of shown/hidden materials of the overlay
             obj.overlayAlpha = [];        % a vector with alpha values for overlay materials
@@ -291,6 +357,14 @@ classdef VolRenApp < handle
             utils.applyThemeColors(obj.view.gui);   % adapt the standard dialog button colors to the light/dark theme
             % the model and surface tables paint their text cells with a uistyle, which a theme switch does not remap
             obj.view.gui.ThemeChangedFcn = @(src, evnt) volRenAppThemeChanged(obj, src);
+            obj.addCallbacks();
+            % the colormap bar is drawn without axis lines; the alpha curve keeps only the
+            % x-axis, with the intensity values (its limits are set in plotAlphaPlot)
+            obj.view.handles.colormapAxes.XAxis.Color = 'none';
+            obj.view.handles.colormapAxes.YAxis.Color = 'none';
+            obj.view.handles.alphaAxes.YAxis.Color = 'none';
+            obj.view.handles.alphaAxes.XTickMode = 'auto';
+            obj.view.handles.alphaAxes.XAxis.FontSize = 8;
 
             % update font and size
             Font = obj.mibModel.preferences.System.Font;
@@ -326,6 +400,9 @@ classdef VolRenApp < handle
             % show scale bar
             obj.viewer.ScaleBar =  obj.Settings.Viewer.showScaleBar;
             obj.viewer.ScaleBarUnits = obj.Settings.Viewer.scaleBarUnits;
+            % viewer3d has its own defaults for these; the checkboxes show the settings
+            obj.viewer.OrientationAxes = obj.Settings.Viewer.showOrientationAxes;
+            obj.viewer.Box = obj.Settings.Viewer.showBox;
             obj.volumeAlphaCurve.x = obj.Settings.Volume.volumeAlphaCurve.x;
             obj.volumeAlphaCurve.y = obj.Settings.Volume.volumeAlphaCurve.y;
             obj.volumeAlphaCurve.activePoint = [];
@@ -391,7 +468,7 @@ classdef VolRenApp < handle
             obj.volume.RenderingStyle = obj.view.handles.rendererDropDown.Value;
             %obj.volume.RenderingStyle = 'CinematicRendering';
             %obj.volume.RenderingStyle = 'LightScattering';
-            
+            obj.notifyAnimationProperty('Volume.renderer');
         end
 
         function updateIsovalue(obj, newIsovalue)
@@ -412,9 +489,11 @@ classdef VolRenApp < handle
                 case 'Isosurface'
                     obj.Settings.Volume.isosurfaceValue = newIsovalue;
                     obj.volume.IsosurfaceValue = obj.Settings.Volume.isosurfaceValue;
+                    obj.notifyAnimationProperty('Volume.isosurfaceValue');
                 case 'GradientOpacity'
                     obj.Settings.Volume.gradientOpacityValue = newIsovalue;
                     obj.volume.GradientOpacityValue = obj.Settings.Volume.gradientOpacityValue;
+                    obj.notifyAnimationProperty('Volume.gradientOpacityValue');
             end
         end
 
@@ -467,6 +546,7 @@ classdef VolRenApp < handle
                         obj.volumeAlphaCurve.y(obj.volumeAlphaCurve.activePoint) = xy(2);
                         obj.plotAlphaPlot();
                         obj.recalculateAlphamap();
+                        obj.notifyAnimationProperty('Volume.alphaCurve');
 
                     case 'open'      % double click, select an active point
 
@@ -496,6 +576,7 @@ classdef VolRenApp < handle
                 end
                 obj.plotAlphaPlot();
                 obj.recalculateAlphamap();
+                obj.notifyAnimationProperty('Volume.alphaCurve');
             end
         end
 
@@ -520,10 +601,13 @@ classdef VolRenApp < handle
                 case 'menuBackgroundColor'
                     obj.Settings.Viewer.backgroundColor = uisetcolor(obj.Settings.Viewer.backgroundColor, 'Select main background color');
                     obj.viewer.BackgroundColor = obj.Settings.Viewer.backgroundColor;
+                    obj.notifyAnimationProperty('Viewer.backgroundColor');
                 case 'menuBackgroundGradientColor'
                     newColor = uisetcolor(obj.Settings.Viewer.gradientColor, 'Select secondary background color');
                     if newColor == 0; return; end
                     obj.Settings.Viewer.gradientColor = newColor;
+                    obj.viewer.GradientColor = newColor;
+                    obj.notifyAnimationProperty('Viewer.gradientColor');
                 case 'menuBackgroundGradient'
                     if event.Source.Checked
                         event.Source.Checked = "off";
@@ -534,7 +618,7 @@ classdef VolRenApp < handle
                         obj.viewer.BackgroundGradient = 'on';
                         obj.Settings.Viewer.backgroundGradient = 'on';
                     end
-
+                    obj.notifyAnimationProperty('Viewer.backgroundGradient');
             end
         end
 
@@ -568,6 +652,7 @@ classdef VolRenApp < handle
                     obj.Settings.Volume.colormapWhitePoint = event.Source.Value;
             end
             obj.generateColorMap();
+            obj.notifyAnimationProperty(['Volume.' event.Source.Tag]);
         end
 
 
@@ -729,6 +814,9 @@ classdef VolRenApp < handle
                     obj.childControllers{i}.closeWindow();
                 end
             end
+            if ~isempty(obj.animation)
+                obj.Settings.Animation.timeline = obj.animation.toStruct();
+            end
             obj.mibModel.preferences.VolRen = obj.Settings;
 
             notify(obj, 'CloseEvent');      % notify mibController that this child window is closed
@@ -761,7 +849,6 @@ classdef VolRenApp < handle
             obj.view.handles.isovalueEdit.Value = obj.Settings.Volume.isosurfaceValue;
             obj.view.handles.colormapName.Value = obj.Settings.Volume.colormapName;
             obj.view.handles.colormapInvert.Value = obj.Settings.Volume.colormapInvert;
-            obj.view.handles.noFramesEditField.Value = obj.Settings.Animation.noFrames;
             obj.view.handles.colormapBlackPoint.Value = obj.Settings.Volume.colormapBlackPoint;
             obj.view.handles.colormapWhitePoint.Value = obj.Settings.Volume.colormapWhitePoint;
             
@@ -781,7 +868,6 @@ classdef VolRenApp < handle
             obj.view.handles.rotationMode.Value = obj.Settings.Viewer.rotationMode;
 
             obj.plotAlphaPlot();
-            obj.updateKeyFrameTable();
             obj.updateOverlayMaterialWidgets();
             obj.view.handles.menuBackgroundGradient.Checked = obj.Settings.Viewer.backgroundGradient;
 
@@ -794,92 +880,6 @@ classdef VolRenApp < handle
             % update child controllers
             for i=1:numel(obj.childControllers)
                 obj.childControllers{i}.updateWidgets()
-            end
-        end
-
-        function updateKeyFrameTable(obj)
-            % UPDATEKEYFRAMETABLE - Refresh the key-frame table widget.
-            %
-            % Syntax:
-            %   .. code-block:: matlab
-            %
-            %      obj.updateKeyFrameTable()
-
-            if ~isfield(obj.animationPath, 'CameraPosition')
-                obj.view.handles.keyFrameTable.Data = [];
-                return;
-            end
-            noFrames = size(obj.animationPath.CameraPosition, 1);
-            Data = 1:noFrames;
-            obj.view.handles.keyFrameTable.Data = Data;
-            obj.view.handles.keyFrameTable.ColumnWidth = repmat({23}, [1, size(Data, 2)]);
-            obj.view.handles.keyFrameTable.RowName = 'KeyFrames';
-        end
-
-        function addAnimationKeyFrame(obj, posIndex)
-            % ADDANIMATIONKEYFRAME - Add or insert an animation key frame at the current view.
-            %
-            % Syntax:
-            %   .. code-block:: matlab
-            %
-            %      obj.addAnimationKeyFrame()
-            %      obj.addAnimationKeyFrame(posIndex)
-            %
-            % Input Arguments:
-            %   - **posIndex** *(optional)* - [numeric] insertion position; ``1`` inserts at the beginning
-            %
-            if obj.mibModel.preferences.System.DeveloperMode
-                fprintf('controllers.VolRenApp.addAnimationKeyFrame: triggered\n');
-            end
-            if nargin < 2
-                if ~isfield(obj.animationPath, 'CameraPosition')
-                    posIndex = 1;
-                    obj.animationPath.CameraPosition = [];
-                    obj.animationPath.CameraUpVector = [];
-                    obj.animationPath.CameraTarget = [];
-                else
-                    posIndex = size(obj.animationPath.CameraPosition,1)+1;
-                end
-            end
-
-            if posIndex == 1
-                obj.animationPath.CameraPosition = [obj.viewer.CameraPosition; obj.animationPath.CameraPosition];
-                obj.animationPath.CameraUpVector = [obj.viewer.CameraUpVector; obj.animationPath.CameraUpVector];
-                obj.animationPath.CameraTarget = [obj.viewer.CameraTarget; obj.animationPath.CameraTarget];
-            elseif posIndex <= size(obj.animationPath.CameraPosition,1)
-                obj.animationPath.CameraPosition = [obj.animationPath.CameraPosition(1:posIndex-1, :); obj.viewer.CameraPosition; obj.animationPath.CameraPosition(posIndex:end, :)];
-                obj.animationPath.CameraUpVector = [obj.animationPath.CameraUpVector(1:posIndex-1, :); obj.viewer.CameraUpVector; obj.animationPath.CameraUpVector(posIndex:end, :)];
-                obj.animationPath.CameraTarget = [obj.animationPath.CameraTarget(1:posIndex-1, :); obj.viewer.CameraTarget; obj.animationPath.CameraTarget(posIndex:end, :)];
-            else
-                obj.animationPath.CameraPosition(posIndex, :) = obj.viewer.CameraPosition;
-                obj.animationPath.CameraUpVector(posIndex, :) = obj.viewer.CameraUpVector;
-                obj.animationPath.CameraTarget(posIndex, :) = obj.viewer.CameraTarget;
-            end
-            obj.updateKeyFrameTable();
-        end
-
-        function keyFrameTable_CellSelection(obj, indices)
-            % KEYFRAMETABLE_CELLSELECTION - Handle cell selection in the key-frame table.
-            %
-            % Syntax:
-            %   .. code-block:: matlab
-            %
-            %      obj.keyFrameTable_CellSelection(indices)
-            %
-            % Input Arguments:
-            %   - **indices** - [numeric] selected cell indices ``[row, col]``
-
-            if obj.mibModel.preferences.System.DeveloperMode
-                fprintf('controllers.VolRenApp.keyFrameTable_CellSelection: triggered\n');
-            end
-            if nargin < 2; indices = obj.keyFrameTableIndex; end
-
-            obj.keyFrameTableIndex = indices;
-            if obj.view.handles.autoJumpCheckBox.Value == 1 && ~isempty(indices)
-                % update the view
-                obj.viewer.CameraPosition = obj.animationPath.CameraPosition(obj.keyFrameTableIndex, :);
-                obj.viewer.CameraUpVector = obj.animationPath.CameraUpVector(obj.keyFrameTableIndex, :);
-                obj.viewer.CameraTarget = obj.animationPath.CameraTarget(obj.keyFrameTableIndex, :);
             end
         end
 
@@ -931,236 +931,6 @@ classdef VolRenApp < handle
             if nargin < 2; indices = obj.modelTableIndex; end
 
             obj.modelTableIndex = indices;
-        end
-
-        function loadAnimationPath(obj)
-            % LOADANIMATIONPATH - Load an animation path from a ``.animation`` file.
-            %
-            % Syntax:
-            %   .. code-block:: matlab
-            %
-            %      obj.loadAnimationPath()
-
-            if obj.mibModel.preferences.System.DeveloperMode
-                fprintf('controllers.VolRenApp.loadAnimationPath: triggered\n');
-            end
-            mypath = fileparts(obj.animationFilename);
-            [filename, path] = utils.dlgs.mibUiGetFile(...
-                {'*.animation;',  'Matlab format (*.animation)'; ...
-                '*.*', 'All Files (*.*)'}, ...
-                'Load animation...', mypath);
-            if isequal(filename, 0); return; end % check for cancel
-            obj.animationFilename = fullfile(path, filename{1});
-
-            res = load(obj.animationFilename, '-mat');
-            if ~isfield(res, 'animPath')
-                uialert(obj.view.gui, ...
-                    'Missing the animPath field!', 'Error');
-                return;
-            end
-            obj.animationPath = res.animPath;
-            fprintf('The animation was loaded:\n%s\n', obj.animationFilename);
-            obj.updateWidgets();
-        end
-
-        function saveAnimationPath(obj)
-            % SAVEANIMATIONPATH - Save the current animation path to a ``.animation`` file.
-            %
-            % Syntax:
-            %   .. code-block:: matlab
-            %
-            %      obj.saveAnimationPath()
-            if obj.mibModel.preferences.System.DeveloperMode
-                fprintf('controllers.VolRenApp.saveAnimationPath: triggered\n');
-            end
-            if ~isfield(obj.animationPath, 'CameraPosition')
-                uialert(obj.view.gui, ...
-                    sprintf('!!! Error !!!\n\nThe animation path is not present!\nPlease use the Animation tab to make it!'), ...
-                    'Missing animation');
-                return;
-            end
-
-            [filename, path, FilterIndex] = uiputfile(...
-                {'*.animation',  'Matlab format (*.animation)'; ...
-                '*.*',  'All Files (*.*)'}, ...
-                'Save animation...', obj.animationFilename);
-            if isequal(filename, 0); return; end % check for cancel
-            obj.animationFilename = fullfile(path, filename);
-
-            animPath = obj.animationPath;
-            save(obj.animationFilename, 'animPath', '-v7.3');
-            fprintf('The animation was saved to\n%s\n', obj.animationFilename);
-        end
-
-
-        function deleteAllAnimationKeyFrames(obj)
-            % DELETEALLANIMATIONKEYFRAMES - Delete all animation key frames after user confirmation.
-            %
-            % Syntax:
-            %   .. code-block:: matlab
-            %
-            %      obj.deleteAllAnimationKeyFrames()
-
-            if obj.mibModel.preferences.System.DeveloperMode
-                fprintf('controllers.VolRenApp.deleteAllAnimationKeyFrames: triggered\n');
-            end
-            answer = uiconfirm(obj.view.gui, ...
-                sprintf('!!! Warning !!!\nYou are going to remove all key frames!\nContinue?'), ...
-                'Delete key frames', 'Options', {'Continue','Cancel'}, ...
-                'Icon','warning', 'DefaultOption', 'Cancel');
-            if strcmp(answer, 'Cancel'); return; end
-
-            obj.animationPath = struct();
-            obj.updateKeyFrameTable();
-        end
-
-        function previewAnimation(obj, noFrames)
-            % PREVIEWANIMATION - Preview the key-frame animation in the viewer.
-            %
-            % Syntax:
-            %   .. code-block:: matlab
-            %
-            %      obj.previewAnimation()
-            %      obj.previewAnimation(noFrames)
-            %
-            % Input Arguments:
-            %   - **noFrames** *(optional)* - [numeric] number of interpolated frames
-            %     (default: ``obj.Settings.Animation.noFrames``)
-
-            if obj.mibModel.preferences.System.DeveloperMode
-                fprintf('controllers.VolRenApp.previewAnimation: triggered\n');
-            end
-            if nargin < 2; noFrames = obj.Settings.Animation.noFrames; end
-            if ~isfield(obj.animationPath, 'CameraPosition'); return; end
-
-            if obj.animationPreviewRunning
-                % cancel animation
-                obj.animationPreviewRunning = false;
-                return;
-            end
-            obj.animationPreviewRunning = true;
-            obj.view.handles.previewAnimationButton.Text = 'Stop animation';
-            obj.view.handles.previewAnimationButton.BackgroundColor = utils.themeColors(obj.view.gui).dialogStop;
-
-            positions = obj.generatePositionsForKeyFramesAnimation(noFrames);
-
-            framerate = 24;
-            for idx = 1:size(positions.CameraPosition, 1)
-                if ~obj.animationPreviewRunning
-                    % stop animation
-                    obj.view.handles.previewAnimationButton.Text = 'Preview';
-                    obj.view.handles.previewAnimationButton.BackgroundColor = utils.themeColors(obj.view.gui).dialogAction;
-                    return
-                end
-                obj.viewer.CameraPosition = positions.CameraPosition(idx, :);
-                obj.viewer.CameraUpVector = positions.CameraUpVector(idx, :);
-                if ~isempty(positions.CameraTarget)
-                    obj.viewer.CameraUpVector = positions.CameraTarget(idx, :);
-                end
-                %obj.volume.CameraUpVector = myUpVector(idx, :);
-                % obj.mibVolRenGUI_VolumeMotionFcn();
-                pause(1/framerate);
-            end
-            obj.view.handles.previewAnimationButton.Text = 'Preview';
-            obj.view.handles.previewAnimationButton.BackgroundColor = utils.themeColors(obj.view.gui).dialogAction;
-            obj.animationPreviewRunning = false;
-        end
-
-        function positions = generatePositionsForKeyFramesAnimation(obj, noFrames, options)
-            % GENERATEPOSITIONSFORKEYFRAMESANIMATION - Interpolate camera positions from key frames.
-            %
-            % Syntax:
-            %   .. code-block:: matlab
-            %
-            %      positions = obj.generatePositionsForKeyFramesAnimation(noFrames)
-            %      positions = obj.generatePositionsForKeyFramesAnimation(noFrames, options)
-            %
-            % Input Arguments:
-            %   - **noFrames** - [numeric] total number of interpolated frames
-            %   - **options** *(optional)* - struct with additional parameters:
-            %
-            %     - ``.back_and_forth`` - [logical] when ``1``, animate forward then reverse
-            %
-            % Output Arguments:
-            %   - **positions** - struct with per-frame camera data:
-            %
-            %     - ``.CameraPosition`` - ``[N x 3]`` interpolated camera positions
-            %     - ``.CameraUpVector`` - ``[N x 3]`` interpolated camera-up vectors
-            %     - ``.CameraTarget`` - ``[]`` (target is fixed; reserved for future use)
-
-            if nargin < 3; options = struct(); end
-            if nargin < 2; noFrames = obj.Settings.Animation.noFrames; end
-            if ~isfield(obj.animationPath, 'CameraPosition')
-                uialert(obj.view.gui, ...
-                    sprintf('!!! Error !!!\n\nThe key frames are required for the animation\nAdd key frames by pressing the Add button and repeat!'), ...
-                    'Missing key frames');
-                return;
-            end
-
-            if ~isfield(options, 'back_and_forth'); options.back_and_forth = 0; end
-
-            % cumulative sum of distances
-            distVec = [0; cumsum(sqrt(sum(diff(obj.animationPath.CameraPosition).^2,2)))];
-            notOk = 1;
-            while notOk
-                [~, ids] = unique(distVec);     % shift duplicates slightly
-                if numel(ids) < numel(distVec)
-                    distVec(~ismember(1:numel(distVec), ids)) = distVec(~ismember(1:numel(distVec), ids))+.000001;
-                else
-                    notOk = 0;
-                end
-            end
-
-            % interpolate points for camera path
-            warning_state = warning('off');
-            flyCameraPath = interp1(distVec, obj.animationPath.CameraPosition, unique([distVec(:)' linspace(0, distVec(end), noFrames)]), 'v5cubic');
-            warning(warning_state); % Switch warning back to initial settings
-
-            % preview the camera path
-            %             figure(322);
-            %             plot3(obj.animationPath.CameraPosition(:,1), obj.animationPath.CameraPosition(:,2), obj.animationPath.CameraPosition(:,3));
-            %             hold on;
-            %             plot3(flyCameraPath(:,1), flyCameraPath(:,2), flyCameraPath(:,3));
-
-            %                     distVec = [0; cumsum(sqrt(sum(diff(obj.animationPath.CameraUpVector).^2,2)))];
-            %                     notOk = 1;
-            %                     while notOk
-            %                         [~, ids] = unique(distVec);     % shift duplicates slightly
-            %                         if numel(ids) < numel(distVec)
-            %                             distVec(~ismember(1:5, ids)) = distVec(~ismember(1:5, ids))+.000001;
-            %                         else
-            %                             notOk = 0;
-            %                         end
-            %                     end
-            flyCameraUpVectorPath = interp1(distVec, obj.animationPath.CameraUpVector, unique([distVec(:)' linspace(0, distVec(end), noFrames)]), 'pchip');
-
-            if options.back_and_forth == 1
-                flyCameraPath = [flyCameraPath; flip(flyCameraPath, 1)];
-                flyCameraUpVectorPath = [flyCameraUpVectorPath; flip(flyCameraUpVectorPath, 1)];
-            end
-
-            positions.CameraPosition = flyCameraPath;
-            positions.CameraUpVector = flyCameraUpVectorPath;
-            positions.CameraTarget = [];
-            %obj.viewer.CameraUpVector = positions.CameraUpVector;
-            %obj.viewer.CameraTarget = positions.CameraTarget;
-        end
-
-        function updateAnimationNumberOfFrames(obj, noFrames)
-            % UPDATEANIMATIONNUMBEROFFRAMES - Update the stored animation frame count.
-            %
-            % Syntax:
-            %   .. code-block:: matlab
-            %
-            %      obj.updateAnimationNumberOfFrames(noFrames)
-            %
-            % Input Arguments:
-            %   - **noFrames** - [numeric] new frame count stored in ``obj.Settings.Animation.noFrames``
-
-            if obj.mibModel.preferences.System.DeveloperMode
-                fprintf('controllers.VolRenApp.updateAnimationNumberOfFrames: triggered\n');
-            end
-            obj.Settings.Animation.noFrames = noFrames;
         end
 
         function modelTable_cm_Callback(obj, event)
@@ -1238,6 +1008,9 @@ classdef VolRenApp < handle
                     obj.overlayShownMaterials(rowIds) = showRows;
                     obj.view.handles.modelTable.Data(rowIds, 4) = {showRows};
                     obj.applyOverlayAlphamap();
+                    for rowId = rowIds(:)'
+                        obj.notifyAnimationProperty(['Model.materialShown:' obj.animationMaterialKey(rowId)]);
+                    end
                 case 'modelTable_cm_removeMaterials'
                     rowIds = obj.modelTableIndex;
                     if isempty(rowIds) || isempty(obj.overlayRowMaterials); return; end
@@ -1249,6 +1022,24 @@ classdef VolRenApp < handle
             end
         end
 
+        
+        function startAnimationEditor(obj)
+            % STARTANIMATIONEDITOR - Open the animation editor (Tools -> Animation editor).
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      obj.startAnimationEditor()
+            %
+            % The editor (``controllers.AnimationEditor``) is a child controller of this
+            % window: it edits :attr:`animation` and is closed together with the viewer.
+            % A second call brings the open editor to the front.
+            if obj.mibModel.preferences.System.DeveloperMode
+                fprintf('controllers.VolRenApp.startAnimationEditor: triggered\n');
+            end
+            utils.startController(obj, 'controllers.AnimationEditor', obj);
+        end
+        
         function surfaceTable_cm_Callback(obj, event)
             % SURFACETABLE_CM_CALLBACK - Callback for the surface table context menu.
             %
@@ -1310,6 +1101,9 @@ classdef VolRenApp < handle
                     obj.surfListShown(rowIds) = showRows;
                     obj.view.handles.surfaceTable.Data(rowIds, 4) = {showRows};
                     obj.applySurfaceVisibility();
+                    for rowId = rowIds(:)'
+                        obj.notifyAnimationProperty(sprintf('Surfaces.surfaceShown:%d', rowId));
+                    end
                 case 'surfaceTable_cm_removeSurface'
                     selection = uiconfirm(obj.view.gui, ...
                         sprintf('!!! Warning !!!\n\nYou are going to remove selected surfaces!\nContinue?'), ...
@@ -1332,52 +1126,6 @@ classdef VolRenApp < handle
         end
         
         
-        function keyFrameTable_cm_Callback(obj, event)
-            % KEYFRAMETABLE_CM_CALLBACK - Callback for the key-frame table context menu.
-            %
-            % Syntax:
-            %   .. code-block:: matlab
-            %
-            %      obj.keyFrameTable_cm_Callback(event)
-            %
-            % Input Arguments:
-            %   - **event** - [event] UI callback event; ``event.Source.Tag`` selects the action:
-            %
-            %     - ``'keyFrameTable_cm_jumpToKeyFrame'`` - jump to the selected key frame
-            %     - ``'keyFrameTable_cm_insertKeyFrame'`` - insert a key frame at the current position
-            %     - ``'keyFrameTable_cm_replaceKeyFrame'`` - replace the selected key frame with the current view
-            %     - ``'keyFrameTable_cm_removeKeyFrame'`` - remove the selected key frame
-
-            if obj.mibModel.preferences.System.DeveloperMode
-                fprintf('controllers.VolRenApp.keyFrameTable_cm_Callback(%s): triggered\n', event.Source.Tag);
-            end
-            switch event.Source.Tag
-                case 'keyFrameTable_cm_jumpToKeyFrame'
-                    obj.viewer.CameraPosition = obj.animationPath.CameraPosition(obj.keyFrameTableIndex, :);
-                    obj.viewer.CameraUpVector = obj.animationPath.CameraUpVector(obj.keyFrameTableIndex, :);
-                    obj.viewer.CameraTarget = obj.animationPath.CameraTarget(obj.keyFrameTableIndex, :);
-                    return;
-                case 'keyFrameTable_cm_insertKeyFrame'
-                    if obj.keyFrameTableIndex == 1
-                        answer = questdlg(sprintf('Would you like to insert a frame before or after the selected frame index?'), 'Insert frame', 'Before', 'After', 'Cancel', 'Before');
-                        if strcmp(answer, 'Cancel'); return; end
-                        if strcmp(answer, 'Before'); obj.keyFrameTableIndex = 0; end
-                    end
-                    obj.addAnimationKeyFrame(obj.keyFrameTableIndex+1);
-                    obj.keyFrameTableIndex = [];
-                case 'keyFrameTable_cm_replaceKeyFrame'
-                    obj.animationPath.CameraPosition(obj.keyFrameTableIndex, :) = obj.viewer.CameraPosition;
-                    obj.animationPath.CameraUpVector(obj.keyFrameTableIndex, :) = obj.viewer.CameraUpVector;
-                    obj.animationPath.CameraTarget(obj.keyFrameTableIndex, :) = obj.viewer.CameraTarget;
-                case 'keyFrameTable_cm_removeKeyFrame'
-                    obj.animationPath.CameraPosition(obj.keyFrameTableIndex, :) = [];
-                    obj.animationPath.CameraUpVector(obj.keyFrameTableIndex, :) = [];
-                    obj.animationPath.CameraTarget(obj.keyFrameTableIndex, :) = [];
-                    obj.keyFrameTableIndex = [];
-            end
-            obj.updateKeyFrameTable();
-        end
-
         function alphaCurveOperations(obj, event)
             % ALPHACURVEOPERATIONS - Callback for alpha curve control buttons.
             %
@@ -1409,6 +1157,7 @@ classdef VolRenApp < handle
             obj.volumeAlphaCurve.activePoint = [];
             obj.recalculateAlphamap();
             obj.plotAlphaPlot();
+            obj.notifyAnimationProperty('Volume.alphaCurve');
         end
 
         function plotAlphaPlot(obj)
@@ -1473,6 +1222,9 @@ classdef VolRenApp < handle
                 case 'DiffuseLight'
                     obj.viewer.DiffuseLight  = event.Value;
                     obj.Settings.Viewer.DiffuseLight = event.Value;
+            end
+            if ~strcmp(event.Source.Tag, 'rotationMode')    % the rotation mode is not animated
+                obj.notifyAnimationProperty(['Viewer.' event.Source.Tag]);
             end
         end
 
@@ -1698,16 +1450,25 @@ classdef VolRenApp < handle
             %      obj.makeAnimation(mode)
             %
             % Input Arguments:
-            %   - **mode** - [char] animation type:
+            %   - **mode** - [char] what to record (``controllers.MakeMovie.setVolumeMode``):
             %
-            %     - ``'spin'`` - rotate camera around the selected axis
-            %     - ``'animation'`` - animate the scene using stored key frames
+            %     - ``'spin'`` - one turn of the camera about its up vector, from the current view
+            %     - ``'timeline'`` - the animation of the animation editor (:attr:`animation`);
+            %       ``'animation'``, the name used by the older File menu, means the same
+            %
+            % A MakeMovie dialog that is already open is brought to the front and switched to
+            % ``mode``.
 
             if obj.mibModel.preferences.System.DeveloperMode
                 fprintf('controllers.VolRenApp.makeAnimation(%s): triggered\n', mode);
             end
+            if strcmp(mode, 'animation'); mode = 'timeline'; end
             options.mode = mode;    % mode for movie make
             utils.startController(obj, 'controllers.MakeMovie', obj, options);
+            movieId = find(strcmp(obj.childControllersIds, 'controllers.MakeMovie'), 1);
+            if ~isempty(movieId) && movieId <= numel(obj.childControllers) && isvalid(obj.childControllers{movieId})
+                obj.childControllers{movieId}.setVolumeMode(mode);
+            end
         end
 
 
@@ -2121,188 +1882,6 @@ classdef VolRenApp < handle
                     obj.volume.Alphamap = obj.volumeAlphaCurve.alphamap;
                 end
                 obj.view.handles.showVolumeCheckBox.Value = true;   % check 'show volume'
-            end
-        end
-
-        function spinDataset(obj)
-            % SPINDATASET - Preview a camera spin animation around the dataset.
-            %
-            % Syntax:
-            %   .. code-block:: matlab
-            %
-            %      obj.spinDataset()
-
-            % CameraPosition:   the position of the camera itself
-            % CameraTarget:     the camera's look-at point
-            % CameraUpVector:   the roll angle (rotation) of the camera
-            %                   around it's view axis, defines which axis is up: [0, 0, 1] indicates Z-axis is up
-            
-            if obj.mibModel.preferences.System.DeveloperMode
-                fprintf('controllers.VolRenApp.spinDataset: triggered\n');
-            end
-            if obj.animationPreviewRunning
-                % cancel animation
-                obj.animationPreviewRunning = false;
-                return;
-            end
-
-            options.clockwise = 1;
-            options.back_and_forth = 0;
-
-            positions = obj.generatePositionsForSpinAnimation(120, options);
-            framerate = 24;
-
-            obj.animationPreviewRunning = true;
-            obj.view.handles.spinTestButton.Text = 'Stop spin';
-            obj.view.handles.spinTestButton.BackgroundColor = [1 0 0];
-
-            obj.viewer.CameraUpVector = positions.CameraUpVector;
-            obj.viewer.CameraTarget = positions.CameraTarget;
-
-            for idx = 1:size(positions.CameraPosition,1)
-                if ~obj.animationPreviewRunning
-                    % stop spin
-                    obj.view.handles.spinTestButton.Text = 'Spin test';
-                    obj.view.handles.spinTestButton.BackgroundColor = [0 1 0];
-                    return;
-                end
-                obj.viewer.CameraPosition = positions.CameraPosition(idx, :);
-                %obj.volume.CameraUpVector = myUpVector(idx, :);
-                %obj.mibVolRenGUI_VolumeMotionFcn();
-                pause(1/framerate);
-            end
-            obj.view.handles.spinTestButton.Text = 'Spin test';
-            obj.view.handles.spinTestButton.BackgroundColor = [0 1 0];
-            obj.animationPreviewRunning = false;
-        end
-
-        function positions = generatePositionsForSpinAnimation(obj, noFrames, options)
-            % GENERATEPOSITIONSFORSPINANIMATION - Generate camera positions for a spin animation.
-            %
-            % Syntax:
-            %   .. code-block:: matlab
-            %
-            %      positions = obj.generatePositionsForSpinAnimation(noFrames)
-            %      positions = obj.generatePositionsForSpinAnimation(noFrames, options)
-            %
-            % Input Arguments:
-            %   - **noFrames** - [numeric] number of frames (default: ``120``)
-            %   - **options** *(optional)* - struct with rotation parameters:
-            %
-            %     - ``.back_and_forth`` - [logical] animate forward then reverse (default: ``0``)
-            %     - ``.clockwise`` - [numeric] ``1`` for clockwise, ``0`` for anticlockwise (default: ``0``)
-            %     - ``.rotAxis`` - [char] rotation axis: ``'X-axis'``, ``'Y-axis'``, or ``'Z-axis'``
-            %
-            % Output Arguments:
-            %   - **positions** - struct with per-frame camera data:
-            %
-            %     - ``.CameraPosition`` - ``[N x 3]`` array of camera positions
-            %     - ``.CameraUpVector`` - ``[1 x 3]`` fixed up-vector for the chosen spin axis
-            %     - ``.CameraTarget`` - ``[1 x 3]`` fixed camera target (centre of volume)
-
-            if nargin < 3; options = struct(); end
-            if nargin < 2; noFrames = 120; end
-            if ~isfield(options, 'back_and_forth'); options.back_and_forth = 0; end
-            if ~isfield(options, 'clockwise'); options.clockwise = 0; end
-            if ~isfield(options, 'rotAxis'); options.rotAxis = obj.view.handles.spinAxis.Value; end
-
-            positions.CameraTarget = obj.viewer.CameraTarget;
-
-            % obtain current position
-            currX = obj.viewer.CameraPosition(1) - obj.viewer.CameraTarget(1);
-            currY = obj.viewer.CameraPosition(2) - obj.viewer.CameraTarget(2);
-            currZ = obj.viewer.CameraPosition(3) - obj.viewer.CameraTarget(3);
-
-            switch obj.view.handles.spinAxis.Value
-                case 'X-axis'  % around x-axis
-                    positions.CameraUpVector = [-1 0 0];
-                    %positions.CameraUpVector = obj.viewer.CameraUpVector;
-
-                    if currZ>=0 && currY>=0
-                        currAngle = atan(currZ/currY)+pi();  % calculate the angle
-                    else
-                        currAngle = atan(currZ/currY);  % calculate the angle
-                    end
-
-                    radius = sqrt(currY^2+currZ^2); % calculate distance from the target point
-                    % calculate new positions for the camera for the spin
-                    if options.back_and_forth == 0
-                        if options.clockwise == 1
-                            vec = linspace(currAngle, currAngle+2*pi(), noFrames)';
-                        else
-                            vec = linspace(currAngle+2*pi(), currAngle, noFrames)';
-                        end
-                    else
-                        if options.clockwise == 1
-                            vec = [linspace(currAngle, currAngle+2*pi(), noFrames)'; ...
-                                linspace(currAngle+2*pi(), currAngle, noFrames)'];
-                        else
-                            vec = [linspace(currAngle+2*pi(), currAngle, noFrames)';...
-                                linspace(currAngle, currAngle+2*pi(), noFrames)'];
-                        end
-                    end
-                    positions.CameraPosition = [zeros(size(vec))+currX+obj.viewer.CameraTarget(1) ...
-                        cos(vec)*radius+obj.viewer.CameraTarget(2) ...
-                        sin(vec)*radius+obj.viewer.CameraTarget(3)];
-
-                case 'Y-axis'  % around y-axis
-                    positions.CameraUpVector = [0 1 0];
-
-                    if currZ>=0 && currX>=0
-                        currAngle = atan(currZ/currX)+pi();  % calculate the angle
-                    else
-                        currAngle = atan(currZ/currX);  % calculate the angle
-                    end
-
-                    radius = sqrt(currX^2+currZ^2); % calculate distance from the target point
-                    % calculate new positions for the camera for the spin
-                    if options.back_and_forth == 0
-                        if options.clockwise == 1
-                            vec = linspace(currAngle, currAngle+2*pi(), noFrames)';
-                        else
-                            vec = linspace(currAngle+2*pi(), currAngle, noFrames)';
-                        end
-                    else
-                        if options.clockwise == 1
-                            vec = [linspace(currAngle, currAngle+2*pi(), noFrames)'; ...
-                                linspace(currAngle+2*pi(), currAngle, noFrames)'];
-                        else
-                            vec = [linspace(currAngle+2*pi(), currAngle, noFrames)';...
-                                linspace(currAngle, currAngle+2*pi(), noFrames)'];
-                        end
-                    end
-                    positions.CameraPosition = [cos(vec)*radius+obj.viewer.CameraTarget(1) ...
-                        zeros(size(vec))+currY+obj.viewer.CameraTarget(2) ...
-                        sin(vec)*radius+obj.viewer.CameraTarget(3)];
-                case 'Z-axis'  % around z-axis
-                    positions.CameraUpVector = [0 0 1];
-
-                    if currY>=0 && currX>=0
-                        currAngle = atan(currY/currX);  % calculate the angle
-                    else
-                        currAngle = atan(currY/currX)+pi();  % calculate the angle
-                    end
-                    radius = sqrt(currX^2+currY^2); % calculate distance from the target point
-                    % calculate new positions for the camera for the spin
-                    if options.back_and_forth == 0
-                        if options.clockwise == 1
-                            vec = linspace(currAngle, currAngle+2*pi(), noFrames)';
-                        else
-                            vec = linspace(currAngle+2*pi(), currAngle, noFrames)';
-                        end
-                    else
-                        if options.clockwise == 1
-                            vec = [linspace(currAngle, currAngle+2*pi(), noFrames)'; ...
-                                linspace(currAngle+2*pi(), currAngle, noFrames)'];
-                        else
-                            vec = [linspace(currAngle+2*pi(), currAngle, noFrames)';...
-                                linspace(currAngle, currAngle+2*pi(), noFrames)'];
-                        end
-                    end
-
-                    positions.CameraPosition = [ cos(vec)*radius+obj.viewer.CameraTarget(1) ...
-                        sin(vec)*radius+obj.viewer.CameraTarget(2) ...
-                        zeros(size(vec))+currZ+obj.viewer.CameraTarget(3)];
             end
         end
 
@@ -3268,6 +2847,7 @@ classdef VolRenApp < handle
                 fprintf('controllers.VolRenApp.updateOverlayRenderingStyle: triggered\n');
             end
             obj.volume.OverlayRenderingStyle = obj.view.handles.overlayRenderingStyle.Value; % LabelOverlay, VolumeOverlay, GradientOverlay
+            obj.notifyAnimationProperty('Model.overlayRenderingStyle');
         end
 
         function updateSurfaceTable(obj)
@@ -3332,6 +2912,7 @@ classdef VolRenApp < handle
 
             obj.view.handles.modelHideAllCheckBox.Value = hideMaterialsSwitch;
             obj.applyOverlayAlphamap();
+            obj.notifyAnimationProperty('Model.modelHideAll');
         end
 
 
@@ -3367,6 +2948,7 @@ classdef VolRenApp < handle
                 obj.view.handles.surfacesHideAll.Value = hideSurfacesSwitch;
             end
             obj.applySurfaceVisibility();
+            obj.notifyAnimationProperty('Surfaces.surfacesHideAll');
         end
 
         function hideAll = surfacesHiddenAll(obj)
@@ -3463,12 +3045,16 @@ classdef VolRenApp < handle
                     return;
                 end
                 obj.surfList{surfaceId}.Alpha = newData;
+                % kept in step with the surface: updateSurfaceTable rebuilds the column from it
+                obj.surfListAlpha(surfaceId) = newData;
+                obj.notifyAnimationProperty(sprintf('Surfaces.surfaceAlpha:%d', surfaceId));
             elseif indices(2) == 4  % show / hide surface
                 % Recorded as intent and then applied, so that ticking a row while
                 % "hide all" is on is remembered for when it is switched off rather
                 % than making this one surface reappear on its own.
                 obj.surfListShown(surfaceId) = logical(newData);
                 obj.applySurfaceVisibility();
+                obj.notifyAnimationProperty(sprintf('Surfaces.surfaceShown:%d', surfaceId));
             elseif indices(2) == 5  % show / hide wireframe
                 if newData == 0     % hide wireframe
                     obj.surfList{surfaceId}.Wireframe = false;
@@ -3503,12 +3089,63 @@ classdef VolRenApp < handle
                 end
                 obj.overlayAlpha(materialId) = newData;
                 obj.applyOverlayAlphamap();
+                obj.notifyAnimationProperty(['Model.materialAlpha:' obj.animationMaterialKey(materialId)]);
             elseif indices(2) == 4  % show / hide material
                 if obj.view.handles.modelHideAllCheckBox.Value % deal with the Hide All button
                     obj.view.handles.modelHideAllCheckBox.Value = false;
                 end
                 obj.overlayShownMaterials(materialId) = logical(newData);
                 obj.applyOverlayAlphamap();
+                obj.notifyAnimationProperty(['Model.materialShown:' obj.animationMaterialKey(materialId)]);
+            end
+        end
+
+        function materialKey = animationMaterialKey(obj, rowId)
+            % ANIMATIONMATERIALKEY - Part of an animation property id that names a model table row.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      materialKey = obj.animationMaterialKey(rowId)
+            %
+            % Tracks of materials are keyed by the real material index
+            % (:attr:`overlayRowMaterials`), not by the table row, so a track still finds
+            % its material after the *Selected materials* list changes the rows. In the
+            % cycled color mode the only row stands for all materials and is keyed ``'all'``.
+            %
+            % Input Arguments:
+            %   - **rowId** - [numeric] row of the model table
+            %
+            % Output Arguments:
+            %   - **materialKey** - [char] material index as text, or ``'all'``
+
+            if isempty(obj.overlayRowMaterials)
+                materialKey = 'all';
+            else
+                materialKey = sprintf('%d', obj.overlayRowMaterials(rowId));
+            end
+        end
+
+        function rowId = animationMaterialRow(obj, materialKey)
+            % ANIMATIONMATERIALROW - Model table row of a material key, ``[]`` when it is not shown.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      rowId = obj.animationMaterialRow(materialKey)
+            %
+            % Input Arguments:
+            %   - **materialKey** - [char] from :meth:`animationMaterialKey`
+            %
+            % Output Arguments:
+            %   - **rowId** - [numeric] row of the model table, ``[]`` when the material is not
+            %     in the current overlay
+
+            rowId = [];
+            if strcmp(materialKey, 'all')
+                if isempty(obj.overlayRowMaterials) && obj.noOverlayMaterials >= 1; rowId = 1; end
+            else
+                rowId = find(obj.overlayRowMaterials == str2double(materialKey), 1);
             end
         end
 
@@ -3577,6 +3214,7 @@ classdef VolRenApp < handle
                     obj.view.handles.zSlider.Value = obj.view.handles.(sourceWidget).Value;
                     obj.volume.SlicePlaneValues(3,4) = obj.view.handles.(sourceWidget).Value;
             end
+            obj.notifyAnimationProperty(['Volume.' sourceWidget(1) 'Slice']);
         end
 
         function showVolume(obj, showSwitch)
@@ -3601,6 +3239,7 @@ classdef VolRenApp < handle
             else
                 obj.volume.Visible = 'off';
             end
+            obj.notifyAnimationProperty('Volume.showVolume');
         end
 
         function transparentVolume(obj, transparentSwitch)
@@ -3627,6 +3266,7 @@ classdef VolRenApp < handle
                 transparentVolume = false;
                 obj.recalculateAlphamap(transparentVolume);
             end
+            obj.notifyAnimationProperty('Volume.transparentVolume');
         end
 
         function showHelp(obj)

@@ -493,7 +493,8 @@ Prefs.VolRen.Volume.colormapWhitePoint = 255;
 Prefs.VolRen.Volume.markerSize = 15;
 
 Prefs.VolRen.Animation.noFrames = 120;  % default number of frames
-Prefs.VolRen.Animation.animationPath = struct();
+Prefs.VolRen.Animation.fps = 24;        % default frames per second of a new animation
+Prefs.VolRen.Animation.timeline = struct();   % animation of the last 3D viewer, core.AnimationTimeline.toStruct
 
 %% ------------- DeepMIB -------------
 Prefs.Deep.OriginalTrainingImagesDir = '';

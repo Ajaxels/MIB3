@@ -15,7 +15,11 @@ classdef MakeMovie < handle
         extraController
         % optional extra controller for volume rendering (VolRenApp)
         extraOptions
-        % struct with extra rendering parameters; .mode = 'spin'|'animation'
+        % struct with extra rendering parameters; ``.mode`` = ``'spin'`` or ``'timeline'``
+        % (the animation of the volume viewer, ``extraController.animation``)
+        volumeModeShown = ''
+        % volume viewer mode the frame fields were last set up for (:meth:`setVolumeMode`);
+        % ``updateWidgets`` leaves the fields alone while it does not change
         origHeight
         % original height of the image area in pixels
         origWidth
@@ -80,6 +84,28 @@ classdef MakeMovie < handle
             progressDialog.Value   = frameId / noFrames;
             progressDialog.Message = sprintf('Frame %d / %d\n%s', frameId, noFrames, remainingText);
         end
+
+        function restoreVolumeView(obj, cameraState)
+            % RESTOREVOLUMEVIEW - Put the volume viewer back after recording a movie.
+            %
+            % The camera goes back to ``cameraState``, the view before recording. With the
+            % animation editor open, its frame at the playhead is applied again, which also
+            % puts back the animated properties that the recording left at its last frame.
+            %
+            % Input Arguments:
+            %   - **cameraState** - [struct] from ``core.AnimationTimeline.cameraStateFromViewer``
+
+            volRen = obj.extraController;
+            if isempty(volRen.viewer) || ~isvalid(volRen.viewer); return; end
+            volRen.viewer.CameraTarget   = cameraState.target;
+            volRen.viewer.CameraPosition = cameraState.position;
+            volRen.viewer.CameraUpVector = cameraState.upVector;
+            volRen.viewer.CameraZoom     = cameraState.zoom;
+            editorId = find(strcmp(volRen.childControllersIds, 'controllers.AnimationEditor'), 1);
+            if ~isempty(editorId) && editorId <= numel(volRen.childControllers) && isvalid(volRen.childControllers{editorId})
+                volRen.childControllers{editorId}.applyPlayheadFrame(true);
+            end
+        end
     end
 
     methods
@@ -98,7 +124,7 @@ classdef MakeMovie < handle
             %
             %   **extraController** *(optional)* - handle to VolRenApp for volume animations
             %
-            %   **extraOptions** *(optional)* - struct; ``.mode`` = ``'spin'`` or ``'animation'``
+            %   **extraOptions** *(optional)* - struct; ``.mode`` = ``'spin'`` or ``'timeline'`` (:meth:`setVolumeMode`)
 
             obj.mibModel = mibModel;
 
@@ -206,25 +232,18 @@ classdef MakeMovie < handle
                 h.splitChannelsCheck.Value  = false;
             end
 
-            % volume viewer mode: override crop panel labels to Spin / Animation
+            % volume viewer mode: the crop panel chooses between Spin and Animation
             if ~isempty(obj.extraController)
                 h.cropPanel.Title           = 'Mode';
-                if strcmp(obj.extraOptions.mode, 'animation')
-                    h.shownAreaRadio.Value = true;
-                else
-                    h.fullImageRadio.Value = true;
+                h.fullImageRadio.Text       = 'Spin';
+                h.shownAreaRadio.Text       = 'Animation';
+                h.splitChannelsCheck.Enable = 'off';
+                h.roiRadio.Visible          = 'off';
+                h.RoiIndex.Visible          = 'off';
+                h.scalebarCheck.Enable      = 'off';
+                if ~strcmp(obj.volumeModeShown, obj.extraOptions.mode)
+                    obj.setVolumeMode(obj.extraOptions.mode);
                 end
-                h.fullImageRadio.Text           = 'Spin';
-                h.shownAreaRadio.Text           = 'Animation';
-                h.splitChannelsCheck.Enable     = 'off';
-                h.roiRadio.Visible              = 'off';
-                h.RoiIndex.Visible              = 'off';
-                h.scalebarCheck.Enable          = 'off';
-                h.lastFrameEdit.Visible         = 'off';
-                h.firstFrameEdit.Value          = 360;
-                h.framerateEdit.Value           = 24;
-                h.lastFrameEditLabel.Visible    = 'off';
-                h.FirstframenumberEditFieldLabel.Text = 'Number of frames';
             end
 
             % initialize filename if not yet set for this dataset
@@ -352,6 +371,52 @@ classdef MakeMovie < handle
             h.marginEdit.Enable     = onOff;
         end
 
+        function setVolumeMode(obj, mode)
+            % SETVOLUMEMODE - Choose what a movie of the volume viewer records.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      obj.setVolumeMode(mode)
+            %
+            % Selects the radio button of the mode and sets up the frame fields:
+            %
+            % - ``'spin'`` (*Spin*): one turn of 360 degrees about the camera up vector,
+            %   starting from the current view. ``firstFrameEdit`` is the number of frames
+            %   (default ``360``), ``lastFrameEdit`` is hidden, 24 frames per second.
+            % - ``'timeline'`` (*Animation*): the animation of the animation editor
+            %   (``extraController.animation``). ``firstFrameEdit`` / ``lastFrameEdit`` are
+            %   the first and last frame, preset to the range set in the editor
+            %   (``playRange``); the frame rate is preset to the fps of the animation.
+            %
+            % Input Arguments:
+            %   - **mode** - [char] ``'spin'`` or ``'timeline'``
+
+            h = obj.view.handles;
+            obj.extraOptions.mode = mode;
+            obj.volumeModeShown = mode;
+            isTimeline = strcmp(mode, 'timeline');
+            h.shownAreaRadio.Value = isTimeline;
+            h.fullImageRadio.Value = ~isTimeline;
+            h.lastFrameEdit.Visible = isTimeline;
+            h.lastFrameEditLabel.Visible = isTimeline;
+            h.firstFrameEdit.Limits = [1 Inf];
+            h.lastFrameEdit.Limits = [1 Inf];
+            if isTimeline
+                timeline = obj.extraController.animation;
+                frameRange = timeline.playRange();
+                h.FirstframenumberEditFieldLabel.Text = 'First frame';
+                h.lastFrameEditLabel.Text = 'Last frame';
+                h.firstFrameEdit.Value = frameRange(1);
+                h.lastFrameEdit.Value = frameRange(2);
+                h.framerateEdit.Value = timeline.fps;
+            else
+                h.FirstframenumberEditFieldLabel.Text = 'Number of frames';
+                h.firstFrameEdit.Value = 360;
+                h.framerateEdit.Value = 24;
+            end
+        end
+
         function roiPopup_Callback(obj)
             % ROIPOPUP_CALLBACK - Update the selected ROI and refresh the view.
             activeId = obj.mibModel.getActiveId();
@@ -370,15 +435,12 @@ classdef MakeMovie < handle
         function crop_Callback(obj)
             % CROP_CALLBACK - Update dimensions based on the crop/mode radio selection.
 
-            % volume viewer mode: update extraOptions.mode, no dimension changes needed
+            % volume viewer mode: Spin or Animation, no dimension changes needed
             if ~isempty(obj.extraController)
-                if strcmp(obj.extraController.view.gui.Name, '3D onFlyImageStretch') || ...
-                        strcmp(obj.extraController.view.gui.Name, '3D Controls')
-                    if obj.view.handles.fullImageRadio.Value
-                        obj.extraOptions.mode = 'spin';
-                    elseif obj.view.handles.shownAreaRadio.Value
-                        obj.extraOptions.mode = 'animation';
-                    end
+                if obj.view.handles.fullImageRadio.Value
+                    obj.setVolumeMode('spin');
+                else
+                    obj.setVolumeMode('timeline');
                 end
                 return;
             end
@@ -658,6 +720,34 @@ classdef MakeMovie < handle
                 end
             end
 
+            % volume viewer: the timeline to record and its frames, checked before any file is touched
+            if ~isempty(obj.extraController)
+                volRen = obj.extraController;
+                if strcmp(obj.extraOptions.mode, 'timeline')
+                    timeline = volRen.animation;
+                    if isempty(timeline) || (isempty(timeline.cameraItems) && isempty(timeline.tracks))
+                        utils.dlgs.showErrorDialog(obj.view.gui, ...
+                            'The animation is empty: add keyframes in the Animation editor first', 'Empty animation');
+                        h.continueBtn.BackgroundColor = [0.149 0.902 0.1804];
+                        return;
+                    end
+                    firstFrame = min(startFrame, timeline.noFrames);
+                    lastFrame  = min(max(lastFrame, firstFrame), timeline.noFrames);
+                else
+                    % spin: a temporary timeline with one rotation from the current view; the
+                    % rotation ends one frame after the last one, so a looped movie does not jump
+                    timeline = core.AnimationTimeline(startFrame, frameRate);
+                    timeline.addRotation(1, startFrame, struct('axis', 'cameraUp', 'angle', 360), ...
+                        core.AnimationTimeline.cameraStateFromViewer(volRen.viewer));
+                    firstFrame = 1;
+                    lastFrame  = startFrame;
+                end
+                volumeFrames = firstFrame:lastFrame;
+                if h.backandforthCheck.Value
+                    volumeFrames = [volumeFrames, lastFrame-1:-1:firstFrame];
+                end
+            end
+
             movieFilename = dataset.movieFilename;
             if exist(movieFilename, 'file')
                 button = utils.dlgs.inputQuestDlg(obj.view.gui, ...
@@ -870,19 +960,12 @@ classdef MakeMovie < handle
                 dataset.slices{4} = colorChannels;   % restore color channels
 
             else
-                % --- Volume viewer rendering ---
-                if strcmp(obj.extraController.view.gui.Name, '3D onFlyImageStretch')
-                    cameraObject = 'volume';
-                elseif strcmp(obj.extraController.view.gui.Name, '3D Controls')
-                    cameraObject = 'viewer';
-                end
-
+                % --- Volume viewer rendering: frames of a timeline (spin or the animation) ---
                 open(writerObj);
-                noFrames = startFrame;   % firstFrameEdit repurposed as "number of frames" in volume mode
-                extraOpts.back_and_forth = h.backandforthCheck.Value;
-
+                noFrames = numel(volumeFrames);
                 grabOpts.showWaitbar  = 0;
                 grabOpts.resizeWindow = 0;
+                cameraBefore = core.AnimationTimeline.cameraStateFromViewer(volRen.viewer);
 
                 % grabbing a frame out of the volume viewer costs close to a second
                 % (see development/notes/volren_movie_capture_speed.md), so the progress
@@ -893,53 +976,23 @@ classdef MakeMovie < handle
                 % the viewer window is left resized for capture at that moment, so it has
                 % to be restored here before the error reaches the user
                 try
-                    switch obj.extraOptions.mode
-                        case 'animation'
-                            positions   = obj.extraController.generatePositionsForKeyFramesAnimation(noFrames, extraOpts);
-                            noFrames    = size(positions.CameraPosition, 1);
-                            hasTarget   = ~isempty(positions.CameraTarget);   % hoist out of loop
-                            obj.extraController.prepareWindowForGrabFrame(newWidth, newHeight);
-                            if hasTarget
-                                for frameId = 1:noFrames
-                                    if progressDialog.CancelRequested; break; end
-                                    obj.extraController.(cameraObject).CameraPosition = positions.CameraPosition(frameId, :);
-                                    obj.extraController.(cameraObject).CameraUpVector = positions.CameraUpVector(frameId, :);
-                                    obj.extraController.(cameraObject).CameraTarget   = positions.CameraTarget(frameId, :);
-                                    writeVideo(writerObj, obj.extraController.grabFrame(newWidth, newHeight, grabOpts));
-                                    framesWritten = frameId;
-                                    obj.updateMovieProgress(progressDialog, frameId, noFrames, frameTimer);
-                                end
-                            else
-                                for frameId = 1:noFrames
-                                    if progressDialog.CancelRequested; break; end
-                                    obj.extraController.(cameraObject).CameraPosition = positions.CameraPosition(frameId, :);
-                                    obj.extraController.(cameraObject).CameraUpVector = positions.CameraUpVector(frameId, :);
-                                    writeVideo(writerObj, obj.extraController.grabFrame(newWidth, newHeight, grabOpts));
-                                    framesWritten = frameId;
-                                    obj.updateMovieProgress(progressDialog, frameId, noFrames, frameTimer);
-                                end
-                            end
-                            obj.extraController.restoreWindowAfterGrabFrame();
-
-                        case 'spin'
-                            positions   = obj.extraController.generatePositionsForSpinAnimation(noFrames, extraOpts);
-                            noFrames    = size(positions.CameraPosition, 1);
-                            obj.extraController.prepareWindowForGrabFrame(newWidth, newHeight);
-                            obj.extraController.(cameraObject).CameraUpVector = positions.CameraUpVector;
-                            obj.extraController.(cameraObject).CameraTarget   = positions.CameraTarget;
-                            for frameId = 1:noFrames
-                                if progressDialog.CancelRequested; break; end
-                                obj.extraController.(cameraObject).CameraPosition = positions.CameraPosition(frameId, :);
-                                writeVideo(writerObj, obj.extraController.grabFrame(newWidth, newHeight, grabOpts));
-                                framesWritten = frameId;
-                                obj.updateMovieProgress(progressDialog, frameId, noFrames, frameTimer);
-                            end
-                            obj.extraController.restoreWindowAfterGrabFrame();
+                    % values the user changed in 3D Controls since the last applied frame
+                    % are not in the cache, so it is reset before the first frame
+                    volRen.animationResetApplyCache();
+                    volRen.prepareWindowForGrabFrame(newWidth, newHeight);
+                    for frameId = 1:noFrames
+                        if progressDialog.CancelRequested; break; end
+                        volRen.animationApplyFrame(volumeFrames(frameId), timeline);
+                        writeVideo(writerObj, volRen.grabFrame(newWidth, newHeight, grabOpts));
+                        framesWritten = frameId;
+                        obj.updateMovieProgress(progressDialog, frameId, noFrames, frameTimer);
                     end
+                    volRen.restoreWindowAfterGrabFrame();
                 catch err
-                    if isstruct(obj.extraController.figPosStored) && ~isempty(obj.extraController.figPosStored.mibVolRenAppFigure)
-                        obj.extraController.restoreWindowAfterGrabFrame();
+                    if isstruct(volRen.figPosStored) && ~isempty(volRen.figPosStored.mibVolRenAppFigure)
+                        volRen.restoreWindowAfterGrabFrame();
                     end
+                    obj.restoreVolumeView(cameraBefore);
                     close(writerObj);
                     close(progressDialog);
                     utils.dlgs.showErrorDialog(obj.view.gui, err, 'Movie error', ...
@@ -948,6 +1001,7 @@ classdef MakeMovie < handle
                     h.continueBtn.BackgroundColor = [0.149 0.902 0.1804];
                     return;
                 end
+                obj.restoreVolumeView(cameraBefore);
             end
 
             % read before the dialog is deleted; pressing cancel during the very last frame

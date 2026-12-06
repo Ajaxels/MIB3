@@ -14,6 +14,30 @@ This dialog provides access to different settings for making video files.
 
 ---
 
+## Movies of the 3D viewer
+
+The same dialog records movies of the [MIB 3D Viewer](home-mib3Dviewer.md). It opens this way from
+**File -> Make spin movie** and **File -> Make animation movie** in the menu of **3D Controls**, and
+from <span class="widget widget-button">Make movie</span> in the
+[Animation editor](home-mib3Dviewer-animation.md). The **Crop** panel is then called **Mode** and
+chooses what to record:
+
+- <label class="widget widget-radio">Spin</label>: the camera makes one full turn around the
+  dataset, starting from the current view of the 3D Viewer.
+  <span class="widget widget-edit">Number of frames</span> sets the length of the turn: at a
+  <span class="widget widget-edit">Frame rate</span> of 24, the default 360 frames give a turn of
+  15 seconds.
+- <label class="widget widget-radio">Animation</label>: the animation designed in the
+  [Animation editor](home-mib3Dviewer-animation.md). <span class="widget widget-edit">First frame</span>
+  and <span class="widget widget-edit">Last frame</span> are filled with the part between
+  *Start time* and *End time* of the editor, and <span class="widget widget-edit">Frame rate</span>
+  with its FPS.
+
+Recording takes about a second per frame, so a 30-second movie at 24 frames per second takes
+about 12 minutes.
+
+---
+
 ## Crop
 
 ![Make Movie Dialog, Options->Crop](images/menuFileMakeMovie-crop.png){align=left}
