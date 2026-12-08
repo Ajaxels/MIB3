@@ -124,7 +124,7 @@ end
 % --- Pre-loaded coefficients (loadShiftsCheck): preview + confirm before running,
 % warning if their type does not match the selected algorithm. GUI only - the
 % batch path has no load hook, so obj.shiftsX is never pre-loaded there.
-if ~useBatchMode && ~isempty(obj.shiftsX) ...
+if ~useBatchMode && ~isempty(obj.shiftsX) && ~strcmp(obj.BatchOpt.Algorithm{1}, 'Manual') ...
         && ~isempty(obj.view) && isvalid(obj.view) && isfield(obj.view.handles, 'loadShiftsCheck') ...
         && obj.view.handles.loadShiftsCheck.Value
     if ~previewConfirmLoadedShifts(obj, parameters, parentFig)
@@ -200,6 +200,18 @@ switch obj.BatchOpt.Algorithm{1}
             return;
         end
         obj.AlignMedianSmoothTemplate_Alignment(parameters);
+
+    case 'Manual'
+        if useBatchMode || obj.BatchOpt.HDD_Mode
+            utils.dlgs.showErrorDialog(parentFig, ...
+                'The Manual mode works only interactively, on a dataset shown in the image view.', 'Alignment');
+            notify(obj.mibModel, 'StopProtocol');
+            return;
+        end
+        % the first press starts the session in the image view, the second applies it;
+        % the user score below is counted when the alignment is applied
+        obj.Manual_Alignment(parameters);
+        return;
 
     otherwise
         utils.dlgs.showErrorDialog(parentFig, ...

@@ -813,3 +813,56 @@ mouse.right::after {
   font-family: monospace;
   font-size: 1em;
 }
+
+/* ---- Flow schemes: inline SVG diagrams inside admonitions ----
+   Colours come from the theme, so the scheme follows light / dark mode.
+   Inline SVG, not mermaid: mermaid is loaded from a CDN and would not
+   render in the offline (file://) build. */
+.flow-scheme {
+  margin: 0.6em 0;
+}
+.flow-scheme svg {
+  display: block;
+  width: 100%;
+  max-width: 760px;
+  height: auto;
+  margin: 0 auto;
+}
+.flow-scheme svg text {
+  font-family: var(--md-text-font-family, inherit);
+  font-size: 13px;
+  fill: var(--md-default-fg-color);
+  text-anchor: middle;
+}
+.flow-scheme .box {
+  fill: var(--md-default-bg-color);
+  stroke: var(--md-default-fg-color--light);
+  stroke-width: 1.2;
+}
+.flow-scheme .hdr {
+  fill: var(--md-primary-fg-color);
+}
+.flow-scheme svg text.hdr-text {
+  fill: var(--md-primary-bg-color);
+  font-weight: 700;
+}
+.flow-scheme .pill {
+  fill: var(--md-accent-fg-color--transparent);
+  stroke: var(--md-accent-fg-color);
+  stroke-width: 1.2;
+}
+.flow-scheme .line {
+  fill: none;
+  stroke: var(--md-default-fg-color--light);
+  stroke-width: 1.4;
+}
+.flow-scheme .dashed {
+  stroke-dasharray: 5 4;
+}
+.flow-scheme .arrowhead {
+  fill: var(--md-default-fg-color--light);
+}
+.flow-scheme svg text.note {
+  font-style: italic;
+  fill: var(--md-default-fg-color--light);
+}

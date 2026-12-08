@@ -29,6 +29,10 @@ classdef Alignment < handle
         pixSize         % pixSize struct from getImageMetadata (HDD mode)
         isBigData       % logical, true when the active dataset is a BigData (disk-backed pyramidal) store
         bigDataPyramid  % cached pyramid struct of the active BigData image (levelImageSizes/levelScaleFactors/...)
+        mibController   % handle to MibController; needed by the Manual mode, which works in the image view ([] in batch mode)
+        manual          % state of the Manual mode session, see :meth:`Manual_Alignment`; [] when no session runs
+        manualSettings  % settings of the Manual mode: .roiSize, .searchRadius (0 = half of roiSize), .overlayMode; kept in sessionSettings.Alignment.Manual
+        previewButtonDefaults % .Icon / .Tooltip of previewFeaturesBtn from the mlapp; the Manual mode swaps them for its settings button
     end
 
     events
@@ -121,6 +125,14 @@ classdef Alignment < handle
         result = applyAlignmentBigData(obj, parameters, tformInfo)
         status = updateAutomaticOptions(obj)
         previewFeaturesBtn_Callback(obj)
+        Manual_Alignment(obj, parameters)
+        manualStop(obj, reason)
+        manualRender(obj, rebuildTextures)
+        manualButtonDown(obj)
+        consumed = manualKeyPress(obj, key, modifier)
+        manualCorrelate(obj, clickXY)
+        manualApply(obj, parameters)
+        manualSettingsDlg(obj)
 
         function obj = Alignment(mibModel, varargin)
             % ALIGNMENT - Construct the alignment controller.
@@ -129,16 +141,34 @@ classdef Alignment < handle
             %   .. code-block:: matlab
             %
             %      obj = controllers.Alignment(mibModel)
-            %      obj = controllers.Alignment(mibModel, [])
+            %      obj = controllers.Alignment(mibModel, mibController)
             %      obj = controllers.Alignment(mibModel, [], BatchOptInput)
             %
             % Input Arguments:
             %   - **mibModel** - handle to :class:`models.MibModel`.
-            %   - **varargin{1}** *(optional)* - reserved (compat slot).
+            %   - **varargin{1}** *(optional)* - handle to :class:`controllers.MibController`,
+            %     or ``[]``. Only the Manual mode uses it (it takes over the mouse and
+            %     keys of the image view); without it that mode reports an error.
             %   - **varargin{2}** *(optional)* - ``BatchOpt`` struct for headless run,
             %     or ``NaN`` to request the default ``BatchOpt`` via ``SyncBatch``.
 
             obj.mibModel = mibModel;
+            obj.manual = [];
+            if ~isempty(varargin) && isa(varargin{1}, 'controllers.MibController')
+                obj.mibController = varargin{1};
+            end
+            % Manual mode settings: last values of this MIB session, see manualSettingsDlg
+            obj.manualSettings = struct('roiSize', 128, 'searchRadius', 0, 'overlayMode', 'Falsecolor');
+            if isfield(obj.mibModel.sessionSettings, 'Alignment') && isstruct(obj.mibModel.sessionSettings.Alignment) && ...
+                    isfield(obj.mibModel.sessionSettings.Alignment, 'Manual') && isstruct(obj.mibModel.sessionSettings.Alignment.Manual)
+                storedSettings = obj.mibModel.sessionSettings.Alignment.Manual;
+                settingNames = fieldnames(obj.manualSettings);
+                for settingIndex = 1:numel(settingNames)
+                    if isfield(storedSettings, settingNames{settingIndex})
+                        obj.manualSettings.(settingNames{settingIndex}) = storedSettings.(settingNames{settingIndex});
+                    end
+                end
+            end
             id = obj.mibModel.getActiveId();
             dataset = obj.mibModel.I{id};
 
@@ -175,7 +205,7 @@ classdef Alignment < handle
 
             % ---- BatchOpt defaults (no TwoStacks / SecondDataset fields) ----
             BatchOpt.Algorithm    = {'Drift correction'};
-            BatchOpt.Algorithm{2} = {'Drift correction', 'Template matching', ...
+            BatchOpt.Algorithm{2} = {'Manual', 'Drift correction', 'Template matching', ...
                 'Automatic feature-based', 'Automatic feature-based v2', ...
                 'Single landmark point', 'Three landmark points', ...
                 'Landmarks, multi points', 'Color channels, multi points', ...
@@ -307,7 +337,16 @@ classdef Alignment < handle
             %   .. code-block:: matlab
             %
             %      obj.closeWindow()
+            %
+            % A running Manual session is ended first, after a confirmation
+            % when it holds aligned pairs that were not applied yet - closing
+            % must never leave the image view with a taken-over mouse.
+            if ~isempty(obj.manual)
+                if ~manualConfirmDiscard(obj); return; end
+                obj.manualStop();
+            end
             obj.mibModel.sessionSettings.automaticAlignmentOptions = obj.automaticOptions;
+            obj.mibModel.sessionSettings.Alignment.Manual = obj.manualSettings;
             if ~isempty(obj.view) && isvalid(obj.view.gui)
                 delete(obj.view.gui);
             end
@@ -484,6 +523,13 @@ classdef Alignment < handle
                 if isfield(h, valueTags{k})
                     h.(valueTags{k}).ValueChangedFcn = cb;
                 end
+            end
+
+            % the Manual mode turns previewFeaturesBtn into its settings button
+            % (algorithm_Callback); these are what the other algorithms get back
+            if isfield(h, 'previewFeaturesBtn')
+                obj.previewButtonDefaults = struct('Icon', h.previewFeaturesBtn.Icon, ...
+                    'Tooltip', h.previewFeaturesBtn.Tooltip);
             end
         end
     end

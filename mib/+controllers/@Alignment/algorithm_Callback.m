@@ -15,6 +15,11 @@ function algorithm_Callback(obj)
 % rectangle widgets (``minX/maxX/minY/maxY``, ``getSearchWindow``) are enabled
 % only while ``Subarea`` is enabled and set to ``'Manually specified'``. The
 % ``Subarea`` value itself is kept, so it is restored when switching back.
+% For ``Manual``, ``previewFeaturesBtn`` becomes the settings button of that
+% mode (:meth:`manualSettingsDlg`, ``settings_16px.png`` icon); the mlapp icon
+% and tooltip (``obj.previewButtonDefaults``) come back with any other
+% algorithm, which also ends a running Manual session. ``BigData_PyramidLevel``
+% is disabled for ``Manual``, which works at the pyramid level on screen.
 
 if obj.mibModel.preferences.System.DeveloperMode
     fprintf('controllers.Alignment.algorithm_Callback: triggered\n');
@@ -115,6 +120,39 @@ switch methodSelected
         obj.BatchOpt.TransformationType{2} = allowed;
         h.TransformationMode.Value = 'cropped';
         obj.BatchOpt.TransformationMode{1} = 'cropped';
+
+    case 'Manual'
+        helpText = sprintf(['Align each slice to the previous one with the mouse in the image view. ' ...
+            'Press Continue to start, align the pairs, press Continue again to apply.']);
+        enableWidgets(h, {'TransformationType','TransformationMode','ColorChannel','previewFeaturesBtn'});
+        allowed = {'translation', 'rigid', 'similarity', 'affine'};
+        h.TransformationType.Items = allowed;
+        if ~ismember(h.TransformationType.Value, allowed); h.TransformationType.Value = allowed{1}; end
+        obj.BatchOpt.TransformationType{2} = allowed;
+        obj.BatchOpt.TransformationType{1} = h.TransformationType.Value;
+        subareaEnabled = false;
+end
+
+% previewFeaturesBtn opens the settings of the Manual mode, with the settings icon
+if isfield(h, 'previewFeaturesBtn') && ~isempty(obj.previewButtonDefaults)
+    if strcmp(methodSelected, 'Manual')
+        h.previewFeaturesBtn.Icon = fullfile(obj.mibModel.mibPath, 'assets', 'icons', 'settings_16px.png');
+        h.previewFeaturesBtn.Tooltip = 'Settings of the manual alignment: correlation area and overlay colours';
+    else
+        h.previewFeaturesBtn.Icon = obj.previewButtonDefaults.Icon;
+        h.previewFeaturesBtn.Tooltip = obj.previewButtonDefaults.Tooltip;
+    end
+end
+
+% The BigData analysis level is not used by Manual: it shows and correlates at
+% the pyramid level on screen
+if isfield(h, 'BigData_PyramidLevel')
+    h.BigData_PyramidLevel.Enable = ~strcmp(methodSelected, 'Manual');
+end
+
+% A Manual session runs only while Manual is the selected algorithm
+if ~strcmp(methodSelected, 'Manual') && ~isempty(obj.manual)
+    obj.manualStop('The manual alignment session was ended because another algorithm was selected; nothing was applied.');
 end
 
 % Subarea and its manual-rectangle widgets; the rectangle is editable only

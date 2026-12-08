@@ -22,7 +22,11 @@ switch source.Tag
     case 'continueBtn'
         obj.continueBtn_Callback();
     case 'closeBtn'
-        obj.closeWindow();
+        if isempty(obj.manual)
+            obj.closeWindow();
+        elseif manualConfirmDiscard(obj)    % during a Manual session the button reads Cancel
+            obj.manualStop();
+        end
     case 'helpBtn'
         helpFilPath = fullfile(fileparts(obj.mibModel.mibPath), 'docs', 'html', 'user-interface', 'ribbon', 'dataset', 'dataset-alignment.html');
         utils.openHelpPage(helpFilPath, 'http://mib.helsinki.fi/help/main3/user-interface/ribbon/dataset/dataset-alignment.html');
@@ -58,7 +62,15 @@ switch source.Tag
         obj.updateBatchOptFromGUI(source);
 
     case 'previewFeaturesBtn'
-        obj.previewFeaturesBtn_Callback();
+        if strcmp(obj.BatchOpt.Algorithm{1}, 'Manual')
+            obj.manualSettingsDlg();    % the button is the settings button of the Manual mode
+        else
+            obj.previewFeaturesBtn_Callback();
+        end
+
+    case 'TransformationType'
+        obj.updateBatchOptFromGUI(source);
+        if ~isempty(obj.manual); obj.manualRender(false); end   % new instructions of a running session
 
     case 'Subarea'
         if strcmp(source.Value, 'Manually specified')

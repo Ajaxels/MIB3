@@ -25,7 +25,7 @@ end
 switch mode
     % --------------- Alignment section ---------------
     case 'Alignment'
-        obj.mibController.startController('controllers.Alignment');
+        obj.mibController.startController('controllers.Alignment', obj.mibController);   % the Manual mode works in the image view
     case 'Stitching'
         obj.mibController.startController('controllers.Stitching');
     % --------------- Dataset tools section ---------------

@@ -5634,6 +5634,18 @@ For the downloads visit <a href="https://mib.helsinki.fi/downloads.html">MIB web
 <details class="info" open="open">
 <summary>NEXT RELEASE (in development)</summary>
 <ul>
+<li><strong>Alignment, Manual</strong>: align the slices by hand in the image view, one pair at a time, with
+  translation, rigid, similarity or affine moves. The mouse drags the next slice over the current
+  one, right clicks pin anchor points, and <span class="keys"><kbd class="key-shift">Shift</kbd></span> + click snaps a structure onto its match by
+  local correlation, also after the slice was turned or scaled by hand. All later slices follow,
+  and the alignment is applied in one go at the end; until then it can be cancelled without
+  changing the dataset. Also works on BigData datasets, writing the result to a new store.
+  See <a href="../../user-interface/ribbon/dataset/dataset-alignment.html#manual">Alignment</a></li>
+<li><strong>Alignment, Automatic feature-based v2</strong>: <em>Subarea</em> limits the search for features to a
+  manually specified area, the selection or the mask, while the whole image is transformed;
+  <em>Preview</em> shows the points found inside the same area. <em>Subarea</em> is no longer offered for
+  <em>Automatic feature-based</em> (v1), which always uses the whole image.
+  See <a href="../../user-interface/ribbon/dataset/dataset-alignment.html#options-panel">Alignment</a></li>
 <li><strong>3D viewer, Animation editor</strong>: a new window for designing movies of the 3D viewer on a
   timeline. The camera flies between keyframes along an arc around the dataset, with turns
   inserted anywhere; at the same time the settings of <em>3D Controls</em> (colormap, slices,
@@ -5796,6 +5808,10 @@ For the downloads visit <a href="https://mib.helsinki.fi/downloads.html">MIB web
 <li>Quantify: <em>Correlation</em> of 2D objects used the wrong color channels when some
   channels of the image were hidden</li>
 <li>the installation directory of MIB on macOS is detected correctly</li>
+<li>time-lapse files with a single Z-section, for example Airyscan CZI files, were opened as
+  black (all-zero) images</li>
+<li>switching to BigData mode with an unsaved dataset open, for example one of the <em>Examples</em>,
+  closed the dataset without a warning instead of offering to convert it</li>
 </ul>
 </li>
 </ul>

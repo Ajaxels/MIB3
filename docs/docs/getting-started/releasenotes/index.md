@@ -10,6 +10,13 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
      hides the box on the website. -->
 
 ???+ info "NEXT RELEASE (in development)"
+    - **Alignment, Manual**: align the slices by hand in the image view, one pair at a time, with
+      translation, rigid, similarity or affine moves. The mouse drags the next slice over the current
+      one, right clicks pin anchor points, and ++shift++ + click snaps a structure onto its match by
+      local correlation, also after the slice was turned or scaled by hand. All later slices follow,
+      and the alignment is applied in one go at the end; until then it can be cancelled without
+      changing the dataset. Also works on BigData datasets, writing the result to a new store.
+      See [Alignment](../../user-interface/ribbon/dataset/dataset-alignment.md#manual)
     - **Alignment, Automatic feature-based v2**: *Subarea* limits the search for features to a
       manually specified area, the selection or the mask, while the whole image is transformed;
       *Preview* shows the points found inside the same area. *Subarea* is no longer offered for
@@ -165,6 +172,10 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
         - Quantify: *Correlation* of 2D objects used the wrong color channels when some
           channels of the image were hidden
         - the installation directory of MIB on macOS is detected correctly
+        - time-lapse files with a single Z-section, for example Airyscan CZI files, were opened as
+          black (all-zero) images
+        - switching to BigData mode with an unsaved dataset open, for example one of the *Examples*,
+          closed the dataset without a warning instead of offering to convert it
 
 ???+ info "RELEASE 2026.09 / 03.06.2025 (MIB3 release)"
     - Release
