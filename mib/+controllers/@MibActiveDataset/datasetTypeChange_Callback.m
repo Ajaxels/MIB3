@@ -33,13 +33,19 @@ end
 convId = obj.mibModel.getActiveId();
 convDs = obj.mibModel.I{convId};
 % A "real" (user-loaded) dataset - as opposed to an empty placeholder slot
-% ('none.tif'), a non-existent image, or one of the default asset images
-% (assets/images/default.png|.h5) loaded as a dummy when a buffer is initialized
-% or its mode switched. Only a real dataset needs a "will be closed" warning.
+% ('none.tif' at 512 x 512 x 1 x 1, the test of update_fromModel), a non-existent
+% image, or one of the default asset images (assets/images/default.png|.h5) loaded
+% as a dummy when a buffer is initialized or its mode switched. Only a real dataset
+% needs a "will be closed" warning or the offer to convert.
+% The filename alone does not tell: a dataset built in memory and never saved
+% (Home -> Examples, a BigData result, ...) also keeps 'none.tif', and treating it
+% as a placeholder discarded it without a word.
 assetsImagesDir = fullfile(obj.mibModel.mibPath, 'assets', 'images');
-isRealImage = convDs.image.exists && ...
-    ~strcmp(convDs.image.filename, 'none.tif') && ...
-    ~startsWith(lower(convDs.image.filename), lower(assetsImagesDir));
+convImage = convDs.image;
+isEmptyPlaceholder = strcmp(convImage.filename, 'none.tif') && convImage.height == 512 && ...
+    convImage.width == 512 && convImage.depth == 1 && convImage.time == 1;
+isRealImage = convImage.exists && ~isEmptyPlaceholder && ...
+    ~startsWith(lower(convImage.filename), lower(assetsImagesDir));
 if strcmp(hWidget.Value, 'BigData') && ~strcmp(convDs.datasetType, 'BigData') && isRealImage
     questOpt = struct('Icon', 'puffin_question', 'WindowWidth', 540, 'WindowHeight', 240);
     if ~isempty(obj.mibModel.mibPath); questOpt.mibPath = obj.mibModel.mibPath; end
@@ -75,7 +81,14 @@ if strcmp(hWidget.Value, 'BigData') && ~strcmp(convDs.datasetType, 'BigData') &&
             return;
     end
 
-    [imgPath, imgStem] = fileparts(convDs.image.filename);
+    % An unsaved dataset has no filename ('none.tif'); its suggested name, if any
+    % (an example dataset sets one), is the first slice name.
+    defaultName = convImage.filename;
+    if strcmp(defaultName, 'none.tif') && iscell(convImage.sliceName) && ...
+            ~isempty(convImage.sliceName) && ~isempty(convImage.sliceName{1})
+        defaultName = convImage.sliceName{1};
+    end
+    [imgPath, imgStem] = fileparts(defaultName);
     if isempty(imgPath); imgPath = obj.mibModel.currentDirectory; end
     if isempty(imgStem); imgStem = 'dataset'; end
     [zFile, zDir] = uiputfile({'*.zarr3', 'OME-Zarr v3 (*.zarr3)'}, ...

@@ -26,12 +26,21 @@ function [result] = bfopen5(r, seriesNumber, sliceNo, options)
 %   - **options** - *(optional)* struct with fields:
 %
 %     - ``.bioFormatsMemoizerMemoDir`` - directory to store Memoizer memo files
-%     - ``.dimensionOrder`` - (char) output order of dimensions:
+%     - ``.dimensionOrder`` - (char) order of the planes in the file, as returned by
+%       ``r.getDimensionOrder()``; any of the six Bio-Formats orders:
 %
 %       - ``'XYZCT'`` - default
 %       - ``'XYCZT'``
 %       - ``'XYTZC'``
 %       - ``'XYZTC'``
+%       - ``'XYCTZ'``
+%       - ``'XYTCZ'``
+%
+%       For a time-lapse with a single Z-section (``SizeZ == 1``, ``SizeT > 1``)
+%       the time points are loaded as Z-sections: the ``Z`` and ``T`` letters of the
+%       order are swapped, which turns ``'XYCZT'`` into ``'XYCTZ'`` and
+%       ``'XYZCT'`` into ``'XYTCZ'``. An unknown order raises an error rather than
+%       returning an all-zero image.
 %
 %     - ``.x1`` - starting x position
 %     - ``.y1`` - starting y position
@@ -75,6 +84,7 @@ function [result] = bfopen5(r, seriesNumber, sliceNo, options)
 %   - 30.01.2019 Ilya Belevich, adaptation for use with Memoizer
 %   - 13.12.2023 Ilya Belevich, added cancel upon waitbar cancel click
 %   - 07.01.2026 Ilya Belevich, switched to [Y X Z C T] outputs, renamed .ColorType truecolor->multichannel
+%   - 08.12.2026 Ilya Belevich, added XYCTZ and XYTCZ orders; time-lapse files with Z == 1 (e.g. Airyscan CZI) were loaded as zeros
 %
 
 if nargin < 4;     options = struct;   end
@@ -291,6 +301,35 @@ for i = startSlice:endSlice
                 sliceID = 1;
                 colorID = colorID + 1;
             end
+        case 'XYCTZ'
+            % also produced by the Z/T swap above from XYCZT (time-lapse with Z == 1)
+            result.img(:, :, sliceID, colorID, timeID) = arr;
+            colorID = colorID + 1;
+            if colorID > Colors
+                colorID = 1;
+                timeID = timeID + 1;
+            end
+            if timeID > Time
+                timeID = 1;
+                sliceID = sliceID + 1;
+            end
+        case 'XYTCZ'
+            % also produced by the Z/T swap above from XYZCT (time-lapse with Z == 1)
+            result.img(:, :, sliceID, colorID, timeID) = arr;
+            timeID = timeID + 1;
+            if timeID > Time
+                timeID = 1;
+                colorID = colorID + 1;
+            end
+            if colorID > Colors
+                colorID = 1;
+                sliceID = sliceID + 1;
+            end
+        otherwise
+            % never return a silently empty (all-zero) image
+            if ~isempty(filename); r.close(); end
+            error('io:BioFormats:bfopen5:unknownDimensionOrder', ...
+                'io.BioFormats.bfopen5: unsupported dimension order "%s"', options.dimensionOrder);
     end
 
 
