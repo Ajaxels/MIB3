@@ -10,6 +10,11 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
      hides the box on the website. -->
 
 ???+ info "NEXT RELEASE (in development)"
+    - **Alignment, Automatic feature-based v2**: *Subarea* limits the search for features to a
+      manually specified area, the selection or the mask, while the whole image is transformed;
+      *Preview* shows the points found inside the same area. *Subarea* is no longer offered for
+      *Automatic feature-based* (v1), which always uses the whole image.
+      See [Alignment](../../user-interface/ribbon/dataset/dataset-alignment.md#options-panel)
     - **3D viewer, Animation editor**: a new window for designing movies of the 3D viewer on a
       timeline. The camera flies between keyframes along an arc around the dataset, with turns
       inserted anywhere; at the same time the settings of *3D Controls* (colormap, slices,

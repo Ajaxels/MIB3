@@ -211,6 +211,8 @@ Register individual color channels using Annotations (*Segmentation panel → An
 - **Selection**: calculate from selected areas only. Use the Brush tool to mark distinct areas on the first and last slices, then interpolate with ++i++ or `Ribbon → Selection → Interpolate as Shape`.
 - **Mask**: calculate from masked areas only.
 
+With *Automatic feature-based v2*, features are searched only inside the chosen area, but the whole image is transformed. <span class="widget widget-button">Preview</span> shows the points found inside the same area. When *Subarea* is **Selection** or **Mask**, a slice without selected or masked pixels is not moved relative to the previous slice. In *HDD Mode*, use *Full image* or *Manually specified*.
+
 <label class="widget widget-checkbox">Save/Load shifts to file</label>: save/load translation shifts to disk.
 
 **HDD Mode (image directories and formats) panel**: used when *HDD Mode* is enabled

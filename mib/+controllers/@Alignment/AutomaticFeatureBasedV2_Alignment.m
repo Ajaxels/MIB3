@@ -27,6 +27,13 @@ function AutomaticFeatureBasedV2_Alignment(obj, parameters)
 % Supported TransformationType: ``'translation'``, ``'rigid'``,
 % ``'similarity'``, ``'affine'`` (matches MIB2 v2's allowed list).
 %
+% ``Subarea`` restricts feature detection to a manual rectangle, the mask or
+% the selection; the fitted transforms still apply to the whole slice. A slice
+% without mask / selection pixels is assumed aligned to the previous slice.
+% See :func:`utils.align.fitPerSliceV2` for the details. ``Subarea`` is
+% validated (mask present, selection enabled) before the backup and is
+% ignored when transforms are replayed from a loaded ``.coefXY``.
+%
 % In GUI mode a diagnostic plot of the cumulative parameters is shown after
 % step 1 and the user can choose **Apply current values** (no smoothing) or
 % **Fix drifts** (interactive running-average smoothing loop with per-component
@@ -37,7 +44,8 @@ function AutomaticFeatureBasedV2_Alignment(obj, parameters)
 % Input Arguments:
 %   - **parameters** - struct produced by :meth:`continueBtn_Callback`.
 %     Reads ``TransformationType``, ``TransformationMode``, ``colorCh``,
-%     ``backgroundColor``, ``useBatchMode``, ``method``.
+%     ``backgroundColor``, ``useBatchMode``, ``method``, ``Subarea``,
+%     ``minX`` / ``maxX`` / ``minY`` / ``maxY``.
 
 % Updates
 %
@@ -66,6 +74,16 @@ end
 if Depth < 2
     utils.dlgs.showErrorDialog(parentFig, ...
         'Automatic feature-based v2 alignment requires at least 2 slices.', 'Alignment');
+    return;
+end
+
+% --- Subarea for feature detection; validated before the backup. Ignored on
+% replay of loaded transforms.
+[subarea, errorText] = makeFeatureSubarea(obj, id, parameters.Subarea, ...
+    [parameters.minX, parameters.maxX], [parameters.minY, parameters.maxY]);
+shiftsLoaded = ~isempty(obj.shiftsX) && isstruct(obj.shiftsX) && isfield(obj.shiftsX, 'cumulativeTforms');
+if ~shiftsLoaded && ~isempty(errorText)
+    utils.dlgs.showErrorDialog(parentFig, errorText, 'Alignment');
     return;
 end
 
@@ -135,7 +153,7 @@ if ~shiftsLoaded
         'image', sliceIndex, [], parameters.colorCh, optionsGetData));
     [pairwiseTforms, translations, rotations, scales, affine_params, ok] = ...
         utils.align.fitPerSliceV2(obj, Depth, parameters, ratio, readSliceFcn, ...
-        pairwiseTforms, translations, rotations, scales, affine_params, pwb, parentFig);
+        pairwiseTforms, translations, rotations, scales, affine_params, pwb, parentFig, subarea);
     if ~ok; return; end
 
     % --- Compose cumulative parameters
@@ -274,10 +292,10 @@ if obj.BatchOpt.SaveShiftsToFile
 end
 
 obj.mibModel.I{id}.image.updateActionLog(sprintf( ...
-    'Aligned using %s; type=%s, mode=%s, detector=%s, imgScale=%d, rotation=%d', ...
+    'Aligned using %s; type=%s, mode=%s, detector=%s, imgScale=%d, rotation=%d, subarea=%s', ...
     parameters.method, parameters.TransformationType, parameters.TransformationMode, ...
     parameters.detectPointsType, parameters.imgDownsamplingFactor, ...
-    1 - obj.automaticOptions.rotationInvariance));
+    1 - obj.automaticOptions.rotationInvariance, parameters.Subarea));
 
 % keepBackup=true so the 'mibDataset' snapshot stored by backup() above is
 % not wiped by listener_newDataset.

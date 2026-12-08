@@ -35,7 +35,11 @@ function AutomaticFeatureBasedV2BigData_Alignment(obj, parameters)
 %   - **parameters** - struct built by :meth:`continueBtn_Callback`; BigData
 %     fields ``isBigData`` (true), ``pyramidLevel``, ``outputPath``, plus
 %     ``TransformationType`` (translation/rigid/similarity/affine),
-%     ``TransformationMode``, ``colorCh``, ``backgroundColor``, ``useBatchMode``.
+%     ``TransformationMode``, ``colorCh``, ``backgroundColor``, ``useBatchMode``,
+%     ``Subarea`` and ``minX`` / ``maxX`` / ``minY`` / ``maxY``. Only ``'Full image'``
+%     and ``'Manually specified'`` are accepted (no Mask / Selection on BigData);
+%     the manual limits are full-resolution pixels and are converted to level-L
+%     pixels (outward rounding) before :func:`utils.align.fitPerSliceV2`.
 %
 % See also: utils.align.fitPerSliceV2, controllers.Alignment.applyAlignmentBigData,
 % controllers.Alignment.AutomaticFeatureBasedV2_Alignment
@@ -109,6 +113,20 @@ if shiftsLoaded
         return;
     end
 else
+    % --- Subarea: only a manual rectangle; minX..maxY are full-resolution
+    % pixels and the fit runs on level-L slices, so convert the limits to level L
+    if ismember(parameters.Subarea, {'Mask', 'Selection'})
+        utils.dlgs.showErrorDialog(parentFig, ...
+            ['Subarea by Mask / Selection is not supported for BigData feature-based ' ...
+             'alignment. Use "Full image" or "Manually specified".'], 'Alignment');
+        return;
+    end
+    subarea = struct('type', parameters.Subarea, 'readMaskFcn', []);
+    if strcmp(parameters.Subarea, 'Manually specified')
+        subarea.x = [floor((parameters.minX - 1) / scaleX) + 1, ceil(parameters.maxX / scaleX)];
+        subarea.y = [floor((parameters.minY - 1) / scaleY) + 1, ceil(parameters.maxY / scaleY)];
+    end
+
     % --- Analysis downsampling. The pyramid level already downsamples XY, so force
     % the v2 analysis factor to 1 when a coarse level is chosen (avoid double
     % downsampling). At level 1 the user's factor still applies.
@@ -151,7 +169,7 @@ else
 
     [pairwiseTforms, translations, rotations, scales, affine_params, ok] = ...
         utils.align.fitPerSliceV2(obj, Depth, parameters, ratio, readSliceFcn, ...
-        pairwiseTforms, translations, rotations, scales, affine_params, pwb, parentFig);
+        pairwiseTforms, translations, rotations, scales, affine_params, pwb, parentFig, subarea);
     if ~ok; return; end
 
     % --- Compose cumulative parameters (level-L)

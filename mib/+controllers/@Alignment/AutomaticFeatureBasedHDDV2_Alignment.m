@@ -44,7 +44,12 @@ function AutomaticFeatureBasedHDDV2_Alignment(obj, parameters)
 %   - **parameters** - struct produced by :meth:`continueBtn_Callback`.
 %     Reads ``TransformationType``, ``TransformationMode``, ``colorCh``,
 %     ``backgroundColor``, ``useBatchMode``, ``method``,
-%     ``UseParallelComputing``.
+%     ``UseParallelComputing``, ``Subarea`` and ``minX`` / ``maxX`` / ``minY`` /
+%     ``maxY``. Only ``'Full image'`` and ``'Manually specified'`` are accepted:
+%     the files on disk have no mask / selection. With a manual subarea each
+%     file is cropped to the rectangle (clamped to that file's size) before
+%     detection and the point locations are shifted back to whole-image
+%     pixels, so the transforms apply to the whole image.
 
 % Updates
 %
@@ -64,6 +69,15 @@ if ~ismember(parameters.TransformationType, {'translation', 'rigid', 'similarity
         sprintf(['TransformationType "%s" is not supported by the v2 algorithm.\n\n' ...
                 'Supported types: translation, rigid, similarity, affine.'], ...
                 parameters.TransformationType), 'HDD feature-based v2');
+    return;
+end
+
+% --- HDD mode has no mask / selection for the files on disk (ignored on replay)
+if ismember(parameters.Subarea, {'Mask', 'Selection'}) && ...
+        ~(~isempty(obj.shiftsX) && isstruct(obj.shiftsX) && isfield(obj.shiftsX, 'cumulativeTforms'))
+    utils.dlgs.showErrorDialog(parentFig, ...
+        ['Subarea by Mask / Selection is not available in HDD mode. ' ...
+         'Use "Full image" or "Manually specified".'], 'HDD feature-based v2');
     return;
 end
 
@@ -411,6 +425,11 @@ detectPointsType   = parameters.detectPointsType;
 colorCh            = parameters.colorCh;
 rotationInvariance = automaticOptions.rotationInvariance;
 readFcn = imgDS.ReadFcn;
+% Manual subarea: detect only inside [minX maxX] x [minY maxY] of each file,
+% then shift the point locations back to whole-image pixels
+useManualArea = strcmp(parameters.Subarea, 'Manually specified');
+areaX = [parameters.minX, parameters.maxX];
+areaY = [parameters.minY, parameters.maxY];
 
 errorFlag = false(numFiles, 1);
 errorMsgs = cell(numFiles, 1);
@@ -429,6 +448,20 @@ parfor (layer = 1:numFiles, parforArg)
 
     if colorCh > nColors; ch = 1; else; ch = colorCh; end
     distorted = squeeze(img5D(:, :, 1, ch, 1));
+    offsetXY = [0, 0];
+    if useManualArea
+        [sliceHeight, sliceWidth] = size(distorted, [1 2]);
+        x1 = max(1, round(areaX(1)));   x2 = min(sliceWidth, round(areaX(2)));
+        y1 = max(1, round(areaY(1)));   y2 = min(sliceHeight, round(areaY(2)));
+        if x2 <= x1 || y2 <= y1
+            errorFlag(layer) = true;
+            errorMsgs{layer} = sprintf(['The manually specified subarea is outside ' ...
+                'file %d (%d x %d pixels): %s'], layer, sliceWidth, sliceHeight, files{layer});
+            continue;
+        end
+        distorted = distorted(y1:y2, x1:x2);
+        offsetXY = [x1 - 1, y1 - 1];
+    end
     if ratio ~= 1; distorted = imresize(distorted, ratio, 'bicubic'); end
 
     ptsDistorted = utils.align.detectFeatures(distorted, detectPointsType, automaticOptions);
@@ -443,7 +476,7 @@ parfor (layer = 1:numFiles, parforArg)
     else
         [featuresList{layer}, validPtsList{layer}] = extractFeatures(distorted, ptsDistorted);
     end
-    validPtsList{layer}.Location = validPtsList{layer}.Location / ratio;
+    validPtsList{layer}.Location = validPtsList{layer}.Location / ratio + offsetXY;
     if ~isempty(pwb) && mod(layer, stepIncrement) == 0; pwb.increment(); end
 end
 

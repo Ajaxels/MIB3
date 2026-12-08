@@ -17,8 +17,23 @@ function previewFeaturesBtn_Callback(obj)
 % The downsampling ratio matches what the alignment algorithm itself
 % would use:
 %
-% - ``Automatic feature-based``    → ``imgWidthForAnalysis / Width``
-% - ``Automatic feature-based v2`` → ``1 / imgDownsamplingFactorForAnalysis``
+% - ``Automatic feature-based``    - ``imgWidthForAnalysis / Width``
+% - ``Automatic feature-based v2`` - ``1 / imgDownsamplingFactorForAnalysis``
+%
+% Detection and descriptor extraction go through
+% :func:`utils.align.detectSliceFeaturesV2`, the same function the v2
+% alignment uses. For ``Automatic feature-based v2`` on an in-memory dataset
+% the ``Subarea`` setting is honoured (manual rectangle, mask or selection,
+% built by the private ``makeFeatureSubarea``), so the preview shows the
+% points the alignment would use. v1 has no subarea, and a BigData preview
+% reads the visible viewport through ``getData2D``, where subarea coordinates
+% do not apply; both use the whole slice. When the mask / selection is empty
+% on either slice of the pair, an informational dialog explains that the
+% alignment keeps that slice in place, and nothing is plotted.
+%
+% Point locations come back in full-resolution pixels, so RANSAC runs at full
+% resolution as in the alignment (``MaxDistance`` has the same meaning); for
+% display they are scaled by the analysis ratio onto the downsampled images.
 %
 % No-op for ``AMST: median-smoothed template`` (the *Preview* button is
 % relabeled *Settings* in that mode).
@@ -82,31 +97,51 @@ if isempty(original) || isempty(distorted)
         'Feature preview requires at least two images to be loaded.', 'Alignment');
     return;
 end
-if ratio ~= 1
-    original  = imresize(original,  ratio, 'bicubic');
-    distorted = imresize(distorted, ratio, 'bicubic');
+
+% --- Subarea: v2 restricts detection exactly as the alignment does. v1 has no
+% subarea; a BigData preview reads the visible viewport, where the subarea
+% coordinates do not apply, so both use the whole slice.
+subarea = struct('type', 'Full image');
+isBigData = ~isempty(obj.isBigData) && obj.isBigData;
+if strcmp(obj.BatchOpt.Algorithm{1}, 'Automatic feature-based v2') && ~isBigData
+    [subarea, errorText] = makeFeatureSubarea(obj, id, obj.BatchOpt.Subarea{1}, ...
+        [obj.BatchOpt.minX{1}, obj.BatchOpt.maxX{1}], [obj.BatchOpt.minY{1}, obj.BatchOpt.maxY{1}]);
+    if ~isempty(errorText)
+        utils.dlgs.showErrorDialog(parentFig, errorText, 'Alignment');
+        return;
+    end
 end
 
-% --- Detect features
+% --- Detect features + extract descriptors; locations come back in
+% full-resolution slice pixels
 featureDetectorType = obj.BatchOpt.FeatureDetectorType{1};
-ptsOriginal  = utils.align.detectFeatures(original,  featureDetectorType, obj.automaticOptions);
-ptsDistorted = utils.align.detectFeatures(distorted, featureDetectorType, obj.automaticOptions);
-if isempty(ptsOriginal) || isempty(ptsDistorted)
-    utils.dlgs.showErrorDialog(parentFig, ...
-        sprintf('No features detected with "%s". Adjust detector settings and retry.', ...
-                featureDetectorType), 'Alignment');
+[featuresOriginal, validPtsOriginal, hasAreaOriginal, errorText] = utils.align.detectSliceFeaturesV2( ...
+    original, sliceNo, subarea, featureDetectorType, obj.automaticOptions, ratio);
+if isempty(errorText)
+    [featuresDistorted, validPtsDistorted, hasAreaDistorted, errorText] = utils.align.detectSliceFeaturesV2( ...
+        distorted, sliceNo + 1, subarea, featureDetectorType, obj.automaticOptions, ratio);
+end
+if ~isempty(errorText)
+    utils.dlgs.showErrorDialog(parentFig, errorText, 'Alignment');
+    return;
+end
+if ~hasAreaOriginal || ~hasAreaDistorted
+    emptySliceNo = sliceNo + double(hasAreaOriginal);
+    dlgOpt.MsgBoxOnly  = true;
+    dlgOpt.Icon        = 'puffin_warning';
+    dlgOpt.HeaderLines = 1;
+    utils.dlgs.inputUniversalDlg(parentFig, sprintf('Slice %d has no %s', emptySliceNo, ...
+        lower(subarea.type)), {''}, ...
+        {sprintf(['The alignment does not move this slice relative to the previous slice.\n' ...
+        'To preview the matching, go to a slice where it and the next slice both have the %s.'], ...
+        lower(subarea.type))}, 'Feature preview', dlgOpt);
     return;
 end
 
-% --- Extract feature descriptors
-if ~strcmp(featureDetectorType, 'Oriented FAST and rotated BRIEF (ORB)')
-    [featuresOriginal,  validPtsOriginal]  = extractFeatures(original,  ptsOriginal, ...
-        'Upright', obj.automaticOptions.rotationInvariance);
-    [featuresDistorted, validPtsDistorted] = extractFeatures(distorted, ptsDistorted, ...
-        'Upright', obj.automaticOptions.rotationInvariance);
-else
-    [featuresOriginal,  validPtsOriginal]  = extractFeatures(original,  ptsOriginal);
-    [featuresDistorted, validPtsDistorted] = extractFeatures(distorted, ptsDistorted);
+% Display images are downsampled as for the analysis
+if ratio ~= 1
+    original  = imresize(original,  ratio, 'bicubic');
+    distorted = imresize(distorted, ratio, 'bicubic');
 end
 
 % --- Match descriptors
@@ -141,12 +176,15 @@ else
     figure(hFig);
     clf(hFig);
 end
+% point locations are full-resolution; scale them onto the downsampled display images
+displayOriginal  = double(matchedOriginal.Location)  * ratio;
+displayDistorted = double(matchedDistorted.Location) * ratio;
 hS1 = subplot(1, 2, 1, 'Parent', hFig);
-showMatchedFeatures(original, distorted, matchedOriginal, matchedDistorted, 'Parent', hS1);
-title(hS1, sprintf('Matched points with outliers (slice %d → %d)', sliceNo, sliceNo + 1));
+showMatchedFeatures(original, distorted, displayOriginal, displayDistorted, 'Parent', hS1);
+title(hS1, sprintf('Matched points with outliers (slice %d to %d)', sliceNo, sliceNo + 1));
 hS2 = subplot(1, 2, 2, 'Parent', hFig);
 showMatchedFeatures(original, distorted, ...
-    matchedOriginal(inlierIdx, :), matchedDistorted(inlierIdx, :), 'Parent', hS2);
+    displayOriginal(inlierIdx, :), displayDistorted(inlierIdx, :), 'Parent', hS2);
 title(hS2, sprintf('Inliers only (%d / %d)', nnz(inlierIdx), numel(inlierIdx)));
 
 end

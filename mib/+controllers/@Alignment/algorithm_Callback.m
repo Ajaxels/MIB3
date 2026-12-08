@@ -8,9 +8,13 @@ function algorithm_Callback(obj)
 %
 % Reads ``obj.view.handles.Algorithm.Value``, then enables only the widgets
 % relevant to that algorithm. ``HDD_Mode`` is enabled only for drift / template
-% / feature-based; AMST disables ``Subarea`` and forces ``cropped`` mode; the
-% feature-based variants restrict ``TransformationType`` to a method-specific
-% subset.
+% / feature-based; AMST disables ``Subarea`` and forces ``cropped`` mode;
+% ``Automatic feature-based`` (v1) disables ``Subarea`` because it always
+% detects on the whole slice (v2 honours it); the feature-based variants
+% restrict ``TransformationType`` to a method-specific subset. The manual
+% rectangle widgets (``minX/maxX/minY/maxY``, ``getSearchWindow``) are enabled
+% only while ``Subarea`` is enabled and set to ``'Manually specified'``. The
+% ``Subarea`` value itself is kept, so it is restored when switching back.
 
 if obj.mibModel.preferences.System.DeveloperMode
     fprintf('controllers.Alignment.algorithm_Callback: triggered\n');
@@ -28,7 +32,7 @@ for k = 1:numel(optionalTags)
         h.(optionalTags{k}).Enable = 'off';
     end
 end
-h.Subarea.Enable = 'on';
+subareaEnabled = true;
 
 hddModeValue = h.HDD_Mode.Value;
 h.HDD_Mode.Enable = 'off';
@@ -53,6 +57,7 @@ switch methodSelected
 
         if strcmp(methodSelected, 'Automatic feature-based')
             allowed = {'similarity', 'affine', 'projective'};
+            subareaEnabled = false;     % v1 always detects on the whole slice
         else
             allowed = {'translation', 'rigid', 'similarity', 'affine'};
         end
@@ -74,7 +79,7 @@ switch methodSelected
 
         h.TransformationMode.Value = 'cropped';
         obj.BatchOpt.TransformationMode{1} = 'cropped';
-        h.Subarea.Enable = 'off';
+        subareaEnabled = false;
 
     case 'Single landmark point'
         helpText = sprintf(['Use the Brush or Annotation tool to mark two corresponding spots on ' ...
@@ -110,6 +115,17 @@ switch methodSelected
         obj.BatchOpt.TransformationType{2} = allowed;
         h.TransformationMode.Value = 'cropped';
         obj.BatchOpt.TransformationMode{1} = 'cropped';
+end
+
+% Subarea and its manual-rectangle widgets; the rectangle is editable only
+% while Subarea is available and set to 'Manually specified'
+h.Subarea.Enable = subareaEnabled;
+manualAreaEnabled = subareaEnabled && strcmp(h.Subarea.Value, 'Manually specified');
+manualAreaTags = {'minX', 'maxX', 'minY', 'maxY', 'getSearchWindow'};
+for k = 1:numel(manualAreaTags)
+    if isfield(h, manualAreaTags{k})
+        h.(manualAreaTags{k}).Enable = manualAreaEnabled;
+    end
 end
 
 h.landmarkHelpText.Text = helpText;
