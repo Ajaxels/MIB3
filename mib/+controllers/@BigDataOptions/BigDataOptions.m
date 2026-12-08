@@ -102,7 +102,7 @@ classdef BigDataOptions < handle
 % ROI, for the ROI box of the shown slice or of every slice. Two steps: the slice is
 % processed into ``<stem>.mib_overwrite<ext>`` (cancelable; the source is not
 % touched), then written into level ``s0`` of the store and rebuilt in every
-% coarser level from the level above, as the saver builds them (bilinear,
+% coarser level from the level above, as the saver builds them (bicubic,
 % ``imresize`` by 0.5, the Z pairs of an anisotropy-preserving level
 % averaged). The second step is not cancelable: stopped halfway it would
 % leave the slice half old and half new. The store must have the layout MIB
@@ -1687,7 +1687,7 @@ classdef BigDataOptions < handle
             % array at ``temporaryPath`` between the steps: the source cannot be
             % written while the bands, with their halo, are still read from it.
             % Each coarser level is rebuilt over the rows the change reaches
-            % (the bilinear kernel adds a row on either side, then whole chunk
+            % (the bicubic kernel adds two rows on either side, then whole chunk
             % rows of that level) and across its full width, which
             % ``Zarr3Saver.buildLevelBand`` takes, in the level slices of the
             % processed ones.
@@ -1818,10 +1818,12 @@ classdef BigDataOptions < handle
                     relXY = relSteps(level);
                     levelSlices = unique(ceil(slicesOfLevel{sourceLevel} / zFactors(level)));
                     slicesOfLevel{level} = levelSlices;
-                    % the bilinear kernel reaches relXY more source rows on either side (2 at the step of 2)
+                    % the antialiasing bicubic kernel (the saver default since 2026-12-08) reaches
+                    % 2 * relXY source rows on either side (4 at the step of 2; bilinear reached relXY)
                     sourceRows = changedRowsOfLevel{sourceLevel};
-                    changedRows = [max(1, floor((sourceRows(1) - 1 - relXY) / relXY)), ...
-                        min(levelSizes(level, 1), ceil((sourceRows(2) + relXY) / relXY))];
+                    kernelReach = 2 * relXY;
+                    changedRows = [max(1, floor((sourceRows(1) - 1 - kernelReach) / relXY)), ...
+                        min(levelSizes(level, 1), ceil((sourceRows(2) + kernelReach) / relXY))];
                     changedRowsOfLevel{level} = changedRows;
                     align = localRowAlign(level);
                     rebuildRows = [floor((changedRows(1) - 1) / align) * align + 1, ...
@@ -1834,7 +1836,7 @@ classdef BigDataOptions < handle
                             io.savers.Zarr3Saver.buildLevelBand(sourcePath, pyramid.levelNames{sourceLevel}, pyramid.levelNames{level}, ...
                                 levelSizes(sourceLevel, 1:2), levelSizes(level, 1:2), levelSlice, levelSlice, rowFirst, ...
                                 min(rowFirst + rowsPerBand - 1, rebuildRows(2)), zFactors(level), levelSizes(sourceLevel, 3), ...
-                                colors, dataClass, 'bilinear', relXY);
+                                colors, dataClass, 'bicubic', relXY);
                         end
                     end
                     if ~isempty(progressDialog)

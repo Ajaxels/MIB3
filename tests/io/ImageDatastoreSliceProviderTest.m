@@ -33,7 +33,7 @@ classdef ImageDatastoreSliceProviderTest < matlab.unittest.TestCase
             % read back whole as ImageConverter.readWithLoader returns a volume.
             for fileIndex = 1:numel(volumes)
                 volume = volumes{fileIndex};
-                save(fullfile(folder, sprintf('v_%02d.mat', fileIndex)), 'volume');
+                save(fullfile(folder, sprintf('v_%02d.mat', fileIndex)), 'volume', '-v7.3');   % matFileSlices reads parts
             end
             ds = imageDatastore(folder, 'FileExtensions', '.mat', ...
                 'ReadFcn', @(filename) getfield(load(filename), 'volume'));
@@ -44,6 +44,22 @@ classdef ImageDatastoreSliceProviderTest < matlab.unittest.TestCase
             details = whos('-file', filename, 'volume');
             depth = 1;
             if numel(details.size) >= 4; depth = details.size(4); end
+        end
+
+        function block = matFileSlices(filename, first, last)
+            % Slices first..last of a file written by writeVolumes, as [H W C n].
+            fileContents = matfile(filename);
+            block = fileContents.volume(:, :, :, first:last);
+        end
+
+        function rangeReader = matRangeReader(canRead)
+            % A range reader over writeVolumes files; canRead(filename) decides per file.
+            rangeReader = struct('canRead', canRead, 'read', @ImageDatastoreSliceProviderTest.matFileSlices);
+        end
+
+        function ds = withoutWholeReads(ds)
+            % The datastore with a reader that fails: the provider must not read a file whole.
+            ds.ReadFcn = @(filename) error('test:wholeRead', 'The file was read whole: %s', filename);
         end
     end
 
@@ -133,6 +149,74 @@ classdef ImageDatastoreSliceProviderTest < matlab.unittest.TestCase
 
             testCase.verifyError(@() io.savers.ImageDatastoreSliceProvider(ds), ...
                 'io:ImageDatastoreSliceProvider:timeSeries');
+        end
+
+        function volumesReadInParts_neverReadWhole(testCase)
+            % with a range reader a volume is read slice by slice or slab by slab, never whole
+            tmp = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            first  = reshape(uint16(1:5*4*2*3), [5 4 2 3]);           % 3 slices, 2 channels
+            second = reshape(uint16(1000 + (1:5*4*2*6)), [5 4 2 6]);  % 6 slices
+            ds = ImageDatastoreSliceProviderTest.writeVolumes(tmp.Folder, {first, second});
+            ds = ImageDatastoreSliceProviderTest.withoutWholeReads(ds);
+            expected = cat(4, first, second);
+
+            provider = io.savers.ImageDatastoreSliceProvider(ds, @ImageDatastoreSliceProviderTest.matFileDepth, ...
+                ImageDatastoreSliceProviderTest.matRangeReader(@(filename) true));
+
+            testCase.verifyTrue(provider.ReadsVolumesInParts);
+            testCase.verifyEqual(provider.OutputSize, [5 4 9 2 1]);
+            testCase.verifyEqual(provider.DataClass, 'uint16');
+            for z = [1 9 4 2]   % single slices, out of order
+                testCase.verifyEqual(provider.getSlice(z, 1), expected(:, :, :, z), sprintf('slice %d', z));
+            end
+        end
+
+        function readAhead_slabAcrossFilesServedFromTheBlock(testCase)
+            % readAhead reads the slab once; the slices then come from the block, not the files
+            tmp = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            first  = reshape(uint8(1:5*4*1*3), [5 4 1 3]);
+            second = reshape(uint8(100 + (1:5*4*1*6)), [5 4 1 6]);
+            ds = ImageDatastoreSliceProviderTest.writeVolumes(tmp.Folder, {first, second});
+            ds = ImageDatastoreSliceProviderTest.withoutWholeReads(ds);
+            expected = cat(4, first, second);
+            provider = io.savers.ImageDatastoreSliceProvider(ds, @ImageDatastoreSliceProviderTest.matFileDepth, ...
+                ImageDatastoreSliceProviderTest.matRangeReader(@(filename) true));
+
+            provider.readAhead(2, 6, 1, 5);   % slices 2-3 of the first file, 1-3 of the second
+            delete(fullfile(tmp.Folder, '*.mat'));   % any read now fails
+            for z = 2:6
+                testCase.verifyEqual(provider.getSlice(z, 1), expected(:, :, :, z), sprintf('slice %d', z));
+            end
+
+            provider.readAhead();   % released: a slice is read from the file again, which is gone
+            testCase.verifyError(@() provider.getSlice(4, 1), ?MException);
+        end
+
+        function rangeReaderRefusesFile_readWhole(testCase)
+            % a volume the range reader refuses (e.g. compressed) is read whole, as before
+            tmp = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            first  = reshape(uint8(1:4*3*1*3), [4 3 1 3]);
+            second = reshape(uint8(50 + (1:4*3*1*4)), [4 3 1 4]);
+            ds = ImageDatastoreSliceProviderTest.writeVolumes(tmp.Folder, {first, second});
+            expected = cat(4, first, second);
+
+            provider = io.savers.ImageDatastoreSliceProvider(ds, @ImageDatastoreSliceProviderTest.matFileDepth, ...
+                ImageDatastoreSliceProviderTest.matRangeReader(@(filename) endsWith(filename, 'v_01.mat')));
+
+            testCase.verifyFalse(provider.ReadsVolumesInParts, 'one volume is read whole');
+            provider.readAhead(1, 7, 1, 4);
+            for z = 1:7
+                testCase.verifyEqual(provider.getSlice(z, 1), expected(:, :, :, z), sprintf('slice %d', z));
+            end
+        end
+
+        function rangeReaderWithoutDepth_errors(testCase)
+            tmp = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            ds = ImageDatastoreSliceProviderTest.writeVolumes(tmp.Folder, {zeros(4, 4, 1, 3, 'uint8')});
+
+            testCase.verifyError(@() io.savers.ImageDatastoreSliceProvider(ds, [], ...
+                ImageDatastoreSliceProviderTest.matRangeReader(@(filename) true)), ...
+                'io:ImageDatastoreSliceProvider:rangeNeedsDepth');
         end
 
     end

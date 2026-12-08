@@ -144,7 +144,8 @@ dataset there is overwritten after confirmation.
 ??? note "Requirements and limitations"
     - MIB version 2.92 (beta 7) or newer
     - each input file may hold one image or a whole volume (e.g. `.am`, `.mrc`); the files are
-      stacked along Z in name order, and each volume must fit into memory
+      stacked along Z in name order. Each volume must fit into memory, except uncompressed
+      AmiraMesh (`.am`) files, which are read a few slices at a time
     - memory grows with the image width × height and the Z of <span class="widget widget-edit">Chunk sizes</span>
       (times the Z of <span class="widget widget-edit">Shard X factors</span> when sharding).
       TIF images too large for the memory are converted in bands of rows automatically; for other
@@ -168,10 +169,11 @@ dataset there is overwritten after confirmation.
 <span class="widget widget-dropdown">Zarr version</span>, defines which version of the Zarr format to use for writing the dataset.
 
 - 'Zarr v2' - legacy Zarr format, widely supported (e.g. MoBIE, OME-Zarr v0.4).
-- 'Zarr v3' - newer Zarr format with sharding support, but fewer tools support it.
+- 'Zarr v3' (default) - newer Zarr format with sharding support, but fewer tools support it.
 
-Both are written by the bundled native engine, so neither needs Python. Selecting 'Zarr v2' clears
-<span class="widget widget-checkbox">Use sharding</span>, which is a Zarr v3 feature.
+Both are written by the bundled native engine, so neither needs Python.
+<span class="widget widget-checkbox">Use sharding</span> is on by default; selecting 'Zarr v2' clears it,
+because sharding is a Zarr v3 feature.
 
 <span class="widget widget-dropdown">Image type</span>, specifies the type of data stored in the Zarr array.
 

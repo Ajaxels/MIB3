@@ -63,6 +63,9 @@ classdef AmiraImportDlg < handle
             % move the window to the left hand side of the main window
             obj.view.Figure = utils.moveWindowOutside(obj.view.Figure, obj.ParentFigure, 'center', 'center');
 
+            % modal: run() blocks MIB in uiwait, so a click on the main window
+            % must not send the dialog behind it, where it can not be found
+            obj.view.Figure.WindowStyle = 'modal';
             % Make sure the GUI is visible
             obj.view.Figure.Visible = true;
         end

@@ -590,6 +590,82 @@ classdef ImageConverter < handle
             if iscell(depth); depth = depth{1}; end
         end
 
+        function tf = amiraMeshReadsSlices(filename)
+            % AMIRAMESHREADSSLICES - True when an AmiraMesh file can be read by slice range without reading it whole.
+            %
+            % ``io.AmiraMesh.amiraMesh2bitmap`` reads slices ``depth_start..depth_end``
+            % by seeking to them, which is right only for a binary file with a single
+            % uncompressed data block. An HxByteRLE block cannot be seeked (the whole
+            % block would be decoded for every part), Labels are refused for partial
+            % reads (with a message box), an ASCII file is seeked by a binary offset,
+            % and with several data blocks the seek of the second block starts from
+            % the wrong place. Those files are read whole. The header is scanned up
+            % to ``# Data section follows``; an unreadable header gives ``false``.
+            %
+            % Input Arguments:
+            %   - **filename** - [char] path of the ``.am`` file
+            %
+            % Output Arguments:
+            %   - **tf** - [logical] the file can be read in parts
+            tf = false;
+            fileId = fopen(filename, 'r', 'n', 'UTF-8');
+            if fileId < 0; return; end
+            closeFile = onCleanup(@() fclose(fileId));
+            firstLine = fgetl(fileId);
+            if ~ischar(firstLine) || ~(startsWith(firstLine, '# AmiraMesh BINARY-L') || startsWith(firstLine, '# AmiraMesh 3D BINAR'))
+                return;
+            end
+            dataDefinitions = {};
+            headerLine = fgetl(fileId);
+            while ischar(headerLine) && ~contains(headerLine, '# Data section follows')
+                if ~isempty(regexp(headerLine, '^\s*Lattice\s*\{.*\}\s*@\d+', 'once'))
+                    dataDefinitions{end+1} = headerLine; %#ok<AGROW>
+                end
+                headerLine = fgetl(fileId);
+            end
+            if ~ischar(headerLine) || ~isscalar(dataDefinitions); return; end
+            tf = ~contains(dataDefinitions{1}, 'Labels') && ~contains(dataDefinitions{1}, 'HxByteRLE');
+        end
+
+        function block = readAmiraMeshSlices(loader, filename, first, last, options)
+            % READAMIRAMESHSLICES - Read slices first..last of an AmiraMesh volume as [H W C n].
+            %
+            % The ``read`` of the range reader ``createImageDatastore`` gives
+            % ``io.savers.ImageDatastoreSliceProvider`` for ``.am`` input, used only
+            % for files ``amiraMeshReadsSlices`` accepts. Sets the partial-import
+            % fields of the loader's file record (``depth_start``, ``depth_end``,
+            % ``depth_step``, no XY binning), as MIB's import dialog for a part of an
+            % AmiraMesh dataset does, so ``io.AmiraMesh.amiraMesh2bitmap`` seeks to
+            % the first slice and reads only the range. Memory is about two copies of
+            % the range while it is read (the loader's array and the reordered copy).
+            %
+            % Input Arguments:
+            %   - **loader** - ``io.loaders.AmiraMeshLoader``
+            %   - **filename** - [char] path of the ``.am`` file
+            %   - **first**, **last** - 1-based slices of the file
+            %   - **options** - loader options, as for ``readWithLoader``
+            %
+            % Output Arguments:
+            %   - **block** - ``[H W C n]``, ``n = last - first + 1``
+            [imginfo, files] = loader.loadMetadata({filename}, options);
+            if ~isa(imginfo, 'dictionary') || ~isKey(imginfo, 'Height')
+                error('ImageConverter:cannotReadSlices', 'The header of the file cannot be read:\n%s', filename);
+            end
+            files(1).depth_start = first;
+            files(1).depth_end = last;
+            files(1).depth_step = 1;
+            files(1).xy_step = 1;
+            files(1).resizeMethod = 'bicubic';   % unused without binning
+            files(1).noLayers = last - first + 1;
+            loadOptions = options;
+            loadOptions.waitbar = false;
+            [block, ~] = loader.loadImages(files, imginfo, loadOptions);
+            if isempty(block)
+                error('ImageConverter:cannotReadSlices', 'Slices %d-%d cannot be read from the file:\n%s', first, last, filename);
+            end
+            block = permute(block, [1 2 4 3]);   % [H W n C] -> [H W C n]
+        end
+
         function writeImageWithProgress(data, writeInfo, outputFormat, wb)
             % Write image to disk and update waitbar; throw cancel signal if requested
             % outputFormat: target extension string, e.g. 'tif', 'png', 'jpg'
@@ -718,11 +794,14 @@ classdef ImageConverter < handle
             % days or fails part way, which is how a week-long run ended truncated
             % (development/bigdata/plan_imageconverter_zarr.md).
             %
-            % When ``requiredBytes`` exceeds the memory available to MATLAB, the user
+            % When ``requiredBytes`` exceeds the free physical memory, the user
             % is asked to continue or cancel; without a window (batch mode) a warning
             % is printed and the conversion goes ahead, because the estimate is
             % approximate and swapping is slow, not wrong. Platforms without
-            % ``memory`` (Linux, macOS) are not checked.
+            % ``memory`` (Linux, macOS) are not checked. Physical memory, not
+            % ``MemAvailableAllArrays``: that one counts the page file too, and a
+            % 227 GB estimate passed against 235 GB of it with 213 GB of RAM free -
+            % the 4 workers then ran out of memory (2026-12-07).
             %
             % Input Arguments:
             %   - **parentFig** - figure for the question, ``[]`` in batch mode
@@ -733,8 +812,8 @@ classdef ImageConverter < handle
             %   - **proceed** - [logical] ``false`` when the user cancelled
             proceed = true;
             try
-                memoryInfo = memory;
-                availableBytes = memoryInfo.MemAvailableAllArrays;
+                [~, systemMemory] = memory;
+                availableBytes = systemMemory.PhysicalMemory.Available;
             catch
                 return;   % memory() exists on Windows only
             end
@@ -793,7 +872,11 @@ classdef ImageConverter < handle
             % order; each is held whole while its slices are written, which adds
             % two copies of the deepest file per process to the estimate (the
             % loader's array and the reordered copy, briefly, while it is read).
-            % Volumes are never read in bands.
+            % A volume the ``options.rangeReader`` accepts (uncompressed
+            % AmiraMesh) is instead read one slab at a time by each task, which
+            % adds two copies of one slab per process. Volumes are never read in
+            % bands. The free memory compared with is the physical memory, see
+            % ``confirmZarrMemory``.
             %
             % For labels the material names ``Material 1..N`` come from the largest
             % label value, found while streaming (``MaterialNamesFromData``) rather
@@ -828,7 +911,9 @@ classdef ImageConverter < handle
             %     ``.fileDepthFcn`` (the number of Z-slices of a file from its
             %     metadata, used when the first file is a volume, see
             %     ``io.savers.ImageDatastoreSliceProvider``; absent or ``[]`` = read
-            %     the files to count).
+            %     the files to count) and ``.rangeReader`` (reads a volume by slice
+            %     range, see ``createImageDatastore``; absent or ``[]`` = volumes
+            %     are read whole).
             %
             % Output Arguments:
             %   - **fnOut** - [char] the written group path, or ``[]`` if not completed.
@@ -884,7 +969,9 @@ classdef ImageConverter < handle
             % --- provider over the files (single images or volumes) ---
             fileDepthFcn = [];
             if isfield(options, 'fileDepthFcn'); fileDepthFcn = options.fileDepthFcn; end
-            provider = io.savers.ImageDatastoreSliceProvider(imgDS, fileDepthFcn);
+            rangeReader = [];
+            if isfield(options, 'rangeReader'); rangeReader = options.rangeReader; end
+            provider = io.savers.ImageDatastoreSliceProvider(imgDS, fileDepthFcn, rangeReader);
             sz = provider.OutputSize;   % [H W D C T]
             H = sz(1); W = sz(2); D = sz(3);
 
@@ -912,7 +999,7 @@ classdef ImageConverter < handle
                 % the Materials panel would show none - name them Material 1..N
                 saverOpts.MaterialNamesFromData = true;
             else
-                saverOpts.DownsampleMethod = 'bilinear';
+                saverOpts.DownsampleMethod = 'bicubic';
             end
             if ~isempty(shardYXZ); saverOpts.ShardSize = shardYXZ; end
 
@@ -941,8 +1028,8 @@ classdef ImageConverter < handle
             bytesPerRow = rowBytes * (2.5 * writeDepth + 2) * numberOfProcesses;   % per row of a slab or band
             rowsPerTask = H;
             try
-                memoryInfo = memory;
-                availableBytes = memoryInfo.MemAvailableAllArrays;
+                [~, systemMemory] = memory;   % physical: MemAvailableAllArrays counts the page file too
+                availableBytes = systemMemory.PhysicalMemory.Available;
             catch
                 availableBytes = Inf;   % memory() exists on Windows only
             end
@@ -959,7 +1046,12 @@ classdef ImageConverter < handle
             if rowsPerTask < H
                 memoryDetails = sprintf('%s, bands of %d rows', memoryDetails, rowsPerTask);
             end
-            if provider.LargestFileDepth > 1
+            if provider.ReadsVolumesInParts
+                % a volume read by slice range: one slab per process, two copies while
+                % it is read (the loader's array and its permuted copy)
+                requiredBytes = requiredBytes + 2 * writeDepth * H * rowBytes * numberOfProcesses;
+                memoryDetails = sprintf('%s, volumes read %d slices at a time', memoryDetails, writeDepth);
+            elseif provider.LargestFileDepth > 1
                 % a volume is held whole while its slices are written; reading it
                 % briefly takes two copies (the loader's array and its permuted copy)
                 requiredBytes = requiredBytes + 2 * provider.LargestFileDepth * H * rowBytes * numberOfProcesses;
@@ -1040,7 +1132,7 @@ classdef ImageConverter < handle
             obj.BatchOpt.Suffix = '';
             obj.BatchOpt.ParallelProcessing = false;
             % Zarr settings
-            obj.BatchOpt.ZarrVersion = {'Zarr v2'};
+            obj.BatchOpt.ZarrVersion = {'Zarr v3'};
             obj.BatchOpt.ZarrVersion{2} = {'Zarr v2', 'Zarr v3'};
             obj.BatchOpt.ZarrImageType = {'image'};
             obj.BatchOpt.ZarrImageType{2} = {'image', 'labels'};
@@ -1048,7 +1140,7 @@ classdef ImageConverter < handle
             % and 256x256x16 uint8 = 1 MiB chunks; shard Z factor 1 keeps every
             % write shard-aligned (development/bigdata/plan_imageconverter_zarr.md)
             obj.BatchOpt.ZarrChunkSizes = '256, 256, 16, 1, 1';
-            obj.BatchOpt.ZarrUseSharding = false;
+            obj.BatchOpt.ZarrUseSharding = true;   % Zarr v3 only: the GUI clears it for v2, batch mode refuses v2 + sharding
             obj.BatchOpt.ZarrShardXFactorsXYZ = '4, 4, 1, 1, 1';
             obj.BatchOpt.ZarrDownsampleLimitXYZ = '512, 512, 256';
             % 'Auto' keeps the choice made before this option existed (see convertToZarr3Native)
@@ -1456,7 +1548,7 @@ classdef ImageConverter < handle
 
         end
 
-        function [imgDS, fileDepthFcn] = createImageDatastore(obj)
+        function [imgDS, fileDepthFcn, rangeReader] = createImageDatastore(obj)
             % CREATEIMAGEDATASTORE - The image datastore of the input files, read by MIB's loaders.
             %
             % Lists the files of ``InputDirectory`` with the extension of the chosen
@@ -1473,7 +1565,13 @@ classdef ImageConverter < handle
             %     for a volume, ``[H W C Z]`` (``readWithLoader``)
             %   - **fileDepthFcn** - the slices of a file from its metadata
             %     (``readDepthWithLoader``), ``[]`` for the PNG reader
+            %   - **rangeReader** - for AmiraMesh input with the standard reader, the
+            %     struct that lets ``io.savers.ImageDatastoreSliceProvider`` read a
+            %     volume by slice range (``canRead`` = ``amiraMeshReadsSlices``,
+            %     ``read`` = ``readAmiraMeshSlices``); ``[]`` for other formats,
+            %     whose volumes are read whole
             fileDepthFcn = [];
+            rangeReader = [];
             if ~obj.BatchOpt.BioFormatsReader    % standard reader
                 if strcmp(obj.BatchOpt.InputImageFormatExtension{1}, 'png') && obj.BatchOpt.DiscardColormap
                     imgDS = imageDatastore(obj.BatchOpt.InputDirectory, ...
@@ -1493,6 +1591,10 @@ classdef ImageConverter < handle
                         'IncludeSubfolders', obj.BatchOpt.IncludeSubfolders, ...
                         'ReadFcn', @(fn) ImageConverter.readWithLoader(standardLoader, fn, standardLoaderOptions));
                     fileDepthFcn = @(fn) ImageConverter.readDepthWithLoader(standardLoader, fn, standardLoaderOptions);
+                    if strcmpi(obj.BatchOpt.InputImageFormatExtension{1}, 'am') && isa(standardLoader, 'io.loaders.AmiraMeshLoader')
+                        rangeReader = struct('canRead', @ImageConverter.amiraMeshReadsSlices, ...
+                            'read', @(fn, first, last) ImageConverter.readAmiraMeshSlices(standardLoader, fn, first, last, standardLoaderOptions));
+                    end
                 end
             else    % BioFormats reader
                 bioFormatsLoaderOptions = struct('waitbar', false, 'silentMode', true, ...
@@ -1536,8 +1638,8 @@ classdef ImageConverter < handle
                 'Message', 'Reading the input files...', 'Indeterminate', 'on');
             provider = [];
             try
-                [imgDS, fileDepthFcn] = obj.createImageDatastore();
-                provider = io.savers.ImageDatastoreSliceProvider(imgDS, fileDepthFcn);
+                [imgDS, fileDepthFcn, rangeReader] = obj.createImageDatastore();
+                provider = io.savers.ImageDatastoreSliceProvider(imgDS, fileDepthFcn, rangeReader);
             catch
                 % no readable input: synthetic data
             end
@@ -1756,6 +1858,7 @@ classdef ImageConverter < handle
             end
             
             fileDepthFcn = [];   % slices in a file from its metadata, set for the loader-based readers
+            rangeReader = [];    % reads a volume by slice range, set for AmiraMesh input
             try
                 if ~obj.BatchOpt.BioFormatsReader && strcmp(obj.BatchOpt.OutputImageFormatExtension{1}, 'xml')
                     % use datastore instead of imageDatastore as we are
@@ -1767,7 +1870,7 @@ classdef ImageConverter < handle
                         'IncludeSubfolders', obj.BatchOpt.IncludeSubfolders, ...
                         'ReadFcn', @readMetaDataFromFibicsTIFs);
                 else
-                    [imgDS, fileDepthFcn] = obj.createImageDatastore();
+                    [imgDS, fileDepthFcn, rangeReader] = obj.createImageDatastore();
                 end
             catch err
                 if obj.BatchOpt.showWaitbar; delete(wb); end
@@ -1796,7 +1899,7 @@ classdef ImageConverter < handle
                 end
             elseif strcmp(obj.BatchOpt.OutputImageFormatExtension{1}, 'zarr')
                 if ~obj.BatchOpt.showWaitbar; wb = []; end
-                obj.generateZarr(imgDS, wb, resumeConversion, fileDepthFcn);
+                obj.generateZarr(imgDS, wb, resumeConversion, fileDepthFcn, rangeReader);
                 obj.returnBatchOpt();
                 return;
             elseif obj.BatchOpt.PyramidalTIFgenerate
@@ -1854,7 +1957,7 @@ classdef ImageConverter < handle
             obj.returnBatchOpt();
         end
         
-        function generateZarrNative(obj, imgDS, wb, resumeConversion, fileDepthFcn)
+        function generateZarrNative(obj, imgDS, wb, resumeConversion, fileDepthFcn, rangeReader)
             % GENERATEZARRNATIVE - Native (zarrMex) Zarr generation via io.savers.Zarr3Saver.
             %
             % The same in-app pyramid/bounding-box/voxel logic (no Python), used
@@ -1876,8 +1979,11 @@ classdef ImageConverter < handle
             %   - **fileDepthFcn** - *(optional)* function handle, the number of
             %     Z-slices of a file from its metadata, see
             %     ``io.savers.ImageDatastoreSliceProvider``; default ``[]``
+            %   - **rangeReader** - *(optional)* struct reading a volume by slice
+            %     range, see ``createImageDatastore``; default ``[]``
             if nargin < 4; resumeConversion = false; end
             if nargin < 5; fileDepthFcn = []; end
+            if nargin < 6; rangeReader = []; end
             parentFig = [];
             if ~isempty(obj.view) && isvalid(obj.view.gui); parentFig = obj.view.gui; end
 
@@ -1890,7 +1996,7 @@ classdef ImageConverter < handle
 
             t2 = tic;
             converterOptions = struct('ParentFigure', parentFig, 'mibPath', obj.mibModel.mibPath, ...
-                'pool', pool, 'resume', resumeConversion, 'fileDepthFcn', fileDepthFcn);
+                'pool', pool, 'resume', resumeConversion, 'fileDepthFcn', fileDepthFcn, 'rangeReader', rangeReader);
             try
                 try
                     [fnOut, writeStarted] = ImageConverter.convertToZarr3Native(imgDS, obj.BatchOpt, converterOptions);
@@ -1960,7 +2066,7 @@ classdef ImageConverter < handle
             if ~isempty(wb); wb.updateText(wbText); end
         end
 
-        function generateZarr(obj, imgDS, wb, resumeConversion, fileDepthFcn)
+        function generateZarr(obj, imgDS, wb, resumeConversion, fileDepthFcn, rangeReader)
             % GENERATEZARR - Convert the image stack in ``imgDS`` to an OME-Zarr pyramid.
             %
             % With the native backend (default) the work is done by
@@ -1990,14 +2096,17 @@ classdef ImageConverter < handle
             %   - **resumeConversion** - *(optional)* [logical], native backend only, default false
             %   - **fileDepthFcn** - *(optional)* function handle, native backend only,
             %     see ``generateZarrNative``; default ``[]``
+            %   - **rangeReader** - *(optional)* struct, native backend only, see
+            %     ``generateZarrNative``; default ``[]``
             if nargin < 4; resumeConversion = false; end
             if nargin < 5; fileDepthFcn = []; end
+            if nargin < 6; rangeReader = []; end
 
             % Native (zarrMex) backend writes both Zarr formats directly via
             % io.savers.Zarr3Saver (shared pyramid + bounding box + voxel logic).
             % Only the python backend falls through to the legacy pipeline below.
             if ~io.zarr.Config.isPython()
-                obj.generateZarrNative(imgDS, wb, resumeConversion, fileDepthFcn);
+                obj.generateZarrNative(imgDS, wb, resumeConversion, fileDepthFcn, rangeReader);
                 return;
             end
 

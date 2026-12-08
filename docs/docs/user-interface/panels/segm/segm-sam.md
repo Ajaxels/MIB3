@@ -1,7 +1,9 @@
 # Segment Anything Model
 
-!!! info "BigData mode: partially supported"
-    The **Interactive**, **Landmarks** and **Interactive 3D** modes work with **BigData** datasets (a model must already exist). **Automatic everything** is *not* available in BigData mode — it produces a 65535-material model that the disk-backed BigData model cannot hold.
+!!! info "BigData mode"
+    All modes work with **BigData** datasets. **Interactive**, **Interactive 3D** and **Landmarks**
+    need an existing model. **Automatic everything** needs a model for objects (16383 or
+    1073741823), offers to create one, and works in the XY orientation.
 
 ---
 
@@ -26,7 +28,7 @@ Developed by [Meta AI Research, FAIR](https://ai.facebook.com/research), SAM seg
 Implemented in MIB via an external Python interpreter. See [Requirements and installation](https://mib.helsinki.fi/downloads_systemreq_sam2.html).
 
 !!! warning
-    GPU is recommended (30–60x faster than CPU).
+    GPU is recommended (30-60x faster than CPU).
 
 ??? info "SAM-1 Models in MIB"
     
@@ -64,6 +66,17 @@ Implemented in MIB via an external Python interpreter. See [Requirements and ins
     - **sam2_hiera_large (0.90Gb)**  
     !!! abstract "Reference"
         Ravi et al., *SAM 2: Segment Anything in Images and Videos*, [arXiv:2408.00714](https://arxiv.org/abs/2408.00714).
+
+    <div class="h4-like">Microscopy extensions (micro-sam2):</div>
+
+    - **micro-sam2 hvit_t_cells (0.15Gb)**: fastest, for cells in light microscopy.
+    - **micro-sam2 hvit_s_cells (0.18Gb)**: for cells in light microscopy.
+    - **micro-sam2 hvit_b_cells (0.32Gb)**: for cells in light microscopy.
+    - **micro-sam2 hvit_l_cells (0.90Gb)**: best results, for cells in light microscopy.
+    - **micro-sam2 hvit_s_em_mito (0.18Gb)**: for mitochondria in electron microscopy.
+    - **micro-sam2 hvit_s_em_nuclei (0.18Gb)**: for nuclei in electron microscopy.
+    !!! abstract "Reference"
+        Computational Cell Analytics, *micro-sam*, [GitHub](https://github.com/computational-cell-analytics/micro-sam), preprint [doi:10.64898/2026.11.12.766082](https://doi.org/10.64898/2026.11.12.766082).
 
 ## Requirements and installation instructions
 SAM requires installation:
@@ -145,10 +158,34 @@ Process full images using annotations:
 
 [:fontawesome-brands-youtube:{.red-color} SAM-2, Automatic everything](https://www.youtube.com/watch?v=o9k8mBgItiA&t=2433s)
 
-Automatically segments all objects into a new model:  
+Finds all objects in the image and gives each object its own number in the model.
 
-- <span class="widget widget-dropdown">Dataset</span>: select stack portion.
-- Press <span class="widget widget-button">Segment</span> to segment.
+- Zoom the image until the objects you want are clearly visible: the image is segmented at this
+  zoom. Zoom in for small objects, zoom out for large ones.
+- <span class="widget widget-dropdown">Dataset</span>: segment the current slice, the stack or the
+  whole dataset.
+- <span class="widget widget-dropdown">Mode</span>:
+    - <span class="widget widget-dropdown">replace</span>: the objects already in the model are
+      replaced by the new objects in the processed area.
+    - <span class="widget widget-dropdown">add</span>: the new objects are added only where the model
+      is empty; the existing segmentation is kept.
+- To segment only part of the image, draw a ROI in the [ROI panel](../roi/index.md) and check
+  <span class="widget widget-checkbox">Restrict to ROI</span>.
+- Press <span class="widget widget-button">Segment</span>. Check the zoom and the area in the
+  dialog that opens, then press <span class="widget widget-button">Segment</span> in the dialog.
+  When the dataset has no model, choose in the dialog how many objects the new model can hold.
+
+!!! warning
+    - The result always goes to the model. An existing model must be a model for objects (65535 or
+      4294967295; for BigData 16383 or 1073741823); convert it with
+      **Menu → Models → Convert type**.
+    - The numbering of the objects starts again on every slice. When
+      <span class="widget widget-checkbox">3D objects</span> is checked in the Segmentation panel,
+      the numbers continue through the volume instead. On BigData the numbering starts again only
+      when <span class="widget widget-dropdown">replace</span> is used without a ROI.
+    - Undo works only after segmenting one slice of a dataset that is not BigData.
+    - When you cancel, the slices finished before are kept. On BigData the part of the current
+      slice processed before the cancel is kept as well.
 
 ## SAM settings
 Press <img src="images/icons_settings.jpg"> to open settings. 

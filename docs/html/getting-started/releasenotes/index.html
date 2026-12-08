@@ -5641,6 +5641,10 @@ For the downloads visit <a href="https://mib.helsinki.fi/downloads.html">MIB web
   recorded with the <em>Record</em> button. Animations are saved as files; old animation paths can be
   loaded. It replaces the <em>Animation</em> tab of <em>3D Controls</em>.
   See <a href="../../user-interface/ribbon/home/home-mib3Dviewer-animation.html">Animation editor</a></li>
+<li><strong>Mask display, Max pooling</strong>: a new <em>Downsampling</em> setting keeps thin mask lines, such as the
+  Stereology grid, visible at every zoom level. Set it in
+  <a href="../../user-interface/ribbon/home/home-preferences.html#masks">Preferences → Colors and styles → Masks</a>
+  or in the <a href="../../user-interface/ribbon/tools/tools-stereology.html">Stereology</a> tool</li>
 <li><strong>Make movie of the 3D viewer</strong>: <em>Spin</em> and <em>Animation</em> modes; the spin is set by its number of
   frames. See <a href="../../user-interface/ribbon/home/home-makevideo.html#movies-of-the-3d-viewer">Make movie</a></li>
 <li><strong>OME-Zarr pyramids</strong>: every coarser level is now exactly half the size of the level above, so
@@ -5768,6 +5772,18 @@ For the downloads visit <a href="https://mib.helsinki.fi/downloads.html">MIB web
   See <a href="../../user-interface/ribbon/tools/tools-graphcut.html#local-window">Local window</a></li>
 <li><strong>parallel</strong>: the supervoxels and the graph are calculated on several CPU cores, for both
   SLIC and Watershed; with 12 cores about 5 times faster for SLIC and 8 times for Watershed</li>
+</ul>
+</li>
+<li><strong>Segment-anything model, SAM-2</strong>:<ul>
+<li>six micro-sam2 models trained on microscopy images can be selected as the backbone: four
+  for cells in light microscopy (tiny to large) and two for mitochondria and nuclei in
+  electron microscopy.
+  See <a href="../../user-interface/panels/segm/segm-sam.html#general-information-and-references">SAM-2 models</a></li>
+<li><strong>Automatic everything</strong> segments large images at the current zoom, so small objects are no
+  longer lost on large volume-EM slices; it works with BigData, can be limited to ROIs,
+  adds objects to an existing model with <em>add</em> or replaces them with <em>replace</em>, and can be
+  cancelled. See <a href="../../user-interface/panels/segm/segm-sam.html#automatic-everything">Automatic everything</a></li>
+<li>changed settings of the automatic mode are used at once, without restarting MIB</li>
 </ul>
 </li>
 <li><strong>Fixes</strong>:<ul>

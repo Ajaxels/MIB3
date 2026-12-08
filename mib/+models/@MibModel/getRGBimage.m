@@ -11,6 +11,12 @@ function [imgRGB, imgRAW, modelRAW] = getRGBimage(obj, options, datasetId, sImgI
 % Combines image data, segmentation model, mask, selection layer,
 % annotations, and 3D lines into a single RGB image for visualization.
 %
+% When the image is shown zoomed out, the model and the selection are
+% downsampled with nearest neighbour. The mask follows
+% ``preferences.Styles.Masks.Downsampling``: ``'nearest'``, or ``'max'`` -
+% max pooling, a shown pixel is masked when any mask pixel under it is set, so
+% lines thinner than the zoom-out factor (e.g. the Stereology grid) stay visible.
+%
 % Input Arguments:
 %   - **options** - struct with display parameters
 %   - ``.blockModeSwitch`` - *(optional)* ``0`` return full slice [*default*], ``1`` crop to visible area
@@ -232,12 +238,19 @@ else
 end
 
 %% Load mask layer
+% Styles.Masks.Downsampling: 'nearest' samples one mask pixel per shown pixel, so
+% a line thinner than the zoom-out factor is shown only where it happens to hit a
+% sampled row/column; 'max' shows a pixel as masked when any mask pixel under it
+% is set (e.g. the 1-pixel grid of the Stereology tool), see localMaskMaxPool
+maskMaxPooling = strcmp(obj.preferences.Styles.Masks.Downsampling, 'max');
 if showMaskSwitch && dataset.maskExist && obj.preferences.Colors.MaskTransparency < 1
     sOver2 = cell2mat(dataset.getData2D('mask', sliceToShowIdx, NaN, NaN, options));
 
     % Resize mask to match image
     if panModeException == 0 && magnificationFactor > 1
-        if strcmp(imageResizeMethod, 'nearest') || strcmp(colortype, 'indexed')
+        if maskMaxPooling
+            sOver2 = localMaskMaxPool(sOver2, [size(sImg, 1), size(sImg, 2)]);
+        elseif strcmp(imageResizeMethod, 'nearest') || strcmp(colortype, 'indexed')
             sOver2 = sOver2(rowIdx, colIdx);
         else
             sOver2 = imresize(sOver2, 1/magnificationFactor, 'nearest');
@@ -278,7 +291,11 @@ if any(dataset.datasetType(1) == ['V' 'B'])
         sOver1 = imresize(sOver1, targetSize, 'nearest');
     end
     if ~isnan(sOver2(1)) && ~isequal([size(sOver2, 1), size(sOver2, 2)], targetSize)
-        sOver2 = imresize(sOver2, targetSize, 'nearest');
+        if maskMaxPooling && all([size(sOver2, 1), size(sOver2, 2)] >= targetSize)
+            sOver2 = localMaskMaxPool(sOver2, targetSize);
+        else
+            sOver2 = imresize(sOver2, targetSize, 'nearest');
+        end
     end
     if ~isnan(selectionLayer(1)) && ~isequal([size(selectionLayer, 1), size(selectionLayer, 2)], targetSize)
         selectionLayer = imresize(selectionLayer, targetSize, 'nearest');
@@ -681,6 +698,26 @@ if isa(overlay, 'core.Annotations') && overlay.getLabelsNumber() >= 1
         imgRGB = insertText(imgRGB, pos + 4, labelsList, 'FontSize', 2 * Annotations.FontSize + 6, ...
             'BoxColor', 'black', 'BoxOpacity', 0.7, 'TextColor', 'yellow');
     end
+end
+end
+
+function mask = localMaskMaxPool(mask, targetSize)
+% max pooling of a 0/1 mask slice down to targetSize [height width]: a shown pixel
+% is 1 when any mask pixel of its footprint is 1. A 'box' resize averages each
+% footprint and "> 0" turns the average back into "any pixel set"; with point-
+% sampled box weights every mask pixel lies fully inside one footprint, so no
+% line is lost at any zoom.
+% The average of a lone pixel is 1/count per dimension (count <= ceil(ratio)+1
+% pixels in the footprint, imresize rounds to the class after each dimension).
+% At 1 it rounds to 0 - the very loss this function is for - so the mask is
+% scaled to 255 first: 255/17/17 still rounds to 1 for ratio <= 16. Above that
+% the average is taken in single, about twice as slow. Cost per 1000x1600 shown
+% pixels: 5 ms at 1.5x, 27 ms at 8x (nearest: 1-3 ms).
+ratio = max([size(mask, 1), size(mask, 2)] ./ targetSize);
+if ratio <= 16
+    mask = uint8(imresize(mask * 255, targetSize, 'box') > 0);
+else
+    mask = uint8(imresize(single(mask), targetSize, 'box') > 0);
 end
 end
 

@@ -17,6 +17,10 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
       recorded with the *Record* button. Animations are saved as files; old animation paths can be
       loaded. It replaces the *Animation* tab of *3D Controls*.
       See [Animation editor](../../user-interface/ribbon/home/home-mib3Dviewer-animation.md)
+    - **Mask display, Max pooling**: a new *Downsampling* setting keeps thin mask lines, such as the
+      Stereology grid, visible at every zoom level. Set it in
+      [Preferences → Colors and styles → Masks](../../user-interface/ribbon/home/home-preferences.md#masks)
+      or in the [Stereology](../../user-interface/ribbon/tools/tools-stereology.md) tool
     - **Make movie of the 3D viewer**: *Spin* and *Animation* modes; the spin is set by its number of
       frames. See [Make movie](../../user-interface/ribbon/home/home-makevideo.md#movies-of-the-3d-viewer)
     - **OME-Zarr pyramids**: every coarser level is now exactly half the size of the level above, so
@@ -136,6 +140,16 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
           See [Local window](../../user-interface/ribbon/tools/tools-graphcut.md#local-window)
         - **parallel**: the supervoxels and the graph are calculated on several CPU cores, for both
           SLIC and Watershed; with 12 cores about 5 times faster for SLIC and 8 times for Watershed
+    - **Segment-anything model, SAM-2**:
+        - six micro-sam2 models trained on microscopy images can be selected as the backbone: four
+          for cells in light microscopy (tiny to large) and two for mitochondria and nuclei in
+          electron microscopy.
+          See [SAM-2 models](../../user-interface/panels/segm/segm-sam.md#general-information-and-references)
+        - **Automatic everything** segments large images at the current zoom, so small objects are no
+          longer lost on large volume-EM slices; it works with BigData, can be limited to ROIs,
+          adds objects to an existing model with *add* or replaces them with *replace*, and can be
+          cancelled. See [Automatic everything](../../user-interface/panels/segm/segm-sam.md#automatic-everything)
+        - changed settings of the automatic mode are used at once, without restarting MIB
     - **Fixes**:
         - Resize dataset: the Selection and Mask layers of a dataset with an instance model follow the
           new size, which previously caused an error when the resized image was displayed

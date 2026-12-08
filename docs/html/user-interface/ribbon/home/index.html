@@ -6490,7 +6490,7 @@ see the <strong>Smart defaults</strong> table at the bottom.</p>
 </tr>
 <tr>
 <td><strong>Downsampling method</strong></td>
-<td>Kernel for building coarser pyramid levels: <code>bilinear</code> (fast, smooth — default), <code>nearest</code> (fast, exact integer values), <code>bicubic</code> (slow, sharper edges), <code>median</code> (slow, noise-robust — good for images with outlier pixels, better edge preservation than bilinear), <code>mode</code> (slow, precise — dominant value per block; for categorical label data exported as images).</td>
+<td>Kernel for building coarser pyramid levels: <code>bicubic</code> (sharp - default), <code>bilinear</code> (fast, softer), <code>nearest</code> (fast, exact integer values), <code>median</code> (slow, noise-robust - good for images with outlier pixels, better edge preservation than bilinear), <code>mode</code> (slow, precise - dominant value per block; for categorical label data exported as images).</td>
 </tr>
 <tr>
 <td><strong>Downsampling strategy</strong></td>
@@ -6515,8 +6515,9 @@ see the <strong>Smart defaults</strong> table at the bottom.</p>
 <li>
 <p><strong>Anisotropy-preserving + isotropic level</strong> - as above, and the pyramid always contains the
   level where the XY voxel equals the Z voxel (5 × 5 × 30 nm gives 5, 10, 20, 30, 60 nm).
-  The Z/XY voxel ratio must be a whole number or a simple fraction such as 13/5; otherwise the
-  pyramid is built as <strong>Anisotropy-preserving</strong> and a warning is shown.</p>
+  The Z/XY voxel ratio is rounded to a whole number or a simple fraction such as 13/5. When the
+  ratio is far from any such fraction, the voxels of that level are only nearly equal, and a
+  warning says by how much.</p>
 </li>
 </ul>
 <hr />

@@ -6608,14 +6608,23 @@ these colors are used.</p>
 <p><img align="left" alt="Masks Preferences" src="images/file-preferences-colors-masks.png" /></p>
 <p>Control Mask layer appearance:<br>
 <span class="widget widget-checkbox">show as contours</span>: show the Mask layer as contours instead of filled shapes (<em>default</em>)<br>
-<span class="widget widget-checkbox widget-checkbox-unchecked">show as contours</span> show the mask as filled shape</p>
+<span class="widget widget-checkbox widget-checkbox-unchecked">show as contours</span> show the mask as filled shape<br></p>
+<details class="info">
+<summary>Examples of different mask visualization styles</summary>
+<p><img alt="Masks styles" src="images/file-preferences-colors-mask-styles.png" /></p>
+</details>
+<p><span class="widget widget-dropdown">Downsampling</span>: how the mask is drawn when the image is zoomed out:</p>
+<ul>
+<li><code>Nearest</code>: the fastest (default). Mask lines thinner than the zoom-out factor may disappear from the view.</li>
+<li><code>Max pooling</code>: a screen pixel is drawn as mask whenever any mask pixel under it is set, so thin lines, such as the <a href="../tools/tools-stereology.html">Stereology</a> grid, stay visible at every zoom level. Small mask objects look slightly larger when zoomed out.</li>
+</ul>
+<details class="info">
+<summary>Example of mask downsampling styles</summary>
+<p><img alt="Masks styles" src="images/file-preferences-colors-mask-downsample.png" /></p>
+</details>
 <details class="tip">
 <summary>Quick toggle from the Segmentation panel</summary>
 <p>The contour/filled rendering for Masks can also be switched directly via the eye button in the <a href="../../panels/segm/index.html">Segmentation panel</a>.</p>
-</details>
-<details class="info" open="open">
-<summary>Examples of different mask visualization styles</summary>
-<p><img alt="Masks styles" src="images/file-preferences-colors-mask-styles.png" /></p>
 </details>
 <hr />
 <h2 id="backup-and-undo">Backup and Undo<a class="headerlink" href="#backup-and-undo" title="Permanent link">&para;</a></h2>

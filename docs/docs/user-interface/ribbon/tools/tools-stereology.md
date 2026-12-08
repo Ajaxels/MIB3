@@ -58,8 +58,10 @@ Defines the geometry of the grid.
 - <span class="widget widget-edit">Y offset</span> — vertical offset of the first grid line from the image edge (non-centred mode only).
 - <span class="widget widget-edit">Grid extra thickness</span> — additional dilation (in pixels) applied to each grid line via a cross-shaped structuring element. Use `0` for a single-pixel grid.
 
-!!! warning
-    When *Grid extra thickness* is `0`, the grid is only visible at ≥ 100% magnification. Increase it to see the grid at lower zoom levels.
+- <span class="widget widget-dropdown">Downsampling</span> - how the grid is drawn when the image is zoomed out. Select `Max pooling` to see every grid line at any zoom level; with `Nearest` some lines disappear when zoomed out. This is the same setting as `Ribbon → Home → Preferences → Colors and styles → Masks → Downsampling`.
+
+!!! tip
+    With `Max pooling` selected, a single-pixel grid (*Grid extra thickness* `0`) is visible at every zoom level.
 
 <div class="clear-float"></div>
 

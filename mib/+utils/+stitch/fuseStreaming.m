@@ -36,7 +36,7 @@ function fuseStreaming(layout, canvas, outputZarrPath, options)
 %     - ``.Levels`` - [double] explicit pyramid level count (default: auto)
 %     - ``.ShardSize`` - [1x3 double] per-axis chunk multipliers for zarr v3 sharding
 %       (``[]`` = no sharding)
-%     - ``.DownsampleMethod`` - [char] pyramid downsampling method (default: ``'bilinear'``)
+%     - ``.DownsampleMethod`` - [char] pyramid downsampling method (default: ``'bicubic'``, the saver default)
 %     - ``.DownsampleStrategy`` - [char] ``'XY only'`` (default) | ``'Anisotropy-preserving'``
 %     - ``.cacheSizeBytes`` - [double] LRU tile-cache budget (default: ``2*1024^3``)
 %     - ``.tileStack`` - [1 x N] drawing order for ``'Overwrite'``, bottom first

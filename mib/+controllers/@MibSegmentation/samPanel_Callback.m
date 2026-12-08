@@ -74,8 +74,10 @@ switch mode
         cImageDoc = obj.mibController.cImageDoc{obj.mibModel.Sets.selectedSet};
         dataset = obj.mibModel.I{obj.mibModel.getActiveId()};
 
-        % check model type for automatic mode
-        if strcmp(obj.handles.samMethod.Value, 'Automatic everything') && ...
+        % check model type for the automatic mode of SAM1; segmentationSAM2
+        % checks it itself, also for the BigData instance models
+        if strcmp(obj.mibModel.preferences.SegmTools.SAM.samVersion, 'SAM1') && ...
+                strcmp(obj.handles.samMethod.Value, 'Automatic everything') && ...
                 dataset.labels.maxMaterials < 65535
             dlgOpt.MsgBoxOnly = true;
             header = sprintf('To use segment-anything in the automatic mode the model should be able to keep 65535 or more materials!\n\nCreate a new model or change the type of the current model from\nMenu->Models->Convert type');

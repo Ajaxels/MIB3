@@ -342,6 +342,11 @@ end
 if ~isfield(obj.preferences.SegmTools, 'Graphcut') || ~isfield(obj.preferences.SegmTools.Graphcut, 'LocalWindowSize')
     obj.preferences.SegmTools.Graphcut.LocalWindowSize = [768 768 128];
 end
+% backfill the mask downsampling method for preferences saved before this field existed
+if ~isfield(obj.preferences.Styles.Masks, 'Downsampling') || ...
+        ~any(strcmp(obj.preferences.Styles.Masks.Downsampling, {'nearest', 'max'}))
+    obj.preferences.Styles.Masks.Downsampling = 'nearest';
+end
 io.zarr.Config.setLibrary(obj.preferences.IO.Zarr.Library);
 io.zarr.Config.setSmoothing(obj.preferences.IO.Zarr.Smoothing);
 io.zarr.Config.setPythonPath(obj.preferences.ExternalDirs.PythonInstallationPath);

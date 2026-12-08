@@ -25,10 +25,27 @@ function segmentationSAM2(obj, extraOptions, BatchOptIn)
 %       - ``'Interactive'`` - add points interactively
 %       - ``'Interactive 3D'`` - add points for 3D video segmentation
 %       - ``'Landmarks'`` - process placed points all at once
-%       - ``'Automatic everything'`` - automatically segment all objects on image
+%       - ``'Automatic everything'`` - automatically segment all objects of the
+%         slices into an instance model, each object with its own index.
+%         The slices are processed in tiles of 1024 x 1024 pixels at the scale
+%         of the current zoom (at most 2x upsampling), so large volume-EM slices
+%         keep their small objects; in the ROI mode only the area under the ROIs
+%         is processed. ``.Destination`` is not used: the result always goes to
+%         the labels layer. Run from the panel, a confirmation dialog shows the
+%         zoom, area, slices and tiles (localConfirmAutomatic) and, when there
+%         is no model, asks for the type of the new one; a batch run is not
+%         asked and a Standard dataset without a model gets 4294967295 (a
+%         BigData dataset needs a model). An existing model must already be an
+%         instance model (16383/65535/4294967295, BigData 16383/1073741823).
+%         BigData works in the XY orientation. See localAutomaticEverything
+%         for the details
 %
 %     - ``.Dataset`` - [char] segment current slice (``'2D, Slice'``), stack (``'3D, Stack'``), or whole dataset (``'4D, Dataset'``)
 %     - ``.Destination`` - [char] MIB layer for results: ``'selection'``, ``'mask'``, or ``'labels'``
+%     - ``.Mode`` - [char] how the result is combined with the destination layer:
+%       ``'replace'``, ``'add'`` or ``'subtract'``. For ``'Automatic everything'``,
+%       ``'replace'`` replaces the labels of the processed area, ``'add'`` writes the
+%       new objects to unlabeled pixels only, and ``'subtract'`` is refused
 %     - ``.showWaitbar`` - [logical] show progress bar during execution
 %
 % Output Arguments:
@@ -112,25 +129,23 @@ if dataset.datasetType(1) == 'V'
     return;
 end
 
-% BigData-specific restrictions. Supported methods: 'Interactive', 'Landmarks'
-% and 'Interactive 3D'. All read the image at the displayed pyramid level (via
-% getData2D/getData3D + the injected magFactor) and write through
-% setData2D/setData3D, which route to the disk-backed 63-class model store
-% (setData63) like the brush. Only 'Automatic everything' is unsupported.
+% BigData-specific restrictions. All methods read the image at the displayed
+% pyramid level (via getData2D/getData3D + the injected magFactor) and write
+% through setData2D/setData3D, which route to the disk-backed model store
+% (setData63) like the brush. 'Automatic everything' reads and writes tile by
+% tile in the XY orientation (see localAutomaticEverything).
 if dataset.datasetType(1) == 'B'
-    if strcmp(BatchOpt.Method{1}, 'Automatic everything')
-        % "Automatic everything" produces a 65535-material model, which the
-        % packed 63-material BigData store cannot hold.
+    if strcmp(BatchOpt.Method{1}, 'Automatic everything') && dataset.orientation ~= 3
         dlgOpt.MsgBoxOnly = true;
         dlgOpt.Icon = 'puffin_warning';
-        header = sprintf(['"Automatic everything" generates a 65535-material model, which the ' ...
-            'disk-backed 63-material BigData model cannot store.\n\n' ...
-            'For BigData use the "Interactive", "Interactive 3D" or "Landmarks" methods instead.']);
-        dlgOpt.HeaderLines = 4;
+        header = sprintf('"Automatic everything" works on BigData in the XY orientation only.\n\nSwitch to the XY orientation and try again.');
+        dlgOpt.HeaderLines = 3;
         utils.dlgs.inputUniversalDlg(obj.mibModel.getProgressBarParent(), header, {}, {}, 'Not supported for BigData', dlgOpt);
         return;
     end
-    if ~dataset.modelExist
+    % 'Automatic everything' run from the panel offers to create the model in its
+    % confirmation dialog (below); a batch run cannot ask for the model store path
+    if ~dataset.modelExist && ~(strcmp(BatchOpt.Method{1}, 'Automatic everything') && nargin < 3)
         % selection / mask / materials all live in the model store, so a model
         % must be created before SAM can write to a BigData dataset.
         dlgOpt.MsgBoxOnly = true;
@@ -147,18 +162,64 @@ end
 if obj.mibModel.disableSegmentation; return; end
 
 methodToUse = find(ismember(BatchOpt.Method{2}, BatchOpt.Method{1})); % 1, 2, 3, 4: ['Interactive', 'Interactive 3D', 'Landmarks', 'Automatic everything'
+modelCreated = false;   % 'Automatic everything': true when the run starts on a new, empty model
 % create a new model. if needed
 switch BatchOpt.Method{1}
     case 'Automatic everything'
-        if dataset.modelExist
-            if dataset.labels.maxMaterials == 65353
-                obj.mibModel.createModel(65535);
-            elseif (~strcmp(BatchOpt.Dataset{1}, '2D, Slice') && dataset.image.depth > 1) || ...
-                    (strcmp(BatchOpt.Dataset{1}, '2D, Slice') && dataset.image.depth == 1)
-                obj.mibModel.createModel(65535);
+        % every object gets its own index, so an instance model is needed
+        % (16383/65535/4294967295 for Standard, 16383/1073741823 for BigData).
+        % An existing model is never replaced here: it may hold the user's work.
+        if strcmp(BatchOpt.Mode{1}, 'subtract')
+            dlgOpt.MsgBoxOnly = true;
+            dlgOpt.Icon = 'puffin_warning';
+            header = sprintf(['"Automatic everything" cannot subtract.\n\n' ...
+                'Use "replace" to replace the model in the processed area, ' ...
+                'or "add" to add the objects to the unlabeled pixels only.']);
+            dlgOpt.HeaderLines = 4;
+            utils.dlgs.inputUniversalDlg(obj.mibModel.getProgressBarParent(), header, {}, {}, 'Wrong mode', dlgOpt);
+            return;
+        end
+        % area, scale and tiles of the run; shown in the confirmation and used by the run
+        [automaticPlan, planError] = localAutomaticPlan(dataset);
+        if ~isempty(planError)
+            dlgOpt.MsgBoxOnly = true;
+            dlgOpt.Icon = 'puffin_warning';
+            dlgOpt.HeaderLines = 3;
+            utils.dlgs.inputUniversalDlg(obj.mibModel.getProgressBarParent(), planError, {}, {}, 'Segment anything: automatic', dlgOpt);
+            return;
+        end
+        if dataset.modelExist && dataset.labels.maxMaterials < 16383
+            dlgOpt.MsgBoxOnly = true;
+            dlgOpt.Icon = 'puffin_warning';
+            if dataset.datasetType(1) == 'B'
+                modelTypes = '16383 or 1073741823';
+            else
+                modelTypes = '65535 or 4294967295';
             end
-        else
-            obj.mibModel.createModel(65535);
+            header = sprintf(['"Automatic everything" gives every object its own index and needs an instance model ' ...
+                '(%s).\n\nConvert the current model from Menu->Models->Convert type, or create a new model.'], modelTypes);
+            dlgOpt.HeaderLines = 4;
+            utils.dlgs.inputUniversalDlg(obj.mibModel.getProgressBarParent(), header, {}, {}, 'Wrong model type', dlgOpt);
+            return;
+        end
+        % confirmation with the zoom and the area; it also asks for the type of a
+        % new model. A batch run is not asked: a Standard dataset gets 4294967295
+        newModelType = [];
+        if nargin < 3
+            [confirmed, newModelType] = localConfirmAutomatic(obj, dataset, BatchOpt, automaticPlan);
+            if ~confirmed; return; end
+        elseif ~dataset.modelExist
+            newModelType = 4294967295;
+        end
+        if ~isempty(newModelType)
+            obj.mibModel.createModel(newModelType);
+            % BigData asks for the model store path; cancelling it leaves no model
+            if ~dataset.modelExist; return; end
+            modelCreated = true;
+            % the objects are found slice by slice: 2D objects, numbered from 1 on
+            % every slice (createModel makes a new instance model 3D)
+            dataset.labels.objects3D = false;
+            obj.mibController.cSegmentation.updateMaterialsTable();     % the "3D objects" checkbox
         end
     otherwise
         if strcmp(BatchOpt.Destination{1}, 'labels')
@@ -250,14 +311,19 @@ if isempty(obj.mibModel.pythonEnv)
     pyrun('from sam2.build_sam import build_sam2_video_predictor');
     if BatchOpt.showWaitbar; wb.Value = 0.9; end
 
-    pyrun(sprintf('torch.autocast(device_type="%s", dtype=torch.bfloat16).__enter__()', ...
-        obj.mibModel.preferences.SegmTools.SAM2.environment));
+    % bfloat16 autocast only on the GPU. On a CPU without native bfloat16
+    % (AVX2 only, e.g. AMD Zen 2/3, most Intel desktop CPUs) torch emulates it:
+    % measured 2026-12-07 on a Threadripper PRO 3945WX, sam2.1_hiera_t, one
+    % 512 x 512 click: set_image 157 s with bfloat16, 1.0 s in float32
+    if strcmp(obj.mibModel.preferences.SegmTools.SAM2.environment, 'cuda')
+        pyrun('torch.autocast(device_type="cuda", dtype=torch.bfloat16).__enter__()');
 
-    % turn on tfloat32 for Ampere GPUs
-    pyrun(sprintf(['' ...
-        'if torch.cuda.get_device_properties(0).major >= 8:\n' ...
-        '   torch.backends.cuda.matmul.allow_tf32 = True\n' ...
-        '   torch.backends.cudnn.allow_tf32 = True']));
+        % turn on tfloat32 for Ampere GPUs
+        pyrun(sprintf(['' ...
+            'if torch.cuda.is_available() and torch.cuda.get_device_properties(0).major >= 8:\n' ...
+            '   torch.backends.cuda.matmul.allow_tf32 = True\n' ...
+            '   torch.backends.cudnn.allow_tf32 = True']));
+    end
 
     pyrun(sprintf('checkpoint = "%s"', strrep(checkpoint, '\', '/'))); % checkpoint = "./checkpoints/sam2_hiera_large.pt"
     pyrun(sprintf('model_cfg = "%s"', strrep(model_cfg, '\', '/')));  % model_cfg = "sam2_hiera_tiny.yaml"
@@ -379,6 +445,22 @@ else
     end
 end
 noImages = (z2-z1+1)*(t2-t1+1);
+
+if methodToUse == 4     % 'Automatic everything': tiled, see localAutomaticEverything
+    % undo is kept for one slice of a Standard dataset; the run writes the whole
+    % processed area of the labels layer of that slice
+    if dataset.datasetType(1) == 'S' && noImages == 1 && ~modelCreated
+        obj.mibModel.backup('labels', 0, struct('id', BatchOpt.id, 'blockModeSwitch', 0));
+    end
+    completed = localAutomaticEverything(obj, dataset, BatchOpt, [z1 z2], [t1 t2], automaticPlan);
+    notify(obj.mibModel, 'ShowImage');      % also after a cancel: BigData keeps the written tiles
+    if ~completed; return; end
+    obj.mibModel.preferences.Users.Tiers.numberOfSAMclicks = obj.mibModel.preferences.Users.Tiers.numberOfSAMclicks+1;
+    notify(obj.mibModel, 'UpdateUserScore', core.ToggleEventData(2));
+    BatchOpt = rmfield(BatchOpt, 'id');     % remove id field
+    notify(obj.mibModel, 'SyncBatch', core.ToggleEventData(BatchOpt));
+    return;
+end
 
 % redefine showing of the progress bar
 localWaitbar = BatchOpt.showWaitbar;
@@ -590,13 +672,13 @@ try
                         obj.mibController.cSegmentation.materialsTable_CellSelectionCallback(eventdata2.Indices);
                     end
             end
-        else   % 'Interactive', 'Landmarks', 'Automatic everything'
+        else   % 'Interactive', 'Landmarks'
             for z=z1:z2
                 if methodToUse == 3 % landmark mode
                     [labelsList, labelValues, labelPositions, indices] = dataset.getSliceLabels(z, t, getLabelsOpt);
                     if isempty(labelsList)
                         counter = counter + 1;
-                        if localWaitbar && mod(counter, 10); wb.Value = counter/noImages; end
+                        if localWaitbar; wb.Value = counter/noImages; end
                         continue;
                     end
                 end
@@ -726,17 +808,9 @@ try
                                 currLayer = cell2mat(obj.mibModel.getData2D(BatchOpt.Destination{1}, z, NaN, dataset.selectedAddToMaterial-2, getDataOpt));
                                 obj.mibModel.setData2D({currLayer - imgOut}, BatchOpt.Destination{1}, z, NaN, dataset.selectedAddToMaterial-2, getDataOpt);
                         end
-                    case 4  % Automatic everything
-                        masks = pyrun('masks = predictorMasks.generate(image)', 'masks', image=py.numpy.array(imgIn));
-                        for maskId=1:double(py.len(masks))
-                            currentMask = uint8(masks{maskId}{'segmentation'});
-                            if maskId==1; modelOut = zeros(size(currentMask), 'uint16'); end
-                            modelOut(currentMask==1) = maskId;
-                        end
-                        obj.mibModel.setData2D({modelOut}, 'labels', z, NaN, NaN, getDataOpt);
                 end
                 counter = counter + 1;
-                if localWaitbar && mod(counter, 10); wb.Value = counter/noImages; end
+                if localWaitbar; wb.Value = counter/noImages; end
             end
         end
     end
@@ -765,6 +839,1006 @@ end
 notify(obj.mibModel, 'ShowImage');
 if localWaitbar; close(wb); end
 
+end
+
+function [plan, errorText] = localAutomaticPlan(dataset)
+% LOCALAUTOMATICPLAN - area, scale and tiles of an 'Automatic everything' run.
+%
+% Syntax:
+%   [plan, errorText] = localAutomaticPlan(dataset)
+%
+% Computed once before the run, so the confirmation dialog shows exactly what
+% localAutomaticEverything then does. See localAutomaticEverything for the
+% meaning of the scale, the tiles and the area.
+%
+% Input Arguments:
+%   - **dataset** - core.MibDataset
+%
+% Output Arguments:
+%   - **plan** - struct:
+%
+%     - ``.orient`` - orientation of the slices
+%     - ``.sliceSize`` - [height width] of a slice, dataset pixels
+%     - ``.roiIndices`` - area ROIs of the orientation in the ROI mode, [] otherwise
+%     - ``.regionY``, ``.regionX`` - [first last] dataset pixels of the processed area
+%     - ``.regionHeight``, ``.regionWidth`` - its size, dataset pixels
+%     - ``.procMag`` - dataset pixels per processing pixel, ``max(magFactor, 0.5)``
+%     - ``.readMag`` - BigData pyramid level to read, ``max(magFactor, 1)``
+%     - ``.procHeight``, ``.procWidth`` - size of the area at the processing scale
+%     - ``.tileSize``, ``.tileMargin`` - 1024 and 128 processing pixels
+%     - ``.rowTiles``, ``.colTiles`` - localTileRanges of the two axes
+%     - ``.tilesPerSlice`` - number of tiles of one slice
+%
+%   - **errorText** - [char] reason the run cannot start (the ROI mode without a
+%     ROI area on the slice), or ``''``
+
+errorText = '';
+plan.orient = dataset.orientation;
+plan.tileSize = 1024;   % input size of SAM2, a tile of this size is not resized by the model
+plan.tileMargin = 128;  % overlap on each side of the tile core, in processing pixels
+plan.procMag = max(dataset.magFactor, 0.5);
+plan.readMag = max(dataset.magFactor, 1);
+[sliceHeight, sliceWidth] = dataset.getDatasetDimensions('image', plan.orient, struct('blockModeSwitch', 0));
+plan.sliceSize = [sliceHeight, sliceWidth];
+
+% area: the whole slice, or the bounding box of the ROIs in the ROI mode
+plan.roiIndices = [];
+plan.regionY = [1 sliceHeight];
+plan.regionX = [1 sliceWidth];
+if dataset.restrictToROI
+    [~, plan.roiIndices] = dataset.hROI.getNumberOfROI(plan.orient, true);   % area ROIs of this orientation
+    if ~isempty(plan.roiIndices)
+        [plan.regionY, plan.regionX] = localRoiBoundingBox(dataset.hROI, plan.roiIndices, sliceHeight, sliceWidth);
+    end
+    if isempty(plan.roiIndices) || plan.regionY(2) < plan.regionY(1) || plan.regionX(2) < plan.regionX(1)
+        errorText = sprintf(['The ROI mode is on, but there is no ROI area on the image in this orientation.\n\n' ...
+            'Add a ROI, or turn the ROI mode off to process the whole slice.']);
+        return;
+    end
+end
+plan.regionHeight = plan.regionY(2) - plan.regionY(1) + 1;
+plan.regionWidth = plan.regionX(2) - plan.regionX(1) + 1;
+plan.procHeight = max(1, round(plan.regionHeight / plan.procMag));
+plan.procWidth = max(1, round(plan.regionWidth / plan.procMag));
+plan.rowTiles = localTileRanges(plan.procHeight, plan.tileSize, plan.tileMargin);
+plan.colTiles = localTileRanges(plan.procWidth, plan.tileSize, plan.tileMargin);
+plan.tilesPerSlice = size(plan.rowTiles, 1) * size(plan.colTiles, 1);
+end
+
+function [confirmed, newModelType] = localConfirmAutomatic(obj, dataset, BatchOpt, plan)
+% LOCALCONFIRMAUTOMATIC - confirm an 'Automatic everything' run and choose the type of a new model.
+%
+% Syntax:
+%   [confirmed, newModelType] = localConfirmAutomatic(obj, dataset, BatchOpt, plan)
+%
+% Shows the zoom the image is segmented at, the area, the number of slices
+% and tiles, what the Mode does and whether the run can be undone. When the
+% dataset has no model, a dropdown asks for the type of the new model: 65535
+% or 4294967295 objects for a Standard dataset (default 4294967295, as a stack
+% easily holds more than 65535 objects), 16383 or 1073741823 for BigData
+% (default 1073741823; MibModel.createModel then asks for the store path).
+%
+% Input Arguments:
+%   - **obj** - controllers.MibImageDocument
+%   - **dataset** - core.MibDataset
+%   - **BatchOpt** - BatchOpt of segmentationSAM2; ``.Dataset`` and ``.Mode`` are used
+%   - **plan** - from localAutomaticPlan
+%
+% Output Arguments:
+%   - **confirmed** - true when the user pressed Segment
+%   - **newModelType** - type of the model to create, or [] when the dataset has a model
+
+confirmed = false;
+newModelType = [];
+isBigData = dataset.datasetType(1) == 'B';
+
+% zoom: the image is segmented at the size the objects have on the screen
+zoomPercent = 100 / dataset.magFactor;
+if dataset.magFactor < plan.procMag
+    zoomText = sprintf(['%.4g%%; the image is segmented at %.4g%%, the largest magnification used ' ...
+        '(1 image pixel = %.4g pixels)'], zoomPercent, 100 / plan.procMag, 1 / plan.procMag);
+elseif plan.procMag == 1
+    zoomText = sprintf('%.4g%%; the image is segmented at its full resolution', zoomPercent);
+else
+    zoomText = sprintf('%.4g%%; the image is segmented at this zoom (1 pixel = %.4g image pixels)', ...
+        zoomPercent, plan.procMag);
+end
+
+if isempty(plan.roiIndices)
+    areaText = sprintf('the whole slice, %d x %d pixels', plan.regionWidth, plan.regionHeight);
+else
+    areaText = sprintf('the ROIs (Restrict to ROI), %d x %d pixels', plan.regionWidth, plan.regionHeight);
+end
+switch BatchOpt.Dataset{1}
+    case '2D, Slice'
+        numSlices = 1;
+    case '3D, Stack'
+        numSlices = dataset.image.depth;
+    otherwise
+        numSlices = dataset.image.depth * dataset.image.time;
+end
+if strcmp(BatchOpt.Mode{1}, 'replace')
+    modeText = 'replace: the objects already in the model are replaced in this area';
+else
+    modeText = 'add: the new objects are added where the model is empty';
+end
+if isBigData || numSlices > 1
+    undoText = 'not available';
+else
+    undoText = 'Ctrl+Z';
+end
+% numbering, see Indices of localAutomaticEverything; a model created now has 2D objects
+if dataset.modelExist && dataset.labels.objects3D
+    numberingText = 'continues through the volume ("3D objects" is checked)';
+elseif ~isBigData || (strcmp(BatchOpt.Mode{1}, 'replace') && isempty(plan.roiIndices))
+    numberingText = 'restarts on every slice (2D objects)';
+else
+    numberingText = 'continues over the slices (BigData restarts it only when the whole slice is replaced)';
+end
+
+% the summary is the plain-text header: inputUniversalDlg renders HTML only
+% in its message-box mode, which has no Cancel button and no dropdown
+header = sprintf(['Zoom: %s\nZoom in for small objects, zoom out for large ones.\n\n' ...
+    'Area: %s\nSlices: %d, tiles per slice: %d\nMode: %s\nNumbering: %s\nUndo: %s'], ...
+    zoomText, areaText, numSlices, plan.tilesPerSlice, modeText, numberingText, undoText);
+if dataset.modelExist
+    prompts = {'Press Segment to start'};
+    defAns = {NaN};     % placeholder row: the dialog needs at least one
+else
+    if isBigData
+        modelTypes = [16383, 1073741823];
+    else
+        modelTypes = [65535, 4294967295];
+    end
+    prompts = {'New model for'};
+    defAns = {[arrayfun(@(type) sprintf('%d objects', type), modelTypes, 'UniformOutput', false), {2}]};
+end
+
+dlgOpt.Icon = 'puffin_question';
+dlgOpt.OkBtnText = 'Segment';
+dlgOpt.WindowWidth = 560;
+dlgOpt.HeaderLines = 11;    % 8 lines and room for the long lines to wrap
+[answer, selectedIndices] = utils.dlgs.inputUniversalDlg(obj.mibModel.getProgressBarParent(), ...
+    header, prompts, defAns, 'Segment anything: automatic', dlgOpt);
+if isempty(answer); return; end
+confirmed = true;
+if ~dataset.modelExist
+    newModelType = modelTypes(selectedIndices(1));
+end
+end
+
+function completed = localAutomaticEverything(obj, dataset, BatchOpt, zRange, tRange, plan)
+% LOCALAUTOMATICEVERYTHING - segment every object of the slices in tiles, at the scale of the current zoom.
+%
+% Syntax:
+%   completed = localAutomaticEverything(obj, dataset, BatchOpt, zRange, tRange, plan)
+%
+% **Scale.** One processing pixel is ``dataset.magFactor`` dataset pixels,
+% limited to at most 2x upsampling (magFactor 0.5). The user zooms until the
+% objects are well visible, which is the size SAM2 handles well inside its
+% 1024-pixel input. A large slice is therefore never squeezed into one
+% 1024-pixel image, which is what SAM2AutomaticMaskGenerator does with a whole
+% slice, losing small objects.
+%
+% **Tiles.** The processed area at that scale is cut into tiles of 1024 x 1024
+% pixels, the input size of SAM2, so the model does not resize them (it
+% stretches any input to 1024 x 1024 without keeping the aspect ratio); tiles
+% at the border are padded symmetrically to that size. The cores of the tiles
+% (768 pixels) partition the area and each tile extends 128 pixels beyond its
+% core on each side, so neighbouring tiles overlap by 256 pixels. The mask
+% generator runs on the whole tile, in the Python helper defined by
+% localPythonTileCode; only one label tile crosses from Python to MATLAB per
+% tile. Masks are painted from the largest to the smallest, so small objects
+% stay on top of the large ones that contain them. Uniform tiles (intensity
+% range below 3 grey levels, e.g. EM padding) and tiles outside the ROIs are
+% skipped.
+%
+% **Stitching.** Tiles are processed row by row. In the overlap with the tiles
+% segmented before, each mask is compared with the objects already written
+% (localStitchTile): a mask that matches an object (IoU above 0.5 inside the
+% overlap) takes its index, so an object cut by the tile edges, also one larger
+% than a tile, is joined into one object, and an object seen whole by two
+% tiles is kept once. Pixels already written stay; a joined object grows into
+% the free pixels. A mask that matches nothing but is cut by an edge facing an
+% earlier tile is dropped, so the area stays unlabeled instead of ending in a
+% straight line; likewise an object of the earlier tiles cut by the edge of
+% their area, continued by no mask of this tile and not confirmed by a tile
+% that saw beyond one of its edges, is removed
+% from the slice: from the slice in memory (Standard), or from the blocks written
+% before that hold it (BigData, ``writtenBoxes``/``writtenIds``). The number of
+% both is reported. (An earlier rule, keeping a mask only when the centre of
+% its bounding box lies in the core, failed on vEM: a cell larger than the
+% margin was cut in both tiles, each part centred in its own core, and kept
+% twice with a straight border; the background mask of every tile became a
+% rectangle.)
+%
+% **Indices.** Every object gets its own index; the numbering follows
+% ``labels.objects3D`` (the "3D objects" checkbox of the Segmentation panel):
+%
+%   - 2D objects (``objects3D`` false; a model created for the run is set so):
+%     the numbering restarts on every slice, from 1 after the highest index
+%     of the labels that stay in that slice - in the replace mode those
+%     outside the processed area, in the add mode all of them. With no ROI and
+%     the replace mode this is 1. On BigData the highest index of a slice
+%     would need a full-resolution read of the slice, so there the numbering
+%     restarts only when the whole slice is replaced (no ROI, replace mode;
+%     the slice is cleared first); otherwise it continues after
+%     ``labels.maxIndexUsed``, which cannot collide either
+%   - 3D objects (a stitched model): an index names one object through the
+%     volume, so the indices continue after the highest index of the model and
+%     are unique over slices and time points; restarting would join the new
+%     objects to unrelated objects of other slices
+%
+% The run stops when the next index would exceed
+% ``labels.maxMaterials``; what was found until then is written.
+%
+% **Mode** (``BatchOpt.Mode``):
+%
+%   - ``'replace'`` - the labels that were in the model before are removed from
+%     the processed area, and the new objects are written there. A Standard
+%     slice is read before and written once, so all its labels are old. On
+%     BigData the slice is cleared first when its numbering restarts;
+%     otherwise the labels below the first index of the run are removed tile
+%     by tile, so a cancelled run leaves the old labels in the tiles not yet
+%     processed. Labels too small to show at the pyramid level of the zoom
+%     may stay
+%   - ``'add'``, ``'add, +next material'`` - the new objects are written to
+%     unlabeled pixels only
+%
+% **Area.** The whole slice; in the ROI mode (``dataset.restrictToROI``) the
+% bounding box of the area ROIs of the current orientation, and only pixels
+% inside these ROIs are written.
+%
+% **Standard** datasets: the slice is read whole, converted to 8-bit RGB with
+% the display contrast, downsampled once to the processing scale, tiled in
+% memory, upsampled back with nearest neighbour and written once per slice. A
+% cancel discards the slice in progress; the slices finished before stay.
+%
+% **BigData** (XY orientation, checked by the caller): each tile is read at the
+% pyramid level of the zoom (never finer than full resolution, ``readMag``)
+% and written as soon as it is done, so a slice is never held whole. A cancel
+% keeps the written tiles. With the live contrast stretch the contrast is
+% stretched per tile, not per slice. There is no undo.
+%
+% Input Arguments:
+%   - **obj** - controllers.MibImageDocument
+%   - **dataset** - core.MibDataset to process
+%   - **BatchOpt** - BatchOpt of segmentationSAM2; ``.id``, ``.Mode`` and ``.showWaitbar`` are used
+%   - **zRange** - [z1 z2] slices to process
+%   - **tRange** - [t1 t2] time points to process
+%   - **plan** - area, scale and tiles from localAutomaticPlan, as shown in the
+%     confirmation dialog
+%
+% Output Arguments:
+%   - **completed** - true when every slice was processed; false after a
+%     cancel or an error, when the indices of the model ran out, or when the
+%     image cannot be used. What was written is reported in the command window
+%     and, when the run did not complete, in a dialog.
+
+completed = false;
+isBigData = dataset.datasetType(1) == 'B';
+replaceMode = strcmp(BatchOpt.Mode{1}, 'replace');
+maxIndex = double(dataset.labels.maxMaterials);
+selectedColorChannel = dataset.selectedColorChannel;
+currViewPort = dataset.image.viewPort;
+liveStretch = obj.mibModel.onFlyImageStretch;
+dialogTitle = 'Segment anything: automatic';
+dlgOpt.MsgBoxOnly = true;
+
+% area, scale and tiles, as confirmed by the user (localAutomaticPlan)
+orient = plan.orient;
+tileSize = plan.tileSize;
+procMag = plan.procMag;
+readMag = plan.readMag;
+roiIndices = plan.roiIndices;
+regionY = plan.regionY;
+regionX = plan.regionX;
+regionHeight = plan.regionHeight;
+regionWidth = plan.regionWidth;
+procHeight = plan.procHeight;
+procWidth = plan.procWidth;
+rowTiles = plan.rowTiles;
+colTiles = plan.colTiles;
+tilesPerSlice = plan.tilesPerSlice;
+
+% numbering: from 1 on every slice for 2D objects, through the volume for 3D
+% objects; see Indices above
+perSlice = ~dataset.labels.objects3D;
+bigDataClearSlice = isBigData && perSlice && replaceMode && isempty(roiIndices);
+if isBigData
+    runFirstIndex = dataset.labels.maxIndexUsed + 1;
+else
+    runFirstIndex = double(max(dataset.labels.data, [], 'all')) + 1;
+end
+nextIndex = runFirstIndex;   % continues over the slices unless the numbering restarts
+% BigData: lowest index of the objects of this run, to tell them from the
+% labels that were there before; a cleared slice holds only objects of the run
+runFloor = runFirstIndex;
+if bigDataClearSlice; runFloor = 1; end
+highestIndex = 0;            % highest index written
+
+% the Python helper; defined on every run, as the Python process may have been restarted
+pyrun(localPythonTileCode());
+
+wb = [];
+if BatchOpt.showWaitbar
+    wb = uiprogressdlg(obj.mibModel.getProgressBarParent(), 'Title', dialogTitle, ...
+        'Message', 'Starting...', 'Value', 0, 'Cancelable', 'on');
+end
+
+getDataOpt = struct('id', BatchOpt.id, 'blockModeSwitch', 0);
+numSlices = (zRange(2) - zRange(1) + 1) * (tRange(2) - tRange(1) + 1);
+totalTiles = numSlices * tilesPerSlice;
+tileCounter = 0;
+sliceCounter = 0;
+slicesDone = 0;
+objectsFound = 0;       % new indices given; an object in add mode may still be hidden by existing labels
+objectsDropped = 0;     % masks cut by a tile edge that matched nothing (localStitchTile)
+objectsRetracted = 0;   % objects of earlier tiles removed because a later tile cut them off
+anyWritten = false;
+stopReason = '';        % '', 'cancelled', 'full', 'image', 'error'
+stoppedAt = [NaN NaN];  % [z t] of the slice in progress when the run stopped
+caughtError = [];
+runTimer = tic;
+
+try
+    for t = tRange(1):tRange(2)
+        getDataOpt.t = [t t];
+        for z = zRange(1):zRange(2)
+            sliceCounter = sliceCounter + 1;
+            stoppedAt = [z t];
+            if ~isBigData
+                % the processed area of the slice, at the processing scale
+                if ~isempty(wb)
+                    if wb.CancelRequested; stopReason = 'cancelled'; break; end
+                    wb.Message = sprintf('Slice %d (%d of %d): reading', z, sliceCounter, numSlices);
+                end
+                imageSlice = cell2mat(obj.mibModel.getData2D('image', z, orient, selectedColorChannel, getDataOpt));
+                imageSlice = localToRGB8(imageSlice(regionY(1):regionY(2), regionX(1):regionX(2), :), ...
+                    currViewPort, selectedColorChannel, liveStretch);
+                if isempty(imageSlice); stopReason = 'image'; break; end
+                if procHeight ~= regionHeight || procWidth ~= regionWidth
+                    imageSlice = imresize(imageSlice, [procHeight procWidth]);
+                end
+                roiProc = true;
+                writableRegion = true;  % pixels of the area that may be written, dataset resolution
+                if ~isempty(roiIndices)
+                    roiProc = localRoiMask(dataset.hROI, roiIndices, regionY, regionX, [procHeight procWidth]);
+                    writableRegion = localRoiMask(dataset.hROI, roiIndices, regionY, regionX, [regionHeight regionWidth]);
+                end
+                newLabels = zeros(procHeight, procWidth, 'uint32');    % objects of this slice
+                % the labels of the slice; read before any write, so all of them are old
+                labelsSlice = cell2mat(obj.mibModel.getData2D('labels', z, orient, NaN, getDataOpt));
+                if perSlice
+                    % 2D objects: number from 1 after the labels that stay in the slice
+                    keptLabels = labelsSlice;
+                    if replaceMode
+                        keptRegion = keptLabels(regionY(1):regionY(2), regionX(1):regionX(2));
+                        keptRegion(writableRegion & true(size(keptRegion))) = 0;
+                        keptLabels(regionY(1):regionY(2), regionX(1):regionX(2)) = keptRegion;
+                    end
+                    nextIndex = double(max(keptLabels, [], 'all')) + 1;
+                end
+            elseif bigDataClearSlice
+                % 2D objects, whole slice replaced: clear the slice first, so the
+                % numbering can restart from 1. The tile cores partition the slice
+                nextIndex = 1;
+                if ~isempty(wb)
+                    if wb.CancelRequested; stopReason = 'cancelled'; break; end
+                    wb.Message = sprintf('Slice %d (%d of %d): clearing the model', z, sliceCounter, numSlices);
+                end
+                for rowTile = 1:size(rowTiles, 1)
+                    for colTile = 1:size(colTiles, 1)
+                        rows = rowTiles(rowTile, :);
+                        cols = colTiles(colTile, :);
+                        clearOpt = getDataOpt;
+                        clearOpt.y = [regionY(1) + floor((rows(3)-1)*procMag), min(regionY(2), regionY(1) + ceil(rows(4)*procMag) - 1)];
+                        clearOpt.x = [regionX(1) + floor((cols(3)-1)*procMag), min(regionX(2), regionX(1) + ceil(cols(4)*procMag) - 1)];
+                        clearOpt.magFactor = readMag;
+                        labelsBlock = cell2mat(obj.mibModel.getData2D('labels', z, 3, NaN, clearOpt));
+                        if any(labelsBlock, 'all')
+                            obj.mibModel.setData2D({zeros(size(labelsBlock), 'like', labelsBlock)}, 'labels', z, 3, NaN, clearOpt);
+                            anyWritten = true;
+                        end
+                    end
+                end
+            end
+
+            tileIndex = 0;
+            segmentedWindows = zeros(0, 4);     % [rowStart rowEnd colStart colEnd] of the tiles segmented in this slice
+            writtenBoxes = zeros(0, 4);         % BigData: [y1 y2 x1 x2] dataset pixels of the blocks written in this slice
+            writtenIds = {};                    % BigData: indices of this run written to each of these blocks
+            confirmedIds = zeros(0, 1);         % objects of this slice confirmed beyond an edge by a later tile (localStitchTile)
+            for rowTile = 1:size(rowTiles, 1)
+                for colTile = 1:size(colTiles, 1)
+                    tileIndex = tileIndex + 1;
+                    tileCounter = tileCounter + 1;
+                    if ~isempty(wb)
+                        if wb.CancelRequested; stopReason = 'cancelled'; break; end
+                        etaText = '';
+                        if tileCounter > 1
+                            secondsLeft = toc(runTimer) / (tileCounter - 1) * (totalTiles - tileCounter + 1);
+                            etaText = sprintf('\nabout %s left', char(duration(0, 0, secondsLeft, 'Format', 'hh:mm:ss')));
+                        end
+                        wb.Message = sprintf('Slice %d (%d of %d), tile %d of %d%s', ...
+                            z, sliceCounter, numSlices, tileIndex, tilesPerSlice, etaText);
+                        wb.Value = (tileCounter - 1) / totalTiles;
+                    end
+                    rows = rowTiles(rowTile, :);    % [inStart inEnd coreStart coreEnd], processing pixels of the area
+                    cols = colTiles(colTile, :);
+                    tileHW = [rows(2)-rows(1)+1, cols(2)-cols(1)+1];
+
+                    if isBigData
+                        % dataset pixels covered by the tile
+                        tileOpt = getDataOpt;
+                        tileOpt.y = [regionY(1) + floor((rows(1)-1)*procMag), min(regionY(2), regionY(1) + ceil(rows(2)*procMag) - 1)];
+                        tileOpt.x = [regionX(1) + floor((cols(1)-1)*procMag), min(regionX(2), regionX(1) + ceil(cols(2)*procMag) - 1)];
+                        tileOpt.magFactor = readMag;
+                        roiTile = true;
+                        if ~isempty(roiIndices)
+                            roiTile = localRoiMask(dataset.hROI, roiIndices, tileOpt.y, tileOpt.x, tileHW);
+                            if ~any(roiTile, 'all'); continue; end
+                        end
+                        tileImage = cell2mat(obj.mibModel.getData2D('image', z, 3, selectedColorChannel, tileOpt));
+                        tileImage = localToRGB8(tileImage, currViewPort, selectedColorChannel, liveStretch);
+                        if isempty(tileImage); stopReason = 'image'; break; end
+                        if size(tileImage, 1) ~= tileHW(1) || size(tileImage, 2) ~= tileHW(2)
+                            tileImage = imresize(tileImage, tileHW);
+                        end
+                    else
+                        if ~isscalar(roiProc) && ~any(roiProc(rows(1):rows(2), cols(1):cols(2)), 'all'); continue; end
+                        tileImage = imageSlice(rows(1):rows(2), cols(1):cols(2), :);
+                    end
+
+                    % segment the tile; a uniform tile holds no objects
+                    tileLabels = [];
+                    labelsBlock = [];
+                    blockRetracted = false;     % BigData: objects removed from labelsBlock in memory
+                    if max(tileImage, [], 'all') - min(tileImage, [], 'all') >= 3
+                        tileLabels = localSegmentTile(tileImage, tileSize);
+
+                        % stitch: masks that continue objects of the tiles segmented
+                        % before take their indices (localStitchTile)
+                        if isBigData
+                            labelsBlock = cell2mat(obj.mibModel.getData2D('labels', z, 3, NaN, tileOpt));
+                            runLabels = labelsBlock;
+                            runLabels(runLabels < runFloor) = 0;    % labels from before the run
+                            if size(runLabels, 1) ~= tileHW(1) || size(runLabels, 2) ~= tileHW(2)
+                                runLabels = imresize(runLabels, tileHW, 'nearest');
+                            end
+                        else
+                            runLabels = newLabels(rows(1):rows(2), cols(1):cols(2));
+                        end
+                        seen = false(tileHW);
+                        for windowIndex = 1:size(segmentedWindows, 1)
+                            window = segmentedWindows(windowIndex, :);
+                            overlapRows = [max(rows(1), window(1)), min(rows(2), window(2))] - rows(1) + 1;
+                            overlapCols = [max(cols(1), window(3)), min(cols(2), window(4))] - cols(1) + 1;
+                            if overlapRows(1) <= overlapRows(2) && overlapCols(1) <= overlapCols(2)
+                                seen(overlapRows(1):overlapRows(2), overlapCols(1):overlapCols(2)) = true;
+                            end
+                        end
+                        innerEdges = [rows(1) > 1, rows(2) < procHeight, cols(1) > 1, cols(2) < procWidth];
+                        [tileLabels, numNew, numDropped, retracted, extendedIds] = localStitchTile(tileLabels, runLabels, ...
+                            seen, innerEdges, nextIndex, confirmedIds);
+                        confirmedIds = union(confirmedIds, extendedIds);
+                        if nextIndex + numNew - 1 > maxIndex
+                            stopReason = 'full';
+                            break;
+                        end
+                        objectsDropped = objectsDropped + numDropped;
+
+                        % remove the objects of the earlier tiles that this tile cut off (localStitchTile)
+                        if ~isempty(retracted)
+                            objectsRetracted = objectsRetracted + numel(retracted);
+                            if isBigData
+                                % this block in memory; the blocks written before that hold them on disk
+                                retractPixels = ismember(labelsBlock, retracted);
+                                if any(retractPixels, 'all')
+                                    labelsBlock(retractPixels) = 0;
+                                    blockRetracted = true;
+                                end
+                                for writtenIndex = 1:numel(writtenIds)
+                                    if ~any(ismember(writtenIds{writtenIndex}, retracted)); continue; end
+                                    writtenOpt = getDataOpt;
+                                    writtenOpt.y = writtenBoxes(writtenIndex, 1:2);
+                                    writtenOpt.x = writtenBoxes(writtenIndex, 3:4);
+                                    writtenOpt.magFactor = readMag;
+                                    writtenBlock = cell2mat(obj.mibModel.getData2D('labels', z, 3, NaN, writtenOpt));
+                                    retractPixels = ismember(writtenBlock, retracted);
+                                    if any(retractPixels, 'all')
+                                        writtenBlock(retractPixels) = 0;
+                                        obj.mibModel.setData2D({writtenBlock}, 'labels', z, 3, NaN, writtenOpt);
+                                    end
+                                    writtenIds{writtenIndex} = setdiff(writtenIds{writtenIndex}, retracted);
+                                end
+                            else
+                                % the part of the slice segmented so far
+                                doneRows = [min(segmentedWindows(:, 1)), max(segmentedWindows(:, 2))];
+                                doneCols = [min(segmentedWindows(:, 3)), max(segmentedWindows(:, 4))];
+                                doneLabels = newLabels(doneRows(1):doneRows(2), doneCols(1):doneCols(2));
+                                doneLabels(ismember(doneLabels, retracted)) = 0;
+                                newLabels(doneRows(1):doneRows(2), doneCols(1):doneCols(2)) = doneLabels;
+                            end
+                        end
+                        if numNew > 0
+                            nextIndex = nextIndex + numNew;
+                            highestIndex = max(highestIndex, nextIndex - 1);
+                            objectsFound = objectsFound + numNew;
+                        end
+                        segmentedWindows(end+1, :) = [rows(1) rows(2) cols(1) cols(2)]; %#ok<AGROW>
+                    end
+                    hasObjects = ~isempty(tileLabels) && any(tileLabels, 'all');
+
+                    if isBigData
+                        % write the tile now; in the replace mode also a tile
+                        % without objects, to remove the old labels from it,
+                        % unless the slice was cleared before
+                        replaceTile = replaceMode && ~bigDataClearSlice;
+                        if ~hasObjects && ~replaceTile && ~blockRetracted; continue; end
+                        if isempty(labelsBlock)
+                            labelsBlock = cell2mat(obj.mibModel.getData2D('labels', z, 3, NaN, tileOpt));
+                        end
+                        blockSize = [size(labelsBlock, 1), size(labelsBlock, 2)];
+                        if ~hasObjects
+                            newBlock = zeros(blockSize, 'uint32');
+                        elseif isequal(blockSize, tileHW)
+                            newBlock = tileLabels;
+                        else
+                            newBlock = imresize(tileLabels, blockSize, 'nearest');
+                        end
+                        writable = roiTile;
+                        if ~isscalar(writable) && ~isequal(blockSize, tileHW)
+                            writable = imresize(writable, blockSize, 'nearest');
+                        end
+                        % labels below the first index of the run are old; the
+                        % objects of this run written by an overlapping tile stay
+                        [labelsBlock, changed] = localMergeLabels(labelsBlock, newBlock, writable, replaceTile, runFirstIndex);
+                        if changed || blockRetracted
+                            obj.mibModel.setData2D({labelsBlock}, 'labels', z, 3, NaN, tileOpt);
+                            anyWritten = true;
+                        end
+                        if hasObjects
+                            % where the objects of this tile are, in case a later tile cuts them off
+                            writtenBoxes(end+1, :) = [tileOpt.y tileOpt.x]; %#ok<AGROW>
+                            writtenIds{end+1} = unique(double(newBlock(newBlock > 0))); %#ok<AGROW>
+                        end
+                    elseif hasObjects
+                        % collect the objects of the slice; in the overlaps the pixels
+                        % of the tiles segmented before stay, a stitched object grows
+                        % into the free pixels
+                        target = newLabels(rows(1):rows(2), cols(1):cols(2));
+                        free = target == 0 & tileLabels > 0;
+                        target(free) = tileLabels(free);
+                        newLabels(rows(1):rows(2), cols(1):cols(2)) = target;
+                    end
+                end
+                if ~isempty(stopReason); break; end
+            end
+
+            % Standard: write the slice; the objects found before the indices ran out are kept,
+            % a cancelled slice is discarded
+            if ~isBigData && ismember(stopReason, {'', 'full'})
+                if ~isempty(wb); wb.Message = sprintf('Slice %d (%d of %d): writing', z, sliceCounter, numSlices); end
+                regionLabels = labelsSlice(regionY(1):regionY(2), regionX(1):regionX(2));
+                if procHeight ~= regionHeight || procWidth ~= regionWidth
+                    newLabels = imresize(newLabels, [regionHeight regionWidth], 'nearest');
+                end
+                % every label read at the start of the slice is old (oldBelow = Inf)
+                [regionLabels, changed] = localMergeLabels(regionLabels, newLabels, writableRegion, replaceMode, Inf);
+                if changed
+                    labelsSlice(regionY(1):regionY(2), regionX(1):regionX(2)) = regionLabels;
+                    obj.mibModel.setData2D({labelsSlice}, 'labels', z, orient, NaN, getDataOpt);
+                    anyWritten = true;
+                end
+            end
+            if ~isempty(stopReason); break; end
+            slicesDone = slicesDone + 1;
+        end
+        if ~isempty(stopReason); break; end
+    end
+catch caughtError
+    stopReason = 'error';
+end
+if ~isempty(wb); delete(wb); end
+
+% model bookkeeping
+if anyWritten
+    if isBigData
+        labels = dataset.labels;
+        labels.materialsCount = labels.maxIndexUsed;
+        labels.writeMaterialMetadata();
+        labels.saveLevelMap();
+    else
+        dataset.labels.materialsCount = max(dataset.labels.materialsCount, highestIndex);
+        dataset.instanceIndex = [];     % the instance editor rebuilds it
+    end
+end
+
+% report
+if perSlice && (~isBigData || bigDataClearSlice)
+    numberingText = 'numbered on every slice';
+else
+    numberingText = sprintf('numbered from %d', runFirstIndex);
+end
+summary = sprintf(['SAM2 automatic: %d of %d slice(s) completed, %d object(s) found, %s, highest index %d; ' ...
+    '%d partial object(s) at tile edges dropped; ' ...
+    '%d tile(s) of %d px per slice, %.3g dataset px per processing px; %.1f s'], ...
+    slicesDone, numSlices, objectsFound - objectsRetracted, numberingText, highestIndex, objectsDropped + objectsRetracted, ...
+    tilesPerSlice, tileSize, procMag, toc(runTimer));
+fprintf('%s\n', summary);
+
+switch stopReason
+    case ''
+        completed = true;
+        return;
+    case 'cancelled'
+        header = 'The segmentation was cancelled';
+        if isBigData
+            details = sprintf(['Slices completed: %d of %d.\nSlice %d (time point %d) holds the tiles ' ...
+                'processed before the cancel'], slicesDone, numSlices, stoppedAt(1), stoppedAt(2));
+            if bigDataClearSlice
+                details = sprintf('%s; it was cleared before, so the rest of it is empty', details);
+            elseif replaceMode
+                details = sprintf('%s; the rest of it keeps its previous labels', details);
+            end
+            details = sprintf('%s.\nThere is no undo for BigData.', details);
+        else
+            details = sprintf('Slices completed: %d of %d.\nSlice %d (time point %d) was not changed.', ...
+                slicesDone, numSlices, stoppedAt(1), stoppedAt(2));
+        end
+    case 'full'
+        header = 'The model has no free indices left';
+        details = sprintf(['Highest index of this model: %d.\nSlices completed: %d of %d; ' ...
+            'slice %d (time point %d) holds the objects found until then.\n' ...
+            'Convert the model to a type with more indices (Menu->Models->Convert type) and run the rest again.'], ...
+            maxIndex, slicesDone, numSlices, stoppedAt(1), stoppedAt(2));
+    case 'image'
+        return;     % localToRGB8 has shown the reason
+    case 'error'
+        utils.dlgs.showErrorDialog(obj.mibModel.getProgressBarParent(), caughtError, 'Problem', '', ...
+            sprintf(['Slices completed: %d of %d. You might be running out of GPU memory; try to decrease ' ...
+            '"Set the number of points run simultaneously by the model" in SAM settings'], slicesDone, numSlices));
+        return;
+end
+dlgOpt.Icon = 'puffin_warning';
+dlgOpt.HeaderLines = 1;
+utils.dlgs.inputUniversalDlg(obj.mibModel.getProgressBarParent(), header, {''}, {details}, dialogTitle, dlgOpt);
+end
+
+function code = localPythonTileCode()
+% LOCALPYTHONTILECODE - Python source of mib_sam2_tile, the per-tile step of localAutomaticEverything.
+%
+% Syntax:
+%   code = localPythonTileCode()
+%
+% ``mib_sam2_tile(image)`` runs ``predictorMasks.generate`` (the
+% SAM2AutomaticMaskGenerator built by segmentationSAM2) on ``image`` (uint8
+% [H, W, 3]) and returns ``(labels, count)``:
+%
+%   - **labels** - uint32 [H, W], the masks numbered 1..count, painted from
+%     the largest to the smallest so small objects stay on top of the large
+%     ones that contain them; a mask completely covered by smaller ones leaves
+%     no pixels
+%   - **count** - number of masks
+%
+% All masks are returned, also those cut by the edge of the tile:
+% localStitchTile joins them to the objects of the neighbouring tiles.
+%
+% Output Arguments:
+%   - **code** - [char] Python source to run with pyrun
+
+code = strjoin({ ...
+    'def mib_sam2_tile(image):'
+    '    import numpy as np'
+    '    masks = predictorMasks.generate(image)'
+    '    labels = np.zeros(image.shape[:2], dtype=np.uint32)'
+    '    masks.sort(key=lambda m: m["area"], reverse=True)'
+    '    for count, m in enumerate(masks, start=1):'
+    '        labels[m["segmentation"]] = count'
+    '    return labels, len(masks)'
+    }, newline);
+end
+
+function [tileLabels, numMasks] = localSegmentTile(tileImage, tileSize)
+% LOCALSEGMENTTILE - run mib_sam2_tile on one tile, padding it to the input size of SAM2.
+%
+% Syntax:
+%   [tileLabels, numMasks] = localSegmentTile(tileImage, tileSize)
+%
+% Input Arguments:
+%   - **tileImage** - uint8 [h, w, 3], at most tileSize x tileSize
+%   - **tileSize** - input size of SAM2; a smaller tile is padded symmetrically at the
+%     bottom and right, which keeps the scale (SAM2 would stretch it); the padding is
+%     cropped from the result
+%
+% Output Arguments:
+%   - **tileLabels** - uint32 [h, w], masks 1..numMasks (some may have no pixels)
+%   - **numMasks** - number of masks
+
+[validHeight, validWidth, ~] = size(tileImage);
+padding = [tileSize - validHeight, tileSize - validWidth];
+if any(padding > 0)
+    tileImage = padarray(tileImage, max(padding, 0), 'symmetric', 'post');
+end
+[labelsPy, countPy] = pyrun('labels, count = mib_sam2_tile(image)', ["labels", "count"], ...
+    image=py.numpy.array(tileImage));
+tileLabels = uint32(labelsPy);
+tileLabels = tileLabels(1:validHeight, 1:validWidth);
+numMasks = double(countPy);
+end
+
+function [tileLabels, numNew, numDropped, retracted, extendedIds] = localStitchTile(tileLabels, runLabels, seen, innerEdges, firstNewIndex, confirmedIds)
+% LOCALSTITCHTILE - give the masks of a tile the indices of the objects they continue, new indices to the rest.
+%
+% Syntax:
+%   [tileLabels, numNew, numDropped, retracted, extendedIds] = localStitchTile(tileLabels, runLabels, seen, innerEdges, firstNewIndex, confirmedIds)
+%
+% Tiles overlap by twice the margin, and an object larger than the margin is
+% cut by the edge of every tile that holds a part of it. Where the tile
+% overlaps tiles processed before (``seen``), each mask is compared with the
+% objects of the run already there: when the two agree in that area, with an
+% intersection over union above 0.5, the mask takes the index of the object,
+% so the object grows by the part this tile adds. Comparing only inside the
+% overlap makes a cut part match the whole object it belongs to, and an
+% object that crosses several tiles is joined step by step. The IoU above 0.5
+% pairs a mask with at most one object and an object with at most one mask, so
+% a small object lying on a large one (an organelle in a cell) never takes the
+% index of the large one.
+%
+% A mask that matches nothing and reaches an inner edge of the tile (within 3
+% pixels: SAM2 masks often stop a pixel or two short of the tile edge) where the
+% tile overlaps an earlier tile is dropped: it is cut by that edge, and the
+% earlier tile, which saw the area beyond the edge, found no object to join it
+% to. Kept, it would end in a straight line along the tile edge; dropped, the
+% area stays unlabeled. This removes mostly parts of the background (resin)
+% that SAM2 returns as one mask per tile. The edges at the border of the
+% processed area are not cuts and never cause a drop.
+%
+% The same holds the other way round: an object of the earlier tiles that
+% reaches the edge of the area segmented so far (``seen``, within 3 pixels)
+% inside this tile is cut by the edge of an earlier tile. When no mask of this
+% tile continues it and no tile has confirmed it (``confirmedIds``), the
+% object is returned in ``retracted`` for the caller to remove from the whole
+% slice. A tile confirms an object when its mask continues the object and adds
+% to it at least 1 % of the mask outside the area seen before
+% (``extendedIds``): that tile saw beyond an edge of the object and agreed. A
+% second tile with the same cut edge (two tiles side by side, both cut at the
+% same row) only repeats the first one and confirms nothing. A confirmed object
+% is kept: one tile that misses it, which happens with a sparse point grid,
+% must not remove an object found across tiles. The masks of this tile cannot
+% tell a miss from a disagreement, as SAM2 often returns no mask at all for the
+% area beyond a fragment. The index of a retracted object stays unused, so the
+% numbering has a gap.
+%
+% All other masks with pixels get new indices from ``firstNewIndex``, in the
+% order of the tile labels; masks without pixels get none.
+%
+% Input Arguments:
+%   - **tileLabels** - uint32 [h, w], masks of the tile, 1..n (localSegmentTile)
+%   - **runLabels** - [h, w], the objects of this run already written in the
+%     area of the tile, 0 elsewhere; same scale as tileLabels
+%   - **seen** - logical [h, w], pixels of the tile segmented by an earlier tile
+%     of the slice
+%   - **innerEdges** - logical [top bottom left right], true for an edge of the
+%     tile inside the processed area
+%   - **firstNewIndex** - first free index
+%   - **confirmedIds** - indices of the objects of the slice confirmed by an
+%     earlier tile (the ``extendedIds`` of the tiles before), never retracted
+%
+% Output Arguments:
+%   - **tileLabels** - uint32 [h, w], the masks with their final indices; 0 for
+%     the dropped masks
+%   - **numNew** - number of new indices used, firstNewIndex..firstNewIndex+numNew-1
+%   - **numDropped** - number of dropped masks
+%   - **retracted** - [n x 1] double, indices of the objects of the earlier tiles
+%     to remove
+%   - **extendedIds** - [n x 1] double, indices of the objects of the earlier
+%     tiles that this tile confirmed
+
+edgeBand = 3;   % pixels; a mask within this distance of a cutting edge reaches it
+numMasks = double(max(tileLabels, [], 'all'));
+numNew = 0;
+numDropped = 0;
+retracted = zeros(0, 1);
+extendedIds = zeros(0, 1);
+maskPixels = accumarray(double(tileLabels(tileLabels > 0)), 1, [max(numMasks, 1) 1]);
+present = maskPixels > 0;
+newIndex = zeros(numMasks, 1);
+matchedIds = zeros(0, 1);
+
+compared = seen & tileLabels > 0;
+existing = seen & runLabels > 0;
+both = compared & existing;
+if any(both, 'all')
+    [existingIds, ~, existingPos] = unique(runLabels(existing));
+    maskArea = accumarray(double(tileLabels(compared)), 1, [numMasks 1]);
+    objectArea = accumarray(existingPos, 1, [numel(existingIds) 1]);
+    [~, pairObject] = ismember(runLabels(both), existingIds);
+    intersection = accumarray([double(tileLabels(both)), pairObject], 1, [numMasks numel(existingIds)]);
+    iou = intersection ./ max(maskArea + objectArea.' - intersection, 1);
+    [bestIou, bestObject] = max(iou, [], 2);
+    matched = bestIou > 0.5;
+    newIndex(matched) = double(existingIds(bestObject(matched)));
+    matchedIds = newIndex(matched);
+    % confirmed: the mask adds at least 1 % of its pixels outside the area seen before
+    outsidePixels = accumarray(double(tileLabels(~seen & tileLabels > 0)), 1, [numMasks 1]);
+    extended = matched & outsidePixels >= 0.01 * maskPixels(1:numMasks);
+    extendedIds = newIndex(extended);
+end
+
+% objects of the earlier tiles cut by the edge of the seen area and not continued here;
+% the erosion pads with true, so the edge of this tile is not part of that edge
+if any(seen, 'all')
+    seenEdge = seen & ~imerode(seen, true(2*edgeBand + 1));
+    cutIds = unique(double(runLabels(seenEdge & runLabels > 0)));
+    retracted = setdiff(cutIds, [matchedIds; confirmedIds(:)]);
+    retracted = retracted(:);
+end
+if numMasks == 0; return; end
+
+% masks cut by an inner edge facing an earlier tile; newIndex stays 0
+seenEdges = false(size(seen));
+if innerEdges(1); seenEdges(1:edgeBand, :) = seen(1:edgeBand, :); end
+if innerEdges(2); seenEdges(end-edgeBand+1:end, :) = seen(end-edgeBand+1:end, :); end
+if innerEdges(3); seenEdges(:, 1:edgeBand) = seen(:, 1:edgeBand); end
+if innerEdges(4); seenEdges(:, end-edgeBand+1:end) = seen(:, end-edgeBand+1:end); end
+onSeenEdge = seenEdges & tileLabels > 0;
+cutByEdge = accumarray(double(tileLabels(onSeenEdge)), 1, [numMasks 1]) > 0;
+numDropped = nnz(newIndex == 0 & present & cutByEdge);
+
+unmatched = find(newIndex == 0 & present & ~cutByEdge);
+numNew = numel(unmatched);
+newIndex(unmatched) = firstNewIndex - 1 + (1:numNew)';
+objectPixels = tileLabels > 0;
+tileLabels(objectPixels) = uint32(newIndex(tileLabels(objectPixels)));
+end
+
+function ranges = localTileRanges(len, tileSize, margin)
+% LOCALTILERANGES - tiles along one axis: [inStart inEnd coreStart coreEnd] per row, 1-based.
+%
+% Syntax:
+%   ranges = localTileRanges(len, tileSize, margin)
+%
+% The cores (``tileSize - 2*margin`` long) partition ``1..len``. Each tile is
+% ``tileSize`` long when the axis allows it and holds its core with at least
+% ``margin`` pixels on each side that is not the end of the axis; the last
+% tile is shifted back to stay full length.
+%
+% Input Arguments:
+%   - **len** - length of the axis
+%   - **tileSize** - tile length
+%   - **margin** - overlap on each side of the core
+%
+% Output Arguments:
+%   - **ranges** - [numTiles x 4] ``[inStart inEnd coreStart coreEnd]``
+
+coreSize = tileSize - 2*margin;
+coreStarts = 1:coreSize:len;
+ranges = zeros(numel(coreStarts), 4);
+for i = 1:numel(coreStarts)
+    coreStart = coreStarts(i);
+    coreEnd = min(coreStart + coreSize - 1, len);
+    inStart = max(1, coreStart - margin);
+    inEnd = min(len, inStart + tileSize - 1);
+    inStart = max(1, inEnd - tileSize + 1);
+    ranges(i, :) = [inStart inEnd coreStart coreEnd];
+end
+end
+
+function [labelsBlock, changed] = localMergeLabels(labelsBlock, newBlock, writable, replaceMode, oldBelow)
+% LOCALMERGELABELS - put the new objects of a run into a block of the labels layer.
+%
+% Syntax:
+%   [labelsBlock, changed] = localMergeLabels(labelsBlock, newBlock, writable, replaceMode, oldBelow)
+%
+% In the replace mode, the labels that were there before the run (index below
+% ``oldBelow``) are removed from the writable pixels first. The new objects
+% then go to writable pixels that are still 0, so an object of this run
+% already written by an overlapping tile is never overwritten.
+%
+% Input Arguments:
+%   - **labelsBlock** - [h, w] labels as read from the model
+%   - **newBlock** - uint32 [h, w] new objects, 0 = none
+%   - **writable** - logical [h, w] or scalar true; false outside the ROIs
+%   - **replaceMode** - logical, remove the previous labels
+%   - **oldBelow** - labels with a lower index are old: the first index of the
+%     run when the block may already hold objects of this run (BigData tiles,
+%     indices unique over the run), ``Inf`` when the block was read before
+%     anything of the run was written to it (a Standard slice)
+%
+% Output Arguments:
+%   - **labelsBlock** - updated labels, class of the input
+%   - **changed** - true when any pixel changed
+
+changed = false;
+if replaceMode
+    oldLabels = labelsBlock > 0 & labelsBlock < oldBelow & writable;
+    if any(oldLabels, 'all')
+        labelsBlock(oldLabels) = 0;
+        changed = true;
+    end
+end
+put = newBlock > 0 & labelsBlock == 0 & writable;
+if any(put, 'all')
+    labelsBlock(put) = cast(newBlock(put), class(labelsBlock));
+    changed = true;
+end
+end
+
+function imageRGB = localToRGB8(imageIn, currViewPort, colCh, liveStretch)
+% LOCALTORGB8 - 8-bit RGB [h, w, 3] with the display contrast, or [] for an unsupported image.
+%
+% Syntax:
+%   imageRGB = localToRGB8(imageIn, currViewPort, colCh, liveStretch)
+%
+% Wraps checkAndPreprocessImage for the automatic mode (no padding) and
+% keeps the [h, w, 3] shape also for a one-pixel-high block, which squeeze
+% would break. checkAndPreprocessImage shows the error for an image that is
+% neither grayscale nor RGB.
+
+imageRGB = checkAndPreprocessImage(imageIn, 4, currViewPort, colCh, liveStretch);
+if isnan(imageRGB(1)); imageRGB = []; return; end
+imageRGB = reshape(imageRGB, size(imageRGB, 1), size(imageRGB, 2), 3);
+end
+
+function [rangeY, rangeX] = localRoiBoundingBox(hROI, roiIndices, height, width)
+% LOCALROIBOUNDINGBOX - bounding box [min max] of the vertices of the ROIs, clipped to the slice.
+%
+% Syntax:
+%   [rangeY, rangeX] = localRoiBoundingBox(hROI, roiIndices, height, width)
+%
+% Taken from ``Data(i).X/Y`` directly, as ``core.RoiRegion.getBoundingBox(0)``
+% would include the ROIs of the other orientations. The result is empty
+% (end < start) when the ROIs lie outside the slice.
+
+xs = [];
+ys = [];
+for roiIndex = roiIndices
+    xs = [xs; double(hROI.Data(roiIndex).X(:))]; %#ok<AGROW>
+    ys = [ys; double(hROI.Data(roiIndex).Y(:))]; %#ok<AGROW>
+end
+rangeX = [max(1, floor(min(xs))), min(width, ceil(max(xs)))];
+rangeY = [max(1, floor(min(ys))), min(height, ceil(max(ys)))];
+end
+
+function mask = localRoiMask(hROI, roiIndices, rangeY, rangeX, outSize)
+% LOCALROIMASK - mask of the ROIs over a block of the slice, at any scale.
+%
+% Syntax:
+%   mask = localRoiMask(hROI, roiIndices, rangeY, rangeX, outSize)
+%
+% The block covers the slice pixels ``rangeY`` x ``rangeX`` with ``outSize``
+% pixels, so a downsampled BigData tile gets its mask without a full-size
+% mask of the slice, which ``core.RoiRegion.returnMask`` would allocate. A
+% pixel is inside when its centre is inside a ROI. A rectangle (and a ROI
+% with fewer than 3 vertices) covers its first and last pixels in full.
+%
+% Input Arguments:
+%   - **hROI** - core.RoiRegion
+%   - **roiIndices** - indices of the area ROIs to combine
+%   - **rangeY**, **rangeX** - [first last] slice pixels covered by the block
+%   - **outSize** - [h w] of the block
+%
+% Output Arguments:
+%   - **mask** - logical [h w]
+
+mask = false(outSize);
+scaleY = (rangeY(2) - rangeY(1) + 1) / outSize(1);
+scaleX = (rangeX(2) - rangeX(1) + 1) / outSize(2);
+for roiIndex = roiIndices
+    X = double(hROI.Data(roiIndex).X(:));
+    Y = double(hROI.Data(roiIndex).Y(:));
+    roiType = hROI.Data(roiIndex).type;
+    if iscell(roiType); roiType = roiType{1}; end
+    if ismember(char(roiType), {'imrect', 'rectangle'}) || numel(X) < 3
+        X = [min(X)-0.5; max(X)+0.5; max(X)+0.5; min(X)-0.5];
+        Y = [min(Y)-0.5; min(Y)-0.5; max(Y)+0.5; max(Y)+0.5];
+    end
+    % slice pixel centre x lies at block column (x - rangeX(1) + 0.5)/scaleX + 0.5
+    mask = mask | poly2mask((X - rangeX(1) + 0.5) / scaleX + 0.5, (Y - rangeY(1) + 0.5) / scaleY + 0.5, ...
+        outSize(1), outSize(2));
+end
 end
 
 function [imgIn, padSize] = checkAndPreprocessImage(imgIn, methodToUse, currViewPort, colCh, liveStretch, is3Ddata)

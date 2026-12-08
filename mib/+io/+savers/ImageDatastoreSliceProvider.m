@@ -25,6 +25,17 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
 % With a pool each worker holds its own copy of the provider, so each worker
 % reads a volume once per run of consecutive slab tasks on it.
 %
+% **Volumes read in parts.** With a ``rangeReader`` (see the constructor) a
+% volume file it accepts is never read whole: ``readAhead`` reads the slices of
+% one slab in a single call, ``getSlice`` cuts them from that block, and a slice
+% outside the block is read alone. Memory per process is then one slab instead
+% of one file, and each worker reads only the slices of its own tasks, so a
+% volume on a network drive is transferred once in total rather than once per
+% worker (``ReadsVolumesInParts``). Found 2026-12-07: a 27.6 GB ``.am`` volume
+% on 4 workers took about 55 GB per worker while being read (the loader's array
+% and its reordered copy), 221 GB together, and the conversion ran out of memory
+% on a 256 GB workstation.
+%
 % **Rows of a slice.** For TIFF files ``getSliceRows`` reads only a band of rows
 % (``imread`` with ``PixelRegion``, which decodes only the strips or tiles that
 % hold them), so ``Zarr3Saver.saveStreamResumable`` can convert slices larger
@@ -51,6 +62,7 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
     properties (SetAccess = private)
         SupportsRowReads = false   % getSliceRows returns rows identical to getSlice
         LargestFileDepth = 1       % slices of the deepest file; > 1 when a file is a volume
+        ReadsVolumesInParts = false   % every volume file is read by slice range, never whole
     end
 
     properties (Access = private)
@@ -59,10 +71,17 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
         FirstSliceOfFile     % [numFiles x 1] output Z of the first slice of each file
         CachedFileIndex = 0  % file held in CachedVolume, 0 = none
         CachedVolume = []    % [H W C Z] the volume being streamed
+        RangeReader = []     % struct with canRead / read, or [] (see the constructor)
+        FileReadsInParts     % [numFiles x 1] logical, the file is read by slice range
+    end
+
+    properties (Access = private, Transient)
+        ReadAheadBlock = []    % [H W C n] slices read by readAhead; never sent to a worker
+        ReadAheadSlices = []   % [1 x n] output Z of each slice of ReadAheadBlock
     end
 
     methods
-        function obj = ImageDatastoreSliceProvider(imgDS, fileDepthFcn)
+        function obj = ImageDatastoreSliceProvider(imgDS, fileDepthFcn, rangeReader)
             % IMAGEDATASTORESLICEPROVIDER - Wrap an imageDatastore of image files or volumes.
             %
             % Input Arguments:
@@ -71,13 +90,44 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
             %     ``[H W C]`` or, for a volume, ``[H W C Z]``.
             %   - **fileDepthFcn** - *(optional)* function handle, ``depth =
             %     fileDepthFcn(filename)``, the number of Z-slices in a file without
-            %     reading its pixels. Used only when the first file is a volume and
-            %     there are more files; default ``[]`` = read those files to count.
+            %     reading its pixels. Used when the first file is a volume and
+            %     there are more files, and with ``rangeReader``; default ``[]`` =
+            %     read the files to count.
+            %   - **rangeReader** - *(optional)* struct reading a part of a volume
+            %     file, default ``[]`` = every file is read whole. Fields:
+            %
+            %     - ``canRead`` - function handle, ``tf = canRead(filename)``: the
+            %       file can be read by slice range cheaply (without decoding the
+            %       whole file); asked once per volume file, in the constructor
+            %     - ``read`` - function handle, ``block = read(filename, first,
+            %       last)``: slices ``first..last`` of the file as ``[H W C n]``
+            %
+            %     Requires ``fileDepthFcn``: the depth of the first file is taken
+            %     from it, so that a volume read in parts is never read whole, not
+            %     even for the probe of size and class, which then reads its first
+            %     slice. A file with one slice is read whole as before.
             if nargin < 2; fileDepthFcn = []; end
+            if nargin < 3; rangeReader = []; end
+            if ~isempty(rangeReader) && isempty(fileDepthFcn)
+                error('io:ImageDatastoreSliceProvider:rangeNeedsDepth', ...
+                    'Reading volumes in parts needs the depth of each file from its metadata (fileDepthFcn).');
+            end
             obj.Datastore = copy(imgDS);   % isolate read position from the caller
+            obj.RangeReader = rangeReader;
 
             numFiles = numel(obj.Datastore.Files);
-            probe = obj.readFile(1);
+            fileReadsInParts = false(numFiles, 1);
+            fileDepths = ones(numFiles, 1);
+            if ~isempty(rangeReader)
+                fileDepths(1) = fileDepthFcn(obj.Datastore.Files{1});
+                fileReadsInParts(1) = fileDepths(1) > 1 && rangeReader.canRead(obj.Datastore.Files{1});
+            end
+            if fileReadsInParts(1)
+                probe = obj.readRange(1, 1, 1);
+            else
+                probe = obj.readFile(1);
+                fileDepths(1) = size(probe, 4);
+            end
             if size(probe, 5) > 1
                 error('io:ImageDatastoreSliceProvider:timeSeries', ...
                     'Time series cannot be converted, the file has %d time points:\n%s', ...
@@ -87,8 +137,6 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
             W = size(probe, 2);
             C = size(probe, 3);
 
-            fileDepths = ones(numFiles, 1);
-            fileDepths(1) = size(probe, 4);
             if fileDepths(1) > 1
                 for fileIndex = 2:numFiles
                     if isempty(fileDepthFcn)
@@ -96,9 +144,14 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
                     else
                         fileDepths(fileIndex) = fileDepthFcn(obj.Datastore.Files{fileIndex});
                     end
+                    if ~isempty(rangeReader) && fileDepths(fileIndex) > 1
+                        fileReadsInParts(fileIndex) = rangeReader.canRead(obj.Datastore.Files{fileIndex});
+                    end
                 end
                 % the probe is not kept: the provider goes to the pool workers whole
             end
+            obj.FileReadsInParts = fileReadsInParts;
+            obj.ReadsVolumesInParts = any(fileDepths > 1) && all(fileReadsInParts(fileDepths > 1));
             obj.FileDepths = fileDepths;
             obj.FirstSliceOfFile = cumsum([1; fileDepths(1:end-1)]);
             obj.LargestFileDepth = max(fileDepths);
@@ -133,6 +186,17 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
                 obj.verifyDepth(fileIndex, size(slice, 4));
                 return;
             end
+            if obj.FileReadsInParts(fileIndex)
+                % from the slab read by readAhead, or this slice alone
+                blockPosition = find(obj.ReadAheadSlices == z, 1);
+                if ~isempty(blockPosition)
+                    slice = obj.ReadAheadBlock(:, :, :, blockPosition);
+                else
+                    sliceInFile = z - obj.FirstSliceOfFile(fileIndex) + 1;
+                    slice = obj.readRange(fileIndex, sliceInFile, sliceInFile);
+                end
+                return;
+            end
             if obj.CachedFileIndex ~= fileIndex
                 obj.CachedVolume = [];   % release the previous volume before reading the next
                 obj.CachedVolume = obj.readFile(fileIndex);
@@ -159,12 +223,72 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
             end
             rows = imread(obj.Datastore.Files{z}, 'PixelRegion', {[rowFirst rowLast], [1 obj.SliceSize(2)]});
         end
+
+        function readAhead(obj, zFirst, zLast, ~, ~)
+            % READAHEAD - Read output slices zFirst..zLast of the volumes read in parts, in one call per file.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %       provider.readAhead(zFirst, zLast, rowFirst, rowLast)
+            %       provider.readAhead()     % release the block
+            %
+            % Called by ``Zarr3Saver.writeDirectSlab`` and ``writeLevel0Band``
+            % before they ask for the slices of one slab, and without arguments
+            % after it. The slices of the range that lie in files read in parts
+            % (``FileReadsInParts``) are read with ``rangeReader.read``, one call
+            % per file, and ``getSlice`` cuts them from the block, so a slab of a
+            % volume costs one read instead of one per slice. Slices of other
+            % files are not read here; ``getSlice`` reads them as before. The rows
+            % are ignored: a volume is never read in bands (``SupportsRowReads``
+            % is false for volumes), so the block holds whole slices. Memory is
+            % one slab of whole slices, ``(zLast - zFirst + 1) x H x W x C``. The
+            % block is ``Transient``: it is never sent to a pool worker with the
+            % provider.
+            %
+            % Input Arguments:
+            %   - **zFirst**, **zLast** - output slices, 1-based
+            %   - **rowFirst**, **rowLast** - ignored
+            %   - no arguments - drop the block
+            obj.ReadAheadBlock = [];
+            obj.ReadAheadSlices = [];
+            if nargin < 2 || ~any(obj.FileReadsInParts); return; end
+            firstFile = find(obj.FirstSliceOfFile <= zFirst, 1, 'last');
+            lastFile = find(obj.FirstSliceOfFile <= zLast, 1, 'last');
+            blocks = {};
+            slices = [];
+            for fileIndex = firstFile:lastFile
+                if ~obj.FileReadsInParts(fileIndex); continue; end
+                fileStart = obj.FirstSliceOfFile(fileIndex);
+                rangeFirst = max(zFirst, fileStart);
+                rangeLast = min(zLast, fileStart + obj.FileDepths(fileIndex) - 1);
+                blocks{end+1} = obj.readRange(fileIndex, rangeFirst - fileStart + 1, rangeLast - fileStart + 1); %#ok<AGROW>
+                slices = [slices, rangeFirst:rangeLast]; %#ok<AGROW>
+            end
+            if isempty(blocks); return; end
+            if isscalar(blocks)
+                obj.ReadAheadBlock = blocks{1};
+            else
+                obj.ReadAheadBlock = cat(4, blocks{:});
+            end
+            obj.ReadAheadSlices = slices;
+        end
     end
 
     methods (Access = private)
         function img = readFile(obj, fileIndex)
             % READFILE - Read a file as [H W C] or, for a volume, [H W C Z].
             img = readimage(obj.Datastore, fileIndex);
+        end
+
+        function block = readRange(obj, fileIndex, first, last)
+            % READRANGE - Read slices first..last of a file read in parts, as [H W C n].
+            block = obj.RangeReader.read(obj.Datastore.Files{fileIndex}, first, last);
+            if size(block, 4) ~= last - first + 1
+                error('io:ImageDatastoreSliceProvider:depthMismatch', ...
+                    'Slices %d-%d of the file returned %d slice(s), %d were expected:\n%s', ...
+                    first, last, size(block, 4), last - first + 1, obj.Datastore.Files{fileIndex});
+            end
         end
 
         function verifyDepth(obj, fileIndex, readDepth)

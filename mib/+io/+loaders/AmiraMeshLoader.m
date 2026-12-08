@@ -398,7 +398,9 @@ classdef AmiraMeshLoader < io.loaders.BaseImageLoader
             % Initialize waitbar
             pwb = [];
             if options.waitbar && ~isempty(obj.ParentFigure)
-                pwb = core.PoolWaitbar(maxZ, 'Please wait...', obj.ParentFigure, 'Loading Amira Mesh images...', true);            end
+                % the message names the file being read (updated per file below)
+                pwb = core.PoolWaitbar(maxZ, 'Please wait...', obj.ParentFigure, 'Loading Amira Mesh images...', true);
+            end
 
             for fnIndex = 1:noFiles
                 % Check for cancel button
@@ -414,6 +416,8 @@ classdef AmiraMeshLoader < io.loaders.BaseImageLoader
 
                 % Pass waitbar handle to amiraMesh2bitmap
                 if ~isempty(pwb)
+                    [~, baseName, extension] = fileparts(files(fnIndex).filename);
+                    pwb.updateText(sprintf('File: %s%s\nPlease wait...', baseName, extension));
                     options.hWaitbar = pwb.getWaitbarHandle();
                     options.maxZ = maxZ;
                     % amiraMesh2bitmap sets the waitbar directly, offset by the slices of the previous files

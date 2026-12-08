@@ -495,6 +495,11 @@ classdef Preferences < handle
                 handles.ContourThicknessMasksMethod.Value = contourStyles.ThicknessMethodMasks;
                 handles.LabelsShowAsContours.Value = obj.preferences.Styles.Labels.ShowAsContours;
                 handles.MaskShowAsContours.Value = obj.preferences.Styles.Masks.ShowAsContours;
+                handles.MaskDownsampling.Items = {'Nearest', 'Max pooling'};
+                handles.MaskDownsampling.ItemsData = {'nearest', 'max'};
+                handles.MaskDownsampling.Tooltip = ...
+                    'Mask shown zoomed out: Nearest is faster, Max pooling keeps thin lines (e.g. stereology grid) visible';
+                handles.MaskDownsampling.Value = obj.preferences.Styles.Masks.Downsampling;
                 obj.renderedPanels(2) = 1;
             end
 
@@ -1054,6 +1059,8 @@ classdef Preferences < handle
                     obj.preferences.Styles.Labels.ShowAsContours = obj.view.handles.LabelsShowAsContours.Value;
                 case 'MaskShowAsContours'
                     obj.preferences.Styles.Masks.ShowAsContours = obj.view.handles.MaskShowAsContours.Value;
+                case 'MaskDownsampling'
+                    obj.preferences.Styles.Masks.Downsampling = obj.view.handles.MaskDownsampling.Value;
 
             end
             figure(obj.view.gui);   % set focus to main preference window and move it in front

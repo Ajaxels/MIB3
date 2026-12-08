@@ -366,6 +366,29 @@ classdef OmeZarrLevelRegistrationTest < matlab.unittest.TestCase
                     sprintf('columns at magFactor %g', magFactor));
             end
         end
+
+        function theSideViewsScaleZByItsOwnLevelFactor(testCase)
+            % A level that halves XY but not Z (factors [2 2 1]; 'Anisotropy-preserving'
+            % levels such as [4 4 2] alike): in ZX and YZ the Z screen axis is scaled
+            % by the Z factor of the level. Before 2026-12-08 both screen axes took
+            % the XY factor, so at magFactor 2 Z kept its 8 level slices instead of 4.
+            testCase.buildLocalStore([8 32 48], [2 4 4]);   % z, y, x: Z not halved
+
+            options = struct('datasetMode', 'Virtual', 'ParentFigure', []);
+            loader  = io.loaders.Zarr2VirtualSetupLoader(options);
+            [imginfo, files] = loader.loadMetadata({testCase.StorePath}, options);
+            [~, imginfo] = loader.loadImages(files, imginfo, options);
+            virtualImage = core.MibVirtualImage();
+            virtualImage.initialize({testCase.StorePath}, imginfo);
+            testCase.assertEqual(virtualImage.pyramid.levelScaleFactors(2, :), [2 2 1]);
+
+            % ZX: rows = Z 1-8, columns = X 9-88 (level voxels 5-44), slice Y 5
+            zx = virtualImage.getDataZarr('image', 1, [], struct('magFactor', 2, 'y', [1 8], 'x', [9 88], 'z', [5 5]));
+            testCase.verifyEqual(size(zx, 1, 2), [4 40], 'ZX at magFactor 2: 8 slices on 4 rows');
+            % YZ: rows = Y 5-60 (level voxels 3-30), columns = Z 1-8, slice X 9
+            yz = virtualImage.getDataZarr('image', 2, [], struct('magFactor', 2, 'y', [5 60], 'x', [1 8], 'z', [9 9]));
+            testCase.verifyEqual(size(yz, 1, 2), [28 4], 'YZ at magFactor 2: 8 slices on 4 columns');
+        end
     end
 
     methods (TestMethodTeardown)
@@ -388,9 +411,13 @@ classdef OmeZarrLevelRegistrationTest < matlab.unittest.TestCase
                 testCase.ImageVoxelSizesUm, testCase.VolumeOuterBoxUm);
         end
 
-        function buildLocalStore(testCase)
+        function buildLocalStore(testCase, level1Shape, level1Scale)
             % A two-level OME-Zarr v2 pyramid, native engine only, so the
             % loader coupling can be checked offline and without python.
+            % Level 1 halves every axis unless its shape and scale (z, y, x)
+            % are given.
+            if nargin < 2; level1Shape = testCase.Level1Shape; end
+            if nargin < 3; level1Scale = [4 4 4]; end
             testCase.OriginalZarrLibrary = io.zarr.Config.library();
             io.zarr.Config.setLibrary('native');
 
@@ -402,10 +429,10 @@ classdef OmeZarrLevelRegistrationTest < matlab.unittest.TestCase
             group  = io.zarr.Group.create(testCase.StorePath, 'zarrFormat', 2);
             level0 = group.createArray('s0', testCase.Level0Shape, 'uint8', ...
                 'chunkShape', [4 16 16], 'fillValue', 0);
-            level1 = group.createArray('s1', testCase.Level1Shape, 'uint8', ...
+            level1 = group.createArray('s1', level1Shape, 'uint8', ...
                 'chunkShape', [4 16 16], 'fillValue', 0);
             level0.write(ones(testCase.Level0Shape, 'uint8'));
-            level1.write(ones(testCase.Level1Shape, 'uint8'));
+            level1.write(ones(level1Shape, 'uint8'));
 
             axesDefinition = {struct('name','z','type','space','unit','nanometer'), ...
                               struct('name','y','type','space','unit','nanometer'), ...
@@ -414,7 +441,7 @@ classdef OmeZarrLevelRegistrationTest < matlab.unittest.TestCase
                 struct('path','s0','coordinateTransformations', ...
                     {{struct('type','scale','scale',[2 2 2])}}), ...
                 struct('path','s1','coordinateTransformations', ...
-                    {{struct('type','scale','scale',[4 4 4])}})};
+                    {{struct('type','scale','scale',level1Scale)}})};
             group.setAttributes(struct('multiscales', {{struct('version','0.4', ...
                 'axes', {axesDefinition}, 'datasets', {datasets})}}));
         end

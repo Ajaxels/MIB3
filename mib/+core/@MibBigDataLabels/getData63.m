@@ -119,21 +119,33 @@ switch orient
         packed = permute(packed, [1 3 2 4 5]);
 end
 
-% --- single-factor display resize (mirror getDataZarr) --------------------
+% --- display resize, per screen axis (mirror getDataZarr) ------------------
+% Each screen axis by the level factor of the data axis it shows (rows/columns:
+% Y/X in YX, Z/X in ZX, Y/Z in YZ), so a level that halves Z less often than XY
+% ('Anisotropy-preserving', [4 4 2]) is not stretched along Z in ZX and YZ.
 mf = 1;
 if isfield(options, 'magFactor') && ~isempty(options.magFactor); mf = options.magFactor; end
 explicitLevel = isfield(options, 'pyramidLevel') && ~isempty(options.pyramidLevel);
-currentMag = sf(1);
-resizeFactor = mf / currentMag;
-if ~explicitLevel && abs(resizeFactor - 1) > 1e-3
-    newY = max(1, round(size(packed, 1) / resizeFactor));
-    newX = max(1, round(size(packed, 2) / resizeFactor));
-    if ~isequal([newY newX], [size(packed, 1), size(packed, 2)])
-        resized = zeros(newY, newX, size(packed, 3), 'like', packed);
-        for z = 1:size(packed, 3)
-            resized(:, :, z) = imresize(packed(:, :, z), [newY newX], 'nearest');
+if ~explicitLevel
+    switch orient
+        case 1;     screenAxisScales = sf([3 2]);   % rows Z, columns X
+        case 2;     screenAxisScales = sf([1 3]);   % rows Y, columns Z
+        otherwise;  screenAxisScales = sf([1 2]);   % rows Y, columns X
+    end
+    levelSize = [size(packed, 1), size(packed, 2)];
+    screenSize = levelSize;
+    for screenAxis = 1:2
+        resizeFactor = mf / screenAxisScales(screenAxis);
+        if abs(resizeFactor - 1) > 1e-3
+            screenSize(screenAxis) = max(1, round(levelSize(screenAxis) / resizeFactor));
         end
-        packed = reshape(resized, newY, newX, size(packed, 3), 1, 1);
+    end
+    if ~isequal(screenSize, levelSize)
+        resized = zeros(screenSize(1), screenSize(2), size(packed, 3), 'like', packed);
+        for z = 1:size(packed, 3)
+            resized(:, :, z) = imresize(packed(:, :, z), screenSize, 'nearest');
+        end
+        packed = reshape(resized, screenSize(1), screenSize(2), size(packed, 3), 1, 1);
     end
 end
 

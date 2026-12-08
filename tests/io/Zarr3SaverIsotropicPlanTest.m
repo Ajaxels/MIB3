@@ -130,13 +130,23 @@ classdef Zarr3SaverIsotropicPlanTest < matlab.unittest.TestCase
             end
         end
 
-        function testRatioOfNoSimpleFractionWarnsAndFallsBack(testCase)
-            % 13.37 / 5 = 2.674 = 1337 / 500: no tile of whole pixels of small size fits it
-            anisoPlan = testCase.planFor(4096, 4096, 100, [5 5 13.37], 'aniso');
-            testCase.verifyWarning(@() testCase.planFor(4096, 4096, 100, [5 5 13.37], 'iso'), ...
-                'Zarr3Saver:isotropicLevelNonInteger');
-            plan = testCase.planFor(4096, 4096, 100, [5 5 13.37], 'iso', struct(), true);
-            testCase.verifyEqual(plan, anisoPlan);
+        function testRoundedVoxelRatioSnapsToTheSmallFraction(testCase)
+            % voxel sizes from a rounded bounding box: 0.04 / 0.0149977 = 2.66707, which is 8/3;
+            % before 2026-12-08 a 1e-6 tolerance refused it and no isotropic level was built
+            plan = testCase.verifyWarningFree(@() testCase.planFor(3619, 4984, 1533, [0.0149977 0.0149977 0.04], 'iso'));
+            testCase.verifyEqual([plan(1:4).cumXYFactor], [1 2 8/3 16/3], 'AbsTol', 1e-12);
+            testCase.verifyEqual([plan(1:4).cumZFactor], [1 1 1 2]);
+            % 13.37 / 5 = 2.674 is 8/3 too, 0.28 % off
+            plan = testCase.verifyWarningFree(@() testCase.planFor(4096, 4096, 100, [5 5 13.37], 'iso'));
+            testCase.verifyEqual(plan(3).cumXYFactor, 8/3, 'AbsTol', 1e-12);
+        end
+
+        function testRatioFarFromSmallFractionsUsesTheNearestWithAWarning(testCase)
+            % 12.08 / 4 = 3.02: no fraction with denominator <= 20 within 0.5 %, the nearest is 3
+            testCase.verifyWarning(@() testCase.planFor(4096, 4096, 100, [4 4 12.08], 'iso'), ...
+                'Zarr3Saver:isotropicLevelApproximate');
+            plan = testCase.planFor(4096, 4096, 100, [4 4 12.08], 'iso', struct(), true);
+            testCase.verifyTrue(ismember(3, [plan.cumXYFactor]), mat2str([plan.cumXYFactor]));
         end
 
         function testNonIntegerIsotropicLevelIsExact(testCase)

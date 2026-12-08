@@ -95,8 +95,8 @@ classdef ChunkingExport < handle
             obj.BatchOpt.ZarrCompression    = {'zstd'};
             obj.BatchOpt.ZarrCompression{2} = {'zstd', 'gzip', 'none'};
             obj.BatchOpt.ZarrCompressionLevel = {0, [0 22], 'on'};
-            obj.BatchOpt.ZarrDownsampleMethod    = {'bilinear'};
-            obj.BatchOpt.ZarrDownsampleMethod{2} = {'bilinear', 'nearest', 'bicubic', 'median', 'mode'};
+            obj.BatchOpt.ZarrDownsampleMethod    = {'bicubic'};
+            obj.BatchOpt.ZarrDownsampleMethod{2} = {'bicubic', 'bilinear', 'nearest', 'median', 'mode'};
             obj.BatchOpt.ZarrDownsampleStrategy    = {'Anisotropy-preserving'};
             obj.BatchOpt.ZarrDownsampleStrategy{2} = {'XY only', 'Anisotropy-preserving'};
             obj.BatchOpt.ChunkModel  = false;

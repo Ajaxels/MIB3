@@ -113,6 +113,30 @@ classdef Stereology < handle
             h.generateGrid.ButtonPushedFcn    = @(~,~) obj.generateGrid_Callback();
             h.doStereologyBtn.ButtonPushedFcn = @(~,~) obj.doStereologyBtn_Callback();
             h.helpBtn.ButtonPushedFcn         = @(~,~) obj.helpBtn_Callback();
+
+            % the same setting as Preferences -> Colors and styles -> Masks -> Downsampling
+            h.maskDownsampling.Items     = {'Nearest', 'Max pooling'};
+            h.maskDownsampling.ItemsData = {'nearest', 'max'};
+            h.maskDownsampling.Tooltip   = 'Mask shown zoomed out: Max pooling keeps every grid line visible, Nearest is faster';
+            h.maskDownsampling.ValueChangedFcn = @(~,~) obj.maskDownsampling_Callback();
+        end
+
+        function maskDownsampling_Callback(obj)
+            % MASKDOWNSAMPLING_CALLBACK - Set how the mask is downsampled for display.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %       obj.maskDownsampling_Callback()
+            %
+            % Writes ``preferences.Styles.Masks.Downsampling`` (``'nearest'`` or ``'max'``),
+            % the same setting as Preferences -> Colors and styles -> Masks, and redraws the
+            % image. With ``'max'`` a thin grid line stays visible at every zoom-out level,
+            % with ``'nearest'`` only the lines that fall on sampled rows/columns are shown.
+            % The analysis reads the full-resolution mask and is not affected.
+
+            obj.mibModel.preferences.Styles.Masks.Downsampling = obj.view.handles.maskDownsampling.Value;
+            notify(obj.mibModel, 'ShowImage');
         end
 
         function closeWindow(obj)
@@ -137,7 +161,7 @@ classdef Stereology < handle
         end
 
         function updateWidgets(obj)
-            % UPDATEWIDGETS - Refresh widget display with current pixel size information.
+            % UPDATEWIDGETS - Refresh the pixel size text and the mask Downsampling dropdown.
             %
             % Syntax:
             %   .. code-block:: matlab
@@ -149,6 +173,7 @@ classdef Stereology < handle
             pixSize = obj.mibModel.I{id}.image.pixSize;
             pixString = sprintf('Pixel size\n%.3f x %.3f x %.3f\tunits: %s', pixSize.x, pixSize.y, pixSize.z, pixSize.units);
             obj.view.handles.pixelSizeText.Text = pixString;
+            obj.view.handles.maskDownsampling.Value = obj.mibModel.preferences.Styles.Masks.Downsampling;
         end
 
         function helpBtn_Callback(obj)

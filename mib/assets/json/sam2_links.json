@@ -102,4 +102,82 @@
 	"modelCfgLink_url_2": "https://mib.helsinki.fi/web-update/sam/sam2_hiera_l.yaml",
 	"onnxLink": ""
 	}
+,
+	{
+	"info": "micro-sam2 Hiera tiny model, v2.1, fine-tuned for light microscopy (cells)",
+	"name": "micro-sam2 hvit_t_cells (0.15Gb)",
+	"backbone": "sam2_hiera_t",
+	"checkpointFilename": "hvit_t_cells.pt",
+	"onnxFilename": "",
+	"checkpointLink_url_1": "https://owncloud.gwdg.de/index.php/s/XZuc5IqxQ1AlWaN/download",
+	"checkpointLink_url_2": "",
+	"modelCfgLink_url_1": "https://raw.githubusercontent.com/facebookresearch/sam2/refs/heads/main/sam2/configs/sam2.1/sam2.1_hiera_t.yaml",
+	"modelCfgLink_url_2": "https://mib.helsinki.fi/web-update/sam/sam2.1_hiera_t.yaml",
+	"onnxLink": ""
+	}
+,
+	{
+	"info": "micro-sam2 Hiera small model, v2.1, fine-tuned for light microscopy (cells)",
+	"name": "micro-sam2 hvit_s_cells (0.18Gb)",
+	"backbone": "sam2_hiera_s",
+	"checkpointFilename": "hvit_s_cells.pt",
+	"onnxFilename": "",
+	"checkpointLink_url_1": "https://owncloud.gwdg.de/index.php/s/oFWEPBQQqOwxq07/download",
+	"checkpointLink_url_2": "",
+	"modelCfgLink_url_1": "https://raw.githubusercontent.com/facebookresearch/sam2/refs/heads/main/sam2/configs/sam2.1/sam2.1_hiera_s.yaml",
+	"modelCfgLink_url_2": "https://mib.helsinki.fi/web-update/sam/sam2.1_hiera_s.yaml",
+	"onnxLink": ""
+	}
+,
+	{
+	"info": "micro-sam2 Hiera base plus model, v2.1, fine-tuned for light microscopy (cells)",
+	"name": "micro-sam2 hvit_b_cells (0.32Gb)",
+	"backbone": "sam2_hiera_b+",
+	"checkpointFilename": "hvit_b_cells.pt",
+	"onnxFilename": "",
+	"checkpointLink_url_1": "https://owncloud.gwdg.de/index.php/s/IgyXnqw3YuGXP3L/download",
+	"checkpointLink_url_2": "",
+	"modelCfgLink_url_1": "https://raw.githubusercontent.com/facebookresearch/sam2/refs/heads/main/sam2/configs/sam2.1/sam2.1_hiera_b%2B.yaml",
+	"modelCfgLink_url_2": "https://mib.helsinki.fi/web-update/sam/sam2.1_hiera_b%2B.yaml",
+	"onnxLink": ""
+	}
+,
+	{
+	"info": "micro-sam2 Hiera large model, v2.1, fine-tuned for light microscopy (cells)",
+	"name": "micro-sam2 hvit_l_cells (0.90Gb)",
+	"backbone": "sam2_hiera_l",
+	"checkpointFilename": "hvit_l_cells.pt",
+	"onnxFilename": "",
+	"checkpointLink_url_1": "https://owncloud.gwdg.de/index.php/s/MBLqZEMuaC94toI/download",
+	"checkpointLink_url_2": "",
+	"modelCfgLink_url_1": "https://raw.githubusercontent.com/facebookresearch/sam2/refs/heads/main/sam2/configs/sam2.1/sam2.1_hiera_l.yaml",
+	"modelCfgLink_url_2": "https://mib.helsinki.fi/web-update/sam/sam2.1_hiera_l.yaml",
+	"onnxLink": ""
+	}
+,
+	{
+	"info": "micro-sam2 Hiera small model, v2.1, fine-tuned for electron microscopy (mitochondria)",
+	"name": "micro-sam2 hvit_s_em_mito (0.18Gb)",
+	"backbone": "sam2_hiera_s",
+	"checkpointFilename": "hvit_s_em_mito.pt",
+	"onnxFilename": "",
+	"checkpointLink_url_1": "https://owncloud.gwdg.de/index.php/s/I4WsyC5AGhzkO3F/download",
+	"checkpointLink_url_2": "",
+	"modelCfgLink_url_1": "https://raw.githubusercontent.com/facebookresearch/sam2/refs/heads/main/sam2/configs/sam2.1/sam2.1_hiera_s.yaml",
+	"modelCfgLink_url_2": "https://mib.helsinki.fi/web-update/sam/sam2.1_hiera_s.yaml",
+	"onnxLink": ""
+	}
+,
+	{
+	"info": "micro-sam2 Hiera small model, v2.1, fine-tuned for electron microscopy (nuclei)",
+	"name": "micro-sam2 hvit_s_em_nuclei (0.18Gb)",
+	"backbone": "sam2_hiera_s",
+	"checkpointFilename": "hvit_s_em_nuclei.pt",
+	"onnxFilename": "",
+	"checkpointLink_url_1": "https://owncloud.gwdg.de/index.php/s/0fxQ0upPSOWA0CB/download",
+	"checkpointLink_url_2": "",
+	"modelCfgLink_url_1": "https://raw.githubusercontent.com/facebookresearch/sam2/refs/heads/main/sam2/configs/sam2.1/sam2.1_hiera_s.yaml",
+	"modelCfgLink_url_2": "https://mib.helsinki.fi/web-update/sam/sam2.1_hiera_s.yaml",
+	"onnxLink": ""
+	}
 ]

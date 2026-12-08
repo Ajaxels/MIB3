@@ -285,13 +285,22 @@ Control Labels layer appearance:<br>
 
 Control Mask layer appearance:<br>
 <span class="widget widget-checkbox">show as contours</span>: show the Mask layer as contours instead of filled shapes (*default*)<br>
-<span class="widget widget-checkbox widget-checkbox-unchecked">show as contours</span> show the mask as filled shape
+<span class="widget widget-checkbox widget-checkbox-unchecked">show as contours</span> show the mask as filled shape<br>
+
+??? info "Examples of different mask visualization styles"
+    ![Masks styles](images/file-preferences-colors-mask-styles.png)
+
+<span class="widget widget-dropdown">Downsampling</span>: how the mask is drawn when the image is zoomed out:
+
+  - `Nearest`: the fastest (default). Mask lines thinner than the zoom-out factor may disappear from the view.
+  - `Max pooling`: a screen pixel is drawn as mask whenever any mask pixel under it is set, so thin lines, such as the [Stereology](../tools/tools-stereology.md) grid, stay visible at every zoom level. Small mask objects look slightly larger when zoomed out.
+
+??? info "Example of mask downsampling styles"
+    ![Masks styles](images/file-preferences-colors-mask-downsample.png)
 
 ??? tip "Quick toggle from the Segmentation panel"
     The contour/filled rendering for Masks can also be switched directly via the eye button in the [Segmentation panel](../../panels/segm/index.md).
 
-???+ info "Examples of different mask visualization styles"
-    ![Masks styles](images/file-preferences-colors-mask-styles.png)
       
 ---
 

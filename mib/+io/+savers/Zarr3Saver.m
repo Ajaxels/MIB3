@@ -159,8 +159,11 @@ classdef Zarr3Saver < io.savers.BaseSaver
             %     - ``.ShardSize`` - [y x z] chunk multipliers; ``[]`` = no sharding. Each
             %       value says how many chunks to bundle per axis (e.g. [4 4 1])
             %     - ``.Compressors`` - codec spec for ZarrArray.create (default 'zstd')
-            %     - ``.DownsampleMethod`` - 'bilinear', 'nearest', 'bicubic', 'cubic', 'median', 'mode', or
-            %       'max' (default 'bilinear'). ``'max'`` is max pooling: the maximum of each block of
+            %     - ``.DownsampleMethod`` - 'bicubic', 'bilinear', 'nearest', 'cubic', 'median', 'mode', or
+            %       'max' (default 'bicubic'; label layers always 'nearest' unless 'mode'). Bicubic
+            %       since 2026-12-08: the antialiasing of 'bilinear' left a level about 10 % less
+            %       sharp than the standard view zoomed out to the same scale (mean gradient,
+            %       SBEM 40 -> 80 nm). ``'max'`` is max pooling: the maximum of each block of
             %       source pixels in XY and of each pair of slices in Z (``resizeXY``, ``reduceZBuffer``).
             %       ``'median'`` picks the median value per block (noise-robust, image data).
             %       ``'mode'`` picks the dominant value per block (categorical label data).
@@ -182,7 +185,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
             if ~isfield(options, 'ChunkSize');          options.ChunkSize = [256 256 16]; end
             if ~isfield(options, 'ShardSize');          options.ShardSize = []; end
             if ~isfield(options, 'Compressors');        options.Compressors = 'zstd'; end
-            if ~isfield(options, 'DownsampleMethod');   options.DownsampleMethod = 'bilinear'; end
+            if ~isfield(options, 'DownsampleMethod');   options.DownsampleMethod = 'bicubic'; end
             if ~isfield(options, 'DownsampleStrategy'); options.DownsampleStrategy = 'XY only'; end
 
             % Label layers are categorical - prevent interpolating methods; allow 'mode'
@@ -1191,16 +1194,15 @@ classdef Zarr3Saver < io.savers.BaseSaver
                     'better than bilinear; does not produce new pixel values.'; ...
                     '"mode": dominant value per block (majority vote) - for categorical'; ...
                     'labels exported as images; slower than "nearest".'};
-                methodItems = {'bilinear (fast, smooth)', 'nearest (fast)', ...
-                               'bicubic (slower, sharp)', 'median (very slow, noise-robust)', ...
-                               'mode (precise, very slow)'};
+                methodItems = {'bicubic (sharp)', 'bilinear (fast, smooth)', 'nearest (fast)', ...
+                               'median (very slow, noise-robust)', 'mode (precise, very slow)'};
             end
             if nargin < 6 || isempty(offerIsotropicLevel); offerIsotropicLevel = true; end
             isotropicLines = {};
             if offerIsotropicLevel
                 isotropicLines = { ...
                     '"+ isotropic level": also adds the level where the XY voxel equals the'; ...
-                    'Z voxel (5x5x30 nm: 5, 10, 20, 30, 60 nm). Needs a whole Z/XY ratio.'};
+                    'Z voxel (5x5x30 nm: 5, 10, 20, 30, 60 nm).'};
             end
             headerLines = [{ ...
                     'Pyramid levels = 0 (auto): adds levels while min(Y,X)/2 >= 256 px'; ...
@@ -1349,7 +1351,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % - **Shard** - only when the source shard spans more than one chunk,
             %   and as chunks per shard (``ShardSize`` is a multiplier everywhere in
             %   this saver; the source records it in voxels).
-            % - **Method** - ``'bilinear'``; the source does not record it.
+            % - **Method** - ``'bicubic'``, the saver default; the source does not record it.
             %
             % Input Arguments:
             %   - **pyramid** - ``MibVirtualImage.pyramid`` struct of the source;
@@ -1410,7 +1412,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
             saverOptions.silent             = true;   % skip the dialog inside save/saveStream
             saverOptions.ChunkSize          = chunkYXZ;
             saverOptions.DownsampleStrategy = downsampleStrategy;
-            saverOptions.DownsampleMethod   = 'bilinear';
+            saverOptions.DownsampleMethod   = 'bicubic';
             saverOptions.Levels             = sourceLevels;
             % the levels themselves, so the result has exactly the scales of the source whatever the
             % voxel ratio (the strategy alone misses some, e.g. Z / XY of 1.5 or less at a cut level)
@@ -1700,7 +1702,13 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % **Isotropic level.** ``'Anisotropy-preserving + isotropic level'`` adds the
             % level whose voxels are equal in all three axes. With ``F = vxZ / vxXY``
             % (not a power of 2, and > 1.5; a whole number, or a ratio of small whole numbers
-            % such as 13/5 = 2.6, found as ``F * d`` whole for some ``d <= 20``) the levels are:
+            % such as 13/5 = 2.6) the levels are listed below. ``F`` is taken as the fraction
+            % ``p/d`` with ``d <= 20`` of the smallest ``d`` within 0.5 % of ``vxZ / vxXY``:
+            % voxel sizes derived from a rounded bounding box are never exact (0.04 /
+            % 0.0149977 = 2.66707 is 8/3, and before 2026-12-08 a 1e-6 tolerance refused
+            % it). When no fraction is that close, the nearest one is used (at most ~2 %
+            % off for ``F > 1.5``) with the warning ``Zarr3Saver:isotropicLevelApproximate``;
+            % the isotropic level is then that far from equal voxels. The levels are:
             %
             % - level 0 and the usual 2x levels while ``2^j < F`` (Z unchanged);
             % - the isotropic level at XY factor ``F``, Z unchanged, built from the coarsest
@@ -1721,9 +1729,8 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % whole tile (``core.MibBigDataLabels.tileSizeForFactors``, 52 voxels for 2.6).
             %
             % The plan silently equals ``'Anisotropy-preserving'`` when ``F`` is a power of 2.
-            % It falls back to ``'Anisotropy-preserving'`` **with a warning** when ``F <= 1.5``
-            % (no anisotropy; no warning), when ``vxZ / vxXY`` is no ratio of small whole numbers
-            % (``Zarr3Saver:isotropicLevelNonInteger``) and when the isotropic level or the
+            % It falls back to ``'Anisotropy-preserving'`` when ``F <= 1.5`` (no anisotropy;
+            % no warning) and, **with a warning**, when the isotropic level or the
             % levels needed after it would be too small (``Zarr3Saver:isotropicLevelTooSmall``).
             %
             % Level sizes are ``ceil(source / step)``, what ``imresize`` produces and what the
@@ -1772,20 +1779,23 @@ classdef Zarr3Saver < io.savers.BaseSaver
                 ratio = vxZ / vxXY;
                 % F as a ratio of small whole numbers (5x5x13 nm: 13/5): the level map
                 % needs a whole tile of voxels that holds a whole number of pixels of
-                % every level, which exists for those and not for an arbitrary decimal
-                isoFactor = NaN;
-                for denominator = 1:20
-                    if abs(ratio * denominator - round(ratio * denominator)) <= 1e-6 * ratio * denominator
-                        isoFactor = round(ratio * denominator) / denominator;
-                        break
-                    end
-                end
+                % every level, which exists for those and not for an arbitrary decimal.
+                % The simplest fraction within 0.5 % (voxel sizes come from rounded
+                % bounding boxes: 0.04 / 0.0149977 = 2.66707 is 8/3), else the nearest
+                % one, with a warning
+                numerators = round(ratio * (1:20));
+                fractionErrors = abs(numerators ./ (1:20) - ratio) / ratio;
+                denominator = find(fractionErrors <= 0.005, 1);
+                if isempty(denominator); [~, denominator] = min(fractionErrors); end
+                isoFactor = numerators(denominator) / denominator;
                 integerFactor = abs(isoFactor - round(isoFactor)) < 1e-9;
-                if ratio > 1.5 && isnan(isoFactor)
-                    warning('Zarr3Saver:isotropicLevelNonInteger', ...
-                        ['Z voxel / XY voxel = %.4g is not a ratio of small whole numbers (such as 6 or 13/5), so no' ...
-                         ' isotropic level is added; the pyramid is built with "Anisotropy-preserving".'], ratio);
-                elseif ratio > 1.5 && 2^round(log2(isoFactor)) ~= isoFactor
+                if ratio > 1.5 && fractionErrors(denominator) > 0.005
+                    warning('Zarr3Saver:isotropicLevelApproximate', ...
+                        ['Z voxel / XY voxel = %.4g is not close to a ratio of small whole numbers; the isotropic' ...
+                         ' level uses %d/%d = %.4g, %.2g %% off.'], ratio, numerators(denominator), denominator, ...
+                        isoFactor, 100 * fractionErrors(denominator));
+                end
+                if ratio > 1.5 && 2^round(log2(isoFactor)) ~= isoFactor
                     % level factors: 1, the 2x levels below F, F, then F*2^k
                     belowCount = ceil(log2(isoFactor)) - 1;
                     isoIndex = belowCount + 2;
@@ -2359,7 +2369,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
             if ~isfield(options, 'ChunkSize');          options.ChunkSize = [256 256 16]; end
             if ~isfield(options, 'ShardSize');          options.ShardSize = []; end
             if ~isfield(options, 'Compressors');        options.Compressors = 'zstd'; end
-            if ~isfield(options, 'DownsampleMethod');   options.DownsampleMethod = 'bilinear'; end
+            if ~isfield(options, 'DownsampleMethod');   options.DownsampleMethod = 'bicubic'; end
             if ~isfield(options, 'DownsampleStrategy'); options.DownsampleStrategy = 'XY only'; end
 
             isLabelLayer = (isfield(options,'layerType') && strcmp(options.layerType,'labels')) || ...

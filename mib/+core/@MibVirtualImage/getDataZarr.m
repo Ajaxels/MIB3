@@ -208,20 +208,37 @@ switch orient
 end
 
 % --- resize to match requested magFactor (when not using explicit level) --
+% Each screen axis by the level factor of the data axis it shows: rows and
+% columns are Y and X in YX, Z and X in ZX, Y and Z in YZ. A level of an
+% 'Anisotropy-preserving' pyramid halves Z less often than XY (factors
+% [4 4 2]), so resizing both screen axes by the XY factor, as before
+% 2026-12-08, stretched Z twice in the ZX and YZ views of such a level; an
+% 'XY only' level ([4 4 1]) left Z unscaled. Per axis, the size is what
+% io.loaders.OmeZarrMetadataUtils.screenGridForRange predicts for that axis,
+% which the labels layers are sized by too.
 if isempty(options.pyramidLevel) && strcmp(type, 'image')
-    currentMag   = obj.pyramid.levelScaleFactors(levelIdx, 1);
-    resizeFactor = options.magFactor / currentMag;
+    switch orient
+        case 1;     screenAxisScales = sf([3 2]);   % rows Z, columns X
+        case 2;     screenAxisScales = sf([1 3]);   % rows Y, columns Z
+        otherwise;  screenAxisScales = sf([1 2]);   % rows Y, columns X
+    end
+    levelSize = [size(dataset, 1), size(dataset, 2)];
+    screenSize = levelSize;
+    for screenAxis = 1:2
+        resizeFactor = options.magFactor / screenAxisScales(screenAxis);
+        if abs(resizeFactor - 1) > 1e-3
+            screenSize(screenAxis) = max(1, round(levelSize(screenAxis) / resizeFactor));
+        end
+    end
 
-    if abs(resizeFactor - 1) > 1e-3
-        newY    = round(size(dataset, 1) / resizeFactor);
-        newX    = round(size(dataset, 2) / resizeFactor);
+    if ~isequal(screenSize, levelSize)
         % dim order after permute: [y, x, z, c, t]
-        resized = zeros(newY, newX, size(dataset,3), size(dataset,4), size(dataset,5), obj.dataClass);
+        resized = zeros(screenSize(1), screenSize(2), size(dataset,3), size(dataset,4), size(dataset,5), obj.dataClass);
 
         for t = 1:size(dataset, 5)
             for c = 1:size(dataset, 4)   % dim 4 = colours (MIB3)
                 for z = 1:size(dataset, 3)   % dim 3 = z (MIB3)
-                    resized(:, :, z, c, t) = imresize(dataset(:, :, z, c, t), [newY newX], 'nearest');
+                    resized(:, :, z, c, t) = imresize(dataset(:, :, z, c, t), screenSize, 'nearest');
                 end
             end
         end

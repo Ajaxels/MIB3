@@ -274,7 +274,7 @@ Export the current dataset to external applications:
         | **Chunk size \[Y, X, Z\]** | Zarr chunk dimensions in pixels. Smaller chunks give finer random-access granularity; larger chunks improve sequential read throughput. |
         | **Shard X-factors \[Y, X, Z\]** | Integer multipliers specifying how many chunks to bundle per axis into one shard file (zarr v3 sharding codec). For example, `4, 4, 1` packs 4 × 4 × 1 = 16 chunks per file, significantly reducing file count for large pyramids. Set any axis to `0` to disable sharding entirely. |
         | **Compression** | `zstd` (fast, excellent ratio — default), `gzip` (broader tool compatibility), `none` (fastest write, largest files). |
-        | **Downsampling method** | Kernel for building coarser pyramid levels: `bilinear` (fast, smooth — default), `nearest` (fast, exact integer values), `bicubic` (slow, sharper edges), `median` (slow, noise-robust — good for images with outlier pixels, better edge preservation than bilinear), `mode` (slow, precise — dominant value per block; for categorical label data exported as images). |
+        | **Downsampling method** | Kernel for building coarser pyramid levels: `bicubic` (sharp - default), `bilinear` (fast, softer), `nearest` (fast, exact integer values), `median` (slow, noise-robust - good for images with outlier pixels, better edge preservation than bilinear), `mode` (slow, precise - dominant value per block; for categorical label data exported as images). |
         | **Downsampling strategy** | How the Z axis is treated when building coarser levels — see below. |
 
         ---
@@ -292,8 +292,9 @@ Export the current dataset to external applications:
 
         - **Anisotropy-preserving + isotropic level** - as above, and the pyramid always contains the
           level where the XY voxel equals the Z voxel (5 × 5 × 30 nm gives 5, 10, 20, 30, 60 nm).
-          The Z/XY voxel ratio must be a whole number or a simple fraction such as 13/5; otherwise the
-          pyramid is built as **Anisotropy-preserving** and a warning is shown.
+          The Z/XY voxel ratio is rounded to a whole number or a simple fraction such as 13/5. When the
+          ratio is far from any such fraction, the voxels of that level are only nearly equal, and a
+          warning says by how much.
 
         ---
 

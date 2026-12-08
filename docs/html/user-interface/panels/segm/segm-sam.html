@@ -6026,8 +6026,10 @@
 
 <h1 id="segment-anything-model">Segment Anything Model<a class="headerlink" href="#segment-anything-model" title="Permanent link">&para;</a></h1>
 <div class="admonition info">
-<p class="admonition-title">BigData mode: partially supported</p>
-<p>The <strong>Interactive</strong>, <strong>Landmarks</strong> and <strong>Interactive 3D</strong> modes work with <strong>BigData</strong> datasets (a model must already exist). <strong>Automatic everything</strong> is <em>not</em> available in BigData mode — it produces a 65535-material model that the disk-backed BigData model cannot hold.</p>
+<p class="admonition-title">BigData mode</p>
+<p>All modes work with <strong>BigData</strong> datasets. <strong>Interactive</strong>, <strong>Interactive 3D</strong> and <strong>Landmarks</strong>
+need an existing model. <strong>Automatic everything</strong> needs a model for objects (16383 or
+1073741823), offers to create one, and works in the XY orientation.</p>
 </div>
 <hr />
 <h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">&para;</a></h2>
@@ -6048,7 +6050,7 @@
 <p>Implemented in MIB via an external Python interpreter. See <a href="https://mib.helsinki.fi/downloads_systemreq_sam2.html">Requirements and installation</a>.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
-<p>GPU is recommended (30–60x faster than CPU).</p>
+<p>GPU is recommended (30-60x faster than CPU).</p>
 </div>
 <details class="info">
 <summary>SAM-1 Models in MIB</summary>
@@ -6091,6 +6093,19 @@
 <div class="admonition abstract">
 <p class="admonition-title">Reference</p>
 <p>Ravi et al., <em>SAM 2: Segment Anything in Images and Videos</em>, <a href="https://arxiv.org/abs/2408.00714">arXiv:2408.00714</a>.</p>
+</div>
+<p><div class="h4-like">Microscopy extensions (micro-sam2):</div></p>
+<ul>
+<li><strong>micro-sam2 hvit_t_cells (0.15Gb)</strong>: fastest, for cells in light microscopy.</li>
+<li><strong>micro-sam2 hvit_s_cells (0.18Gb)</strong>: for cells in light microscopy.</li>
+<li><strong>micro-sam2 hvit_b_cells (0.32Gb)</strong>: for cells in light microscopy.</li>
+<li><strong>micro-sam2 hvit_l_cells (0.90Gb)</strong>: best results, for cells in light microscopy.</li>
+<li><strong>micro-sam2 hvit_s_em_mito (0.18Gb)</strong>: for mitochondria in electron microscopy.</li>
+<li><strong>micro-sam2 hvit_s_em_nuclei (0.18Gb)</strong>: for nuclei in electron microscopy.</li>
+</ul>
+<div class="admonition abstract">
+<p class="admonition-title">Reference</p>
+<p>Computational Cell Analytics, <em>micro-sam</em>, <a href="https://github.com/computational-cell-analytics/micro-sam">GitHub</a>, preprint <a href="https://doi.org/10.64898/2026.11.12.766082">doi:10.64898/2026.11.12.766082</a>.</p>
 </div>
 </details>
 <h2 id="requirements-and-installation-instructions">Requirements and installation instructions<a class="headerlink" href="#requirements-and-installation-instructions" title="Permanent link">&para;</a></h2>
@@ -6180,11 +6195,40 @@ within the SAM panel.
 </details>
 <h3 id="automatic-everything">Automatic everything<a class="headerlink" href="#automatic-everything" title="Permanent link">&para;</a></h3>
 <p><a href="https://www.youtube.com/watch?v=o9k8mBgItiA&amp;t=2433s"><span class="twemoji red-color"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 7.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M549.7 124.1c-6.2-23.7-24.8-42.3-48.3-48.6C458.9 64 288.1 64 288.1 64S117.3 64 74.7 75.5c-23.5 6.3-42 24.9-48.3 48.6C15 167 15 256.4 15 256.4s0 89.4 11.4 132.3c6.3 23.6 24.8 41.5 48.3 47.8C117.3 448 288.1 448 288.1 448s170.8 0 213.4-11.5c23.5-6.3 42-24.2 48.3-47.8 11.4-42.9 11.4-132.3 11.4-132.3s0-89.4-11.4-132.3zM232.2 337.6V175.2l142.7 81.2z"/></svg></span> SAM-2, Automatic everything</a></p>
-<p>Automatically segments all objects into a new model:  </p>
+<p>Finds all objects in the image and gives each object its own number in the model.</p>
 <ul>
-<li><span class="widget widget-dropdown">Dataset</span>: select stack portion.</li>
-<li>Press <span class="widget widget-button">Segment</span> to segment.</li>
+<li>Zoom the image until the objects you want are clearly visible: the image is segmented at this
+  zoom. Zoom in for small objects, zoom out for large ones.</li>
+<li><span class="widget widget-dropdown">Dataset</span>: segment the current slice, the stack or the
+  whole dataset.</li>
+<li><span class="widget widget-dropdown">Mode</span>:<ul>
+<li><span class="widget widget-dropdown">replace</span>: the objects already in the model are
+  replaced by the new objects in the processed area.</li>
+<li><span class="widget widget-dropdown">add</span>: the new objects are added only where the model
+  is empty; the existing segmentation is kept.</li>
 </ul>
+</li>
+<li>To segment only part of the image, draw a ROI in the <a href="../roi/index.html">ROI panel</a> and check
+  <span class="widget widget-checkbox">Restrict to ROI</span>.</li>
+<li>Press <span class="widget widget-button">Segment</span>. Check the zoom and the area in the
+  dialog that opens, then press <span class="widget widget-button">Segment</span> in the dialog.
+  When the dataset has no model, choose in the dialog how many objects the new model can hold.</li>
+</ul>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<ul>
+<li>The result always goes to the model. An existing model must be a model for objects (65535 or
+  4294967295; for BigData 16383 or 1073741823); convert it with
+  <strong>Menu → Models → Convert type</strong>.</li>
+<li>The numbering of the objects starts again on every slice. When
+  <span class="widget widget-checkbox">3D objects</span> is checked in the Segmentation panel,
+  the numbers continue through the volume instead. On BigData the numbering starts again only
+  when <span class="widget widget-dropdown">replace</span> is used without a ROI.</li>
+<li>Undo works only after segmenting one slice of a dataset that is not BigData.</li>
+<li>When you cancel, the slices finished before are kept. On BigData the part of the current
+  slice processed before the cancel is kept as well.</li>
+</ul>
+</div>
 <h2 id="sam-settings">SAM settings<a class="headerlink" href="#sam-settings" title="Permanent link">&para;</a></h2>
 <p>Press <img src="images/icons_settings.jpg"> to open settings. </p>
 <p><a class="glightbox" data-title="Segment anything model settings" data-type="image" href="images/PanelsSegmentationSAM-settings.png"><img align="left" alt="Segment anything model settings" class="on-glb" src="images/PanelsSegmentationSAM-settings.png" width="300" /></a></p>

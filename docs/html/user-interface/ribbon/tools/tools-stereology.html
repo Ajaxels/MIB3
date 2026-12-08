@@ -5940,11 +5940,16 @@ Selects the unit system for all grid size and offset values.</p>
   <em>X offset</em> / <em>Y offset</em> position.</li>
 <li><span class="widget widget-edit">X offset</span> — horizontal offset of the first grid line from the image edge (non-centred mode only).</li>
 <li><span class="widget widget-edit">Y offset</span> — vertical offset of the first grid line from the image edge (non-centred mode only).</li>
-<li><span class="widget widget-edit">Grid extra thickness</span> — additional dilation (in pixels) applied to each grid line via a cross-shaped structuring element. Use <code>0</code> for a single-pixel grid.</li>
+<li>
+<p><span class="widget widget-edit">Grid extra thickness</span> — additional dilation (in pixels) applied to each grid line via a cross-shaped structuring element. Use <code>0</code> for a single-pixel grid.</p>
+</li>
+<li>
+<p><span class="widget widget-dropdown">Downsampling</span> - how the grid is drawn when the image is zoomed out. Select <code>Max pooling</code> to see every grid line at any zoom level; with <code>Nearest</code> some lines disappear when zoomed out. This is the same setting as <code>Ribbon → Home → Preferences → Colors and styles → Masks → Downsampling</code>.</p>
+</li>
 </ul>
-<div class="admonition warning">
-<p class="admonition-title">Warning</p>
-<p>When <em>Grid extra thickness</em> is <code>0</code>, the grid is only visible at ≥ 100% magnification. Increase it to see the grid at lower zoom levels.</p>
+<div class="admonition tip">
+<p class="admonition-title">Tip</p>
+<p>With <code>Max pooling</code> selected, a single-pixel grid (<em>Grid extra thickness</em> <code>0</code>) is visible at every zoom level.</p>
 </div>
 <div class="clear-float"></div>
 

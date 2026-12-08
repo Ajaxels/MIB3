@@ -486,6 +486,68 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             testCase.verifyEmpty(geometry.units);
         end
 
+        function amiraMeshReadsSlices_uncompressedImageOnly(testCase)
+            % a range is read by seeking: only an uncompressed binary image block allows it
+            inDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            volume = uint8(randi(255, 16, 12, 6));
+            plainFile = ImageConverterNativeZarrTest.writeAmiraVolume(inDir.Folder, 'plain.am', volume, 'binary');
+            rleFile = ImageConverterNativeZarrTest.writeAmiraVolume(inDir.Folder, 'rle.am', volume, 'binaryRLE');
+
+            testCase.verifyTrue(ImageConverter.amiraMeshReadsSlices(plainFile));
+            testCase.verifyFalse(ImageConverter.amiraMeshReadsSlices(rleFile), 'an HxByteRLE block cannot be seeked');
+            testCase.verifyFalse(ImageConverter.amiraMeshReadsSlices(fullfile(inDir.Folder, 'missing.am')));
+        end
+
+        function readAmiraMeshSlices_returnsTheRange(testCase)
+            inDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            volume = uint16(randi(65535, 16, 12, 7));
+            amFile = ImageConverterNativeZarrTest.writeAmiraVolume(inDir.Folder, 'volume.am', volume, 'binary');
+            [loader, loaderOptions] = ImageConverterNativeZarrTest.amiraLoader();
+
+            for range = {[1 1], [3 5], [7 7], [1 7]}
+                first = range{1}(1); last = range{1}(2);
+                block = ImageConverter.readAmiraMeshSlices(loader, amFile, first, last, loaderOptions);
+                testCase.verifyEqual(block, permute(volume(:, :, first:last), [1 2 4 3]), ...
+                    sprintf('slices %d-%d', first, last));
+            end
+        end
+
+    end
+
+    methods (Test, TestTags = {'Integration'})
+
+        function nativeZarr3_amiraVolumeReadInParts_equalsSource(testCase)
+            % an uncompressed .am volume is read slab by slab, never whole, and the store equals it
+            inDir  = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            outDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            volume = uint8(randi(255, 20, 14, 11));   % 11 slices: the last slab is partial
+            ImageConverterNativeZarrTest.writeAmiraVolume(inDir.Folder, 'volume.am', volume, 'binary');
+            [loader, loaderOptions] = ImageConverterNativeZarrTest.amiraLoader();
+            ds = imageDatastore(inDir.Folder, 'FileExtensions', '.am', ...
+                'ReadFcn', @(filename) error('test:wholeRead', 'The file was read whole: %s', filename));
+            converterOptions = struct( ...
+                'fileDepthFcn', @(filename) ImageConverter.readDepthWithLoader(loader, filename, loaderOptions), ...
+                'rangeReader', struct('canRead', @ImageConverter.amiraMeshReadsSlices, ...
+                    'read', @(filename, first, last) ImageConverter.readAmiraMeshSlices(loader, filename, first, last, loaderOptions)));
+
+            BatchOpt = struct();
+            BatchOpt.OutputDirectory        = fullfile(outDir.Folder, 'out.zarr3');
+            BatchOpt.ZarrImageType          = {'image'};
+            BatchOpt.ZarrChunkSizes         = '8, 8, 4, 1, 1';   % x,y,z,c,t
+            BatchOpt.ZarrUseSharding        = false;
+            BatchOpt.ZarrShardXFactorsXYZ   = '2, 2, 1, 1, 1';
+            BatchOpt.ZarrCompression        = {'zstd'};
+            BatchOpt.ZarrVoxelSizeXYZ       = '1, 1, 1';
+            BatchOpt.ZarrUnits              = {'micrometers'};
+            BatchOpt.ZarrBBShiftsXYZ        = '0, 0, 0';
+            BatchOpt.ZarrDownsampleLimitXYZ = '8, 8, 4';
+
+            fnOut = ImageConverter.convertToZarr3Native(ds, BatchOpt, converterOptions);
+
+            testCase.verifyEqual(io.zarr.Group(fnOut).openArray('0').read(), volume, ...
+                'level 0 must equal the volume read in slabs');
+        end
+
     end
 
     methods (Static, Access = private)
@@ -500,6 +562,20 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             vars.modelType = 255;
             modelFile = fullfile(folder, 'Labels_test.model');
             save(modelFile, '-struct', 'vars', '-mat', '-v7.3');
+        end
+
+        function amFile = writeAmiraVolume(folder, name, volume, compression)
+            % an AmiraMesh volume [H W D], 'binary' or 'binaryRLE'
+            amFile = fullfile(folder, name);
+            io.AmiraMesh.bitmap2amiraMesh(amFile, volume, [], ...
+                struct('overwrite', 1, 'showWaitbar', false, 'verbose', false, 'compression', compression));
+        end
+
+        function [loader, loaderOptions] = amiraLoader()
+            % the loader ImageConverter.createImageDatastore resolves for the 'am' extension
+            loaderOptions = struct('waitbar', false, 'silentMode', true, 'verbose', false);
+            registry = io.ExtensionRegistryLoad();
+            loader = io.LoaderFactory.create(registry.resolveLoader('file.am', 'Standard', 'Default'), loaderOptions);
         end
 
         function ds = modelDatastore(folder)

@@ -291,6 +291,22 @@ else
         SAM2.linksFile = answer{4};
     end
 
+    % the mask generator of the automatic mode is built once with these settings
+    % (segmentationSAM2), so a change must rebuild it on the next run
+    automaticFields = {'min_mask_region_area', 'points_per_side', 'points_per_batch', 'pred_iou_thresh', ...
+        'stability_score_thresh', 'stability_score_offset', 'crop_n_layers', 'box_nms_thresh', ...
+        'crop_n_points_downscale_factor', 'use_m2m'};
+    previousSAM2 = obj.mibModel.preferences.SegmTools.SAM2;
+    if ~isempty(obj.mibModel.pythonEnv) && ...
+            any(cellfun(@(field) ~isequal(previousSAM2.(field), SAM2.(field)), automaticFields))
+        try
+            pyrun('predictorMasks = 0');
+        catch
+            % the Python process is gone: everything is initialized again on the next run
+            obj.mibModel.pythonEnv = [];
+        end
+    end
+
     % update SAM2 settings
     obj.mibModel.preferences.SegmTools.SAM2 = SAM2;
 

@@ -509,6 +509,31 @@ classdef MibBigDataLevelMapTest < matlab.unittest.TestCase
                 'core:MibBigDataLabels:levelFactors');
         end
 
+        function sideViewsScaleZByItsOwnLevelFactor(testCase)
+            % A level that halves XY but not Z ([2 2 1]): in ZX and YZ the Z screen axis is
+            % scaled by the Z factor of the level, as the image reader does. Before
+            % 2026-12-08 both screen axes took the XY factor, so at magFactor 2 the 8
+            % slices stayed 8 pixels long and the overlay did not match the image.
+            pyramid = struct();
+            pyramid.axisOrder         = 'yxz';
+            pyramid.levelImageSizes   = [64 64 8; 32 32 8];
+            pyramid.levelScaleFactors = [1 1 1; 2 2 1];
+            pyramid.chunkSizes        = {[32 32 8], [32 32 8]};
+            meta = core.MibImage.initializeImgInfo('Height', 64, 'Width', 64, 'Depth', 8, 'Time', 1, 'Colors', 1);
+            storePath = [tempname '_sideviews.zarr3'];
+            lb = core.MibBigDataLabels([], meta);
+            lb.createStore([64 64 8], storePath, pyramid);
+            testCase.addTeardown(@() MibBigDataLevelMapTest.removeStore(storePath));
+            testCase.addTeardown(@() MibBigDataLevelMapTest.closeQuietly(lb));   % runs first (LIFO)
+
+            % ZX: rows = Z 1-8, columns = X 1-64, slice Y 10
+            zx = lb.getData63('labels', 1, [], struct('magFactor', 2, 'y', [1 8], 'x', [1 64], 'z', [10 10]));
+            testCase.verifyEqual(size(zx, 1, 2), [4 32], 'ZX at magFactor 2: 8 slices on 4 rows');
+            % YZ: rows = Y 1-64, columns = Z 1-8, slice X 10
+            yz = lb.getData63('labels', 2, [], struct('magFactor', 2, 'y', [1 64], 'x', [1 8], 'z', [10 10]));
+            testCase.verifyEqual(size(yz, 1, 2), [32 4], 'YZ at magFactor 2: 8 slices on 4 columns');
+        end
+
     end
 
     methods (Access = private)

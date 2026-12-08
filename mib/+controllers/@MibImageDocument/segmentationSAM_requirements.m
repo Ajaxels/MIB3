@@ -173,7 +173,10 @@ try
     if checkpointExists == 0
         stepIndex = stepIndex + 1;
         message = sprintf('Checkpoint %s (%d/%d)', checkpointFilename, stepIndex, numFiles);
-        [~, cancelled] = core.DownloadProgressMonitor.download({checkpointLink, checkpointLink2}, wb, message, ...
+        % drop an empty mirror link (e.g. micro-sam2 models have no copy on mib.helsinki.fi)
+        checkpointLinks = {checkpointLink, checkpointLink2};
+        checkpointLinks = checkpointLinks(~cellfun(@isempty, checkpointLinks));
+        [~, cancelled] = core.DownloadProgressMonitor.download(checkpointLinks, wb, message, ...
             fullfile(deepMibDir, checkpointFilename));
         if cancelled; delete(wb); return; end
         fprintf('The checkpoint file %s was downloaded to %s\n', checkpointFilename, deepMibDir);

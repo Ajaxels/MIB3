@@ -155,6 +155,7 @@ Prefs.Styles.Contour.ThicknessMethodMasks = 'inwards';  % mode for making the th
 
 Prefs.Styles.Labels.ShowAsContours = false;  % show labels as contours, when false as filled shapes
 Prefs.Styles.Masks.ShowAsContours = true;  % show masks as contours, when false as filled shapes
+Prefs.Styles.Masks.Downsampling = 'nearest';  % mask shown zoomed out: 'nearest' or 'max' (max pooling, thin lines stay visible)
 
 %% ----------- BACKUP AND UNDO PANEL -----------
 
