@@ -35,8 +35,18 @@ function [newOffsetYX, score, confident, debugInfo] = localCorrelate(tileA, tile
 %     - ``.colorChannel`` - [double|char] channel / ``'max'`` (default: ``1``)
 %     - ``.subpixel`` - [logical] parabolic peak refinement (default: ``true``)
 %     - ``.minPeak`` - [double] minimum peak NCC for confidence (default: ``0.5``)
-%     - ``.minProminence`` - [double] minimum peak − second-peak separation
-%       (second peak sampled outside a 5-px exclusion zone; default: ``0.05``)
+%     - ``.minProminence`` - [double] minimum peak - second-peak separation
+%       (default: ``0.05``). The second peak is the best NCC outside the
+%       *hill* of the peak: the positions 8-connected to it that score at
+%       least ``peak - minProminence``, grown by 5 px. The zone thus scales
+%       with the peak width; a fixed 5 px zone counted the slope of a broad
+%       peak (smooth EM, ROI 270: NCC 0.926 -> 0.911 at 6 px, 0.872 at 10 px)
+%       as a rival and refused a correct match. A separate peak of nearly
+%       the same height (repetitive content) lies outside the hill and still
+%       fails the test. A hill that is a ridge - over 5 px long and more than
+%       3x longer than wide (second moments of its pixels) - is refused as
+%       ``'elongated-peak'``: along a line, edge or stripe the match slides
+%       and its position there is unknown
 %     - ``.smoothSigma`` - [double] sigma of the Gaussian blur of the fallback
 %       match; ``0`` disables the fallback (default: ``1``). The raw template
 %       and search crop are matched first; only when that match is not
@@ -55,7 +65,7 @@ function [newOffsetYX, score, confident, debugInfo] = localCorrelate(tileA, tile
 %   - **debugInfo** - [struct] ``.secondPeak``, ``.templateBBox`` /
 %     ``.searchBBox`` (``[rowStart rowEnd; colStart colEnd]``), ``.reason``
 %     (why not confident: ``''`` | ``'roi-too-small'`` | ``'flat-template'`` |
-%     ``'search-too-small'`` | ``'weak-peak'``), ``.smoothSigma`` (sigma of the
+%     ``'search-too-small'`` | ``'weak-peak'`` | ``'elongated-peak'``), ``.smoothSigma`` (sigma of the
 %     reported match: ``0`` = raw crops, ``options.smoothSigma`` = the blurred
 %     fallback, ``NaN`` = no match ran). When neither match is confident, the
 %     reported ``score``/``.secondPeak`` are those of the last attempt.
@@ -138,23 +148,31 @@ for sigma = sigmaList
     [peakRow, peakCol] = ind2sub(size(validMap), peakIdx);
     score = double(peak);
 
-    % Second peak outside a 5-px exclusion zone - ambiguity guard against
+    % Second peak outside the hill of the first - ambiguity guard against
     % repetitive content (the very failure mode the inspector exists to fix).
+    % The hill is every position connected to the peak that scores within
+    % minProminence of it, grown by 5 px: a broad peak (smooth image, large
+    % ROI) does not count its own slope as a rival, while a separate peak
+    % of nearly the same height is still outside the hill
     exclusion = 5;
+    hill = bwselect(validMap >= score - options.minProminence, peakCol, peakRow, 8);
+    elongated = isElongated(hill, exclusion);
     maskedMap = validMap;
-    maskedRows = max(1, peakRow - exclusion):min(size(validMap, 1), peakRow + exclusion);
-    maskedCols = max(1, peakCol - exclusion):min(size(validMap, 2), peakCol + exclusion);
-    maskedMap(maskedRows, maskedCols) = -Inf;
+    maskedMap(imdilate(hill, true(2 * exclusion + 1))) = -Inf;
     secondPeak = max(maskedMap(:));
     if ~isfinite(secondPeak); secondPeak = -1; end
     debugInfo.secondPeak = double(secondPeak);
     debugInfo.smoothSigma = sigma;
 
-    if score >= options.minPeak && (score - secondPeak) >= options.minProminence; break; end
+    if score >= options.minPeak && (score - secondPeak) >= options.minProminence && ~elongated; break; end
 end
 
 if score < options.minPeak || (score - secondPeak) < options.minProminence
     debugInfo.reason = 'weak-peak';
+    return;
+end
+if elongated
+    debugInfo.reason = 'elongated-peak';
     return;
 end
 
@@ -171,6 +189,21 @@ templateTopLeftInB = [searchRows(1) + refinedRow - 1, searchCols(1) + refinedCol
 % A(r, c) == B(r - dy, c - dx)  =>  [dy dx] = A top-left - B top-left.
 newOffsetYX = [templateRows(1), templateCols(1)] - templateTopLeftInB;
 confident = true;
+end
+
+% =====================================================================
+function elongated = isElongated(hill, exclusion)
+% ISELONGATED - true when the hill of the NCC peak is a ridge: longer than
+% the exclusion zone and over 3x longer than wide (second moments of its
+% pixels). Along a ridge the match slides (a line, an edge, stripes), so its
+% position there is unknown however high the peak is.
+[rows, cols] = find(hill);
+elongated = false;
+if numel(rows) < 3; return; end
+spread = sort(eig(cov([rows, cols])), 'descend');
+lengthAlong = 2 * sqrt(max(spread(1), 0));    % about the half length of the hill
+widthAcross = 2 * sqrt(max(spread(2), 0));
+elongated = lengthAlong > exclusion && lengthAlong > 3 * max(widthAcross, 1);
 end
 
 % =====================================================================

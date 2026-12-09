@@ -233,6 +233,41 @@ classdef StitchInspectorTest < matlab.unittest.TestCase
             testCase.verifyFalse(confident, ...
                 sprintf('periodic content must not pass the prominence gate (reason: %s)', debugInfo.reason));
         end
+
+        function localCorrelate_broadPeakNotAmbiguous(testCase)
+            % Smooth content, large ROI and 40% of fine detail that differs
+            % between the crops (as between two sections): the NCC peak is
+            % broad, and with the old fixed 5 px zone its own slope scored
+            % within minProminence of the top and the correct match was
+            % refused. The zone now covers the hill of the peak.
+            stream = RandStream('twister', 'Seed', 3);
+            base = imgaussfilt(randn(stream, 500, 500, 'single'), 12);
+            base = 200 * (base - min(base(:))) / (max(base(:)) - min(base(:)));
+            other = imgaussfilt(randn(stream, 500, 500, 'single'), 2);
+            other = 200 * (other - min(other(:))) / (max(other(:)) - min(other(:)));
+            moving = 0.6 * base + 0.4 * other;
+            trueOffsetYX = [2, 1];
+            [newOffsetYX, score, confident, debugInfo] = utils.stitch.localCorrelate( ...
+                base(1:400, 1:400), moving(3:402, 2:401), [200, 200], [0, 0], ...
+                struct('roiSize', 256, 'searchRadius', 128));
+            testCase.verifyTrue(confident, sprintf('a broad single peak must pass (reason: %s, peak %.3f, second %.3f)', ...
+                debugInfo.reason, score, debugInfo.secondPeak));
+            testCase.verifyEqual(newOffsetYX, trueOffsetYX, 'AbsTol', 0.5);
+        end
+
+        function localCorrelate_lineIsElongatedPeak(testCase)
+            % A single straight line: the match slides along it, so the
+            % hill of the peak is a ridge and the position along it is
+            % unknown - refused, however high the peak.
+            [cols, rows] = meshgrid(1:300, 1:300);
+            line = single(20 + 200 * exp(-((cols - rows) / 3).^2));
+            currentOffsetYX = [0, 0];
+            [newOffsetYX, ~, confident, debugInfo] = utils.stitch.localCorrelate( ...
+                line, line, [150, 150], currentOffsetYX);
+            testCase.verifyFalse(confident);
+            testCase.verifyEqual(debugInfo.reason, 'elongated-peak');
+            testCase.verifyEqual(newOffsetYX, currentOffsetYX);
+        end
     end
 
     % =================================================================

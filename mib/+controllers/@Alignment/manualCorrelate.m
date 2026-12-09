@@ -44,7 +44,14 @@ function manualCorrelate(obj, clickXY)
 % cannot move the point and changes nothing. Repeated Shift+clicks refine the
 % result. In ``translation`` the shift is rounded to whole pixels. A match that
 % is not confident changes nothing and the status line says why, as in the
-% inspector. The previous state goes to the Ctrl+Z history.
+% inspector. The minimum peak is the ``localCorrelate`` default (0.5); the
+% required lead of the peak over the best value outside its own hill is
+% ``obj.manualSettings.minProminence`` (the correlation threshold of the
+% settings dialog, ``0`` = off; see ``minProminence`` of
+% :func:`utils.stitch.localCorrelate`). A peak of 0.5 or more that fails only
+% that lead is reported as ambiguous, with both values, and points to the
+% setting; a ridge-shaped peak (``'elongated-peak'``) asks for a corner or a
+% spot. The previous state goes to the Ctrl+Z history.
 %
 % Input Arguments:
 %   - **clickXY** - [1x2 double] click ``[x y]`` in reference data coordinates
@@ -54,7 +61,8 @@ function manualCorrelate(obj, clickXY)
 
 if isempty(obj.manual); return; end
 z = obj.manual.z;
-options = struct('roiSize', obj.manualSettings.roiSize, 'searchRadius', obj.manualSettings.searchRadius);
+options = struct('roiSize', obj.manualSettings.roiSize, 'searchRadius', obj.manualSettings.searchRadius, ...
+    'minProminence', obj.manualSettings.minProminence);
 if options.searchRadius <= 0
     options.searchRadius = ceil(options.roiSize / 2);
 end
@@ -106,8 +114,18 @@ clickLocal = [(clickXY(1) - refEdges(1)) / scaleXY(1) + 0.5, (clickXY(2) - refEd
 [offsetYX, score, confident, debugInfo] = utils.stitch.localCorrelate(refCrop, movCrop, clickLocal, [0 0], options);
 
 if ~confident
-    obj.manual.message = sprintf(['No confident match at the click (%s, peak %.2f) - nothing changed. ' ...
-        'Try a more distinctive spot, a larger ROI or a wider search.'], debugInfo.reason, score);
+    if strcmp(debugInfo.reason, 'weak-peak') && score >= 0.5
+        % the peak is high but another position scores almost as well
+        obj.manual.message = sprintf(['Ambiguous match: NCC %.2f, another position %.2f (difference under %.2f) - ' ...
+            'nothing changed. Lower the correlation threshold in the settings, or Shift+click a more distinctive spot.'], ...
+            score, debugInfo.secondPeak, options.minProminence);
+    elseif strcmp(debugInfo.reason, 'elongated-peak')
+        obj.manual.message = sprintf(['The match can slide along a line or an edge under the click (NCC %.2f) - ' ...
+            'nothing changed. Shift+click a corner or a small distinct spot.'], score);
+    else
+        obj.manual.message = sprintf(['No confident match at the click (%s, peak %.2f) - nothing changed. ' ...
+            'Try a more distinctive spot, a larger ROI or a wider search.'], debugInfo.reason, score);
+    end
     obj.manualRender(false);
     return;
 end

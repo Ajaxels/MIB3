@@ -198,7 +198,8 @@ Other keys while aligning:
 
 While aligning, the <span class="widget widget-button">Close</span> button reads <span class="widget widget-button">Cancel</span>: it ends the manual alignment without changing the dataset, as do selecting another algorithm and closing the window.
 
-With **Manual** selected, the <span class="widget widget-button">Preview</span> button of the feature-based modes becomes a settings button :octicons-gear-16:. It sets the size of the area compared by ++shift++ + <mouse class="left"></mouse>, how far the match is searched (the largest shift one click can make; `0` = half of the area size) and the overlay colours (green/magenta or grey).
+With **Manual** selected, the <span class="widget widget-button">Preview</span> button of the feature-based modes becomes a settings button :octicons-gear-16:. It sets the size of the area compared by ++shift++ + <mouse class="left"></mouse>, how far the match is searched (the largest shift one click can make; `0` = half of the area size), the correlation threshold and the overlay colours (green/magenta or grey).
+If ++shift++ + <mouse class="left"></mouse> reports an *ambiguous match* on a spot that clearly matches, lower the **correlation threshold** (for example to `0.01`), or set it to `0` to switch the check off. The threshold is how much better the best match must be than any other position. If a click then snaps the slice to a wrong position, press ++ctrl+z++.
 MIB remembers these settings until it is closed.
 
 ### Drift correction

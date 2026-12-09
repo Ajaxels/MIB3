@@ -31,7 +31,7 @@ classdef Alignment < handle
         bigDataPyramid  % cached pyramid struct of the active BigData image (levelImageSizes/levelScaleFactors/...)
         mibController   % handle to MibController; needed by the Manual mode, which works in the image view ([] in batch mode)
         manual          % state of the Manual mode session, see :meth:`Manual_Alignment`; [] when no session runs
-        manualSettings  % settings of the Manual mode: .roiSize, .searchRadius (0 = half of roiSize), .overlayMode; kept in sessionSettings.Alignment.Manual
+        manualSettings  % settings of the Manual mode: .roiSize, .searchRadius (0 = half of roiSize), .minProminence, .overlayMode; kept in sessionSettings.Alignment.Manual
         previewButtonDefaults % .Icon / .Tooltip of previewFeaturesBtn from the mlapp; the Manual mode swaps them for its settings button
     end
 
@@ -158,7 +158,7 @@ classdef Alignment < handle
                 obj.mibController = varargin{1};
             end
             % Manual mode settings: last values of this MIB session, see manualSettingsDlg
-            obj.manualSettings = struct('roiSize', 128, 'searchRadius', 0, 'overlayMode', 'Falsecolor');
+            obj.manualSettings = struct('roiSize', 128, 'searchRadius', 0, 'minProminence', 0.05, 'overlayMode', 'Falsecolor');
             if isfield(obj.mibModel.sessionSettings, 'Alignment') && isstruct(obj.mibModel.sessionSettings.Alignment) && ...
                     isfield(obj.mibModel.sessionSettings.Alignment, 'Manual') && isstruct(obj.mibModel.sessionSettings.Alignment.Manual)
                 storedSettings = obj.mibModel.sessionSettings.Alignment.Manual;
