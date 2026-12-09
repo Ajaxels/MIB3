@@ -43,25 +43,59 @@ function segmentationObjectPicker(obj, yxzCoordinate, modifier)
 if obj.mibModel.disableSegmentation; return; end
 
 id = obj.mibModel.getActiveId();
+switch3d = obj.mibModel.applySegmentationIn3D;
 
-% Object Picker is not supported for BigData datasets. Its sub-modes rely on
-% whole-volume object statistics held in memory (maskStats) and on
-% getPixelIdxList/setPixelIdxList, which index the in-memory model array - empty
-% for a disk-backed BigData model. The ROI/Click paths also mix full-res click
-% coordinates with display-resolution reads. Guard it with a clear message until
-% an out-of-core implementation is available.
-if obj.mibModel.I{id}.datasetType(1) == 'B'
-    dlgOpt.MsgBoxOnly = true;
-    dlgOpt.Icon = 'puffin_warning';
-    dlgOpt.WindowStyle = 'modal';
-    dlgOpt.HeaderLines = 2;
-    header = sprintf('Object Picker is not available for BigData datasets!\nUse another segmentation tool (e.g. Brush, Region Growing).');
-    utils.dlgs.inputUniversalDlg(obj.view.gui, header, {}, {}, 'Object Picker not supported', dlgOpt);
-    return;
+% get the sub-tool from lassoType dropdown
+segmHandles = obj.mibController.cSegmentation.handles;
+subTool = segmHandles.lassoType.Value;
+
+% BigData: 2D only, and only these modes; all read and write at FULL resolution
+% (magFactor = 1): getData2D otherwise returns the displayed pyramid level while
+% the click/ROI coordinates are full-res, and a selection written at a coarse
+% level would overwrite the finer levels with a blocky copy.
+%  - Click and Mask within Selection read the whole current slice, as Magic Wand
+%    with radius 0 does; a whole full-res slice of a gigapixel slide is large,
+%    hence the non-blocking utils.warnLargeFullResRead.
+%  - Lasso, Rectangle, Ellipse and Polyline, in the XY orientation, follow
+%    segmentationLasso: the ROI vertices are converted to full-res data
+%    coordinates, rasterised onto a canvas of the ROI bounding box, and only that
+%    box is read, backed up and written, so the cost scales with the ROI and not
+%    with the slide.
+% Still blocked:
+%  - 3D (and Shift + Mask within Selection, which works on the volume): the Click
+%    mode needs whole-volume object statistics (maskStats) and
+%    getPixelIdxList/setPixelIdxList, which index the in-memory model array -
+%    empty for a disk-backed BigData model;
+%  - the ROI modes in the ZX/ZY orientations: the Standard path rasterises the
+%    ROI on the displayed image, which is not the full-res slice of a pyramidal
+%    dataset.
+isBigData = obj.mibModel.I{id}.datasetType(1) == 'B';
+isBigDataRoi = isBigData && ismember(subTool, {'Lasso', 'Rectangle', 'Ellipse', 'Polyline'});
+if isBigData
+    shiftPressed = (iscell(modifier) && any(strcmp(modifier, 'shift'))) || (ischar(modifier) && strcmp(modifier, 'shift'));
+    useVolume = switch3d || (strcmp(subTool, 'Mask within Selection') && shiftPressed);
+    supportedMode = ismember(subTool, {'Click', 'Mask within Selection'}) || ...
+        (isBigDataRoi && obj.mibModel.I{id}.orientation == 3);
+    if useVolume || ~supportedMode
+        dlgOpt.MsgBoxOnly = true;
+        dlgOpt.Icon = 'puffin_warning';
+        dlgOpt.WindowStyle = 'modal';
+        dlgOpt.HeaderLines = 3;
+        header = sprintf(['On BigData datasets Object Picker works only in 2D;\n' ...
+            'Lasso, Rectangle, Ellipse and Polyline only in the XY orientation.\n' ...
+            'For other cases use another segmentation tool (e.g. Brush, Magic Wand).']);
+        utils.dlgs.inputUniversalDlg(obj.view.gui, header, {}, {}, 'Object Picker on BigData', dlgOpt);
+        return;
+    end
 end
 
-switch3d = obj.mibModel.applySegmentationIn3D;
 options.blockModeSwitch = obj.mibModel.I{id}.blockModeSwitch;
+if isBigData
+    options.magFactor = 1;   % full resolution, see above
+    if ~isBigDataRoi    % the ROI modes read only the ROI bounding box
+        utils.warnLargeFullResRead(obj.mibModel.I{id}.image.height, obj.mibModel.I{id}.image.width);
+    end
+end
 
 % determine whether to pick from mask or model
 colchannel = obj.mibModel.I{id}.getSelectedMaterialIndex();
@@ -101,10 +135,6 @@ end
 
 [axesX, axesY] = obj.mibModel.getAxesLimits();
 orientation = obj.mibModel.I{id}.orientation;
-
-% get the sub-tool from lassoType dropdown
-segmHandles = obj.mibController.cSegmentation.handles;
-subTool = segmHandles.lassoType.Value;
 
 % update modifier for ROI-based modes from lassoMode dropdown
 if ismember(subTool, {'Lasso', 'Rectangle', 'Ellipse', 'Polyline'})
@@ -210,8 +240,12 @@ switch subTool
             end
         else
             % 2D click mode
-            obj.mibModel.backup('selection', 0);
             options.id = id;
+            if isBigData
+                obj.mibModel.backup('selection', 0, options);   % at full resolution, as the write
+            else
+                obj.mibModel.backup('selection', 0);
+            end
             if strcmp(type, 'labels') && obj.mibModel.I{id}.restrictSelectionToMaterial
                 selarea = cell2mat(obj.mibModel.getData2D(type, [], [], colchannel, options));
             elseif strcmp(type, 'labels')
@@ -228,41 +262,65 @@ switch subTool
 
     case {'Lasso', 'Rectangle', 'Ellipse', 'Polyline'}
         % ROI-based object picking
-        [selected_mask, cancelled] = drawROIAndCreateMask(obj, subTool);
-        if cancelled; return; end
-
-        options.blockModeSwitch = 1;
-        options.id = id;
-        currMask = cell2mat(obj.mibModel.getData2D(type, [], [], colchannel, options));
-        selected_mask = imresize(selected_mask, [size(currMask, 1), size(currMask, 2)], 'method', 'nearest');
-
-        CC = regionprops(selected_mask, 'BoundingBox');
-        if isempty(CC); return; end
-        bb = CC.BoundingBox;
-        bb(1) = bb(1) + max([1, ceil(axesX(1))]) - 1;
-        bb(2) = bb(2) + max([1, ceil(axesY(1))]) - 1;
-
-        if orientation == 3      % XY
-            backupOptions.y = [ceil(bb(2)), ceil(bb(2))+floor(bb(4))-1];
-            backupOptions.x = [ceil(bb(1)), ceil(bb(1))+floor(bb(3))-1];
-        elseif orientation == 1  % ZX: horizontal X, vertical Z
-            backupOptions.x = [ceil(bb(1)), ceil(bb(1))+floor(bb(3))-1];
-            backupOptions.z = [ceil(bb(2)), ceil(bb(2))+floor(bb(4))-1];
-        elseif orientation == 2  % ZY
-            backupOptions.y = [ceil(bb(2)), ceil(bb(2))+floor(bb(4))-1];
-            backupOptions.z = [ceil(bb(1)), ceil(bb(1))+floor(bb(3))-1];
-        end
-
-        if switch3d
-            obj.mibModel.backup('selection', 1, backupOptions);
-            maskDataset = cell2mat(obj.mibModel.getData3D(type, [], [], colchannel, options));
-            selarea = zeros(size(maskDataset), 'uint8');
-            for layer_id = 1:size(selarea, 3)
-                selarea(:,:,layer_id) = bitand(selected_mask, maskDataset(:,:,layer_id));
-            end
+        if isBigDataRoi
+            % full-res ROI bounding box only, see the BigData note at the top
+            [~, cancelled, dataX, dataY] = drawROIAndCreateMask(obj, subTool);
+            if cancelled; return; end
+            imageWidth = obj.mibModel.I{id}.image.width;
+            imageHeight = obj.mibModel.I{id}.image.height;
+            xMin = max(1, floor(min(dataX)));  xMax = min(imageWidth, ceil(max(dataX)));
+            yMin = max(1, floor(min(dataY)));  yMax = min(imageHeight, ceil(max(dataY)));
+            if xMax < xMin || yMax < yMin; return; end   % ROI entirely outside the image
+            options.blockModeSwitch = 0;
+            options.x = [xMin, xMax];
+            options.y = [yMin, yMax];
+            options.id = id;
+            obj.mibModel.backup('selection', 0, options);   % the bounding box, at full resolution
+            roiMask = poly2mask(double(dataX) - xMin + 1, double(dataY) - yMin + 1, ...
+                yMax - yMin + 1, xMax - xMin + 1);
+            currMask = cell2mat(obj.mibModel.getData2D(type, [], [], colchannel, options));
+            % '> 0': with all materials requested (colchannel = []) currMask holds
+            % material indices, which bitand with a 0/1 mask would get wrong
+            selarea = uint8(roiMask & currMask > 0);
+            % the restrictions and the write below use the same options window
+            % (switch3d is false here)
         else
-            obj.mibModel.backup('selection', 0);
-            selarea = bitand(selected_mask, currMask);
+            [selected_mask, cancelled] = drawROIAndCreateMask(obj, subTool);
+            if cancelled; return; end
+
+            options.blockModeSwitch = 1;
+            options.id = id;
+            currMask = cell2mat(obj.mibModel.getData2D(type, [], [], colchannel, options));
+            selected_mask = imresize(selected_mask, [size(currMask, 1), size(currMask, 2)], 'method', 'nearest');
+
+            CC = regionprops(selected_mask, 'BoundingBox');
+            if isempty(CC); return; end
+            bb = CC.BoundingBox;
+            bb(1) = bb(1) + max([1, ceil(axesX(1))]) - 1;
+            bb(2) = bb(2) + max([1, ceil(axesY(1))]) - 1;
+
+            if orientation == 3      % XY
+                backupOptions.y = [ceil(bb(2)), ceil(bb(2))+floor(bb(4))-1];
+                backupOptions.x = [ceil(bb(1)), ceil(bb(1))+floor(bb(3))-1];
+            elseif orientation == 1  % ZX: horizontal X, vertical Z
+                backupOptions.x = [ceil(bb(1)), ceil(bb(1))+floor(bb(3))-1];
+                backupOptions.z = [ceil(bb(2)), ceil(bb(2))+floor(bb(4))-1];
+            elseif orientation == 2  % ZY
+                backupOptions.y = [ceil(bb(2)), ceil(bb(2))+floor(bb(4))-1];
+                backupOptions.z = [ceil(bb(1)), ceil(bb(1))+floor(bb(3))-1];
+            end
+
+            if switch3d
+                obj.mibModel.backup('selection', 1, backupOptions);
+                maskDataset = cell2mat(obj.mibModel.getData3D(type, [], [], colchannel, options));
+                selarea = zeros(size(maskDataset), 'uint8');
+                for layer_id = 1:size(selarea, 3)
+                    selarea(:,:,layer_id) = bitand(selected_mask, maskDataset(:,:,layer_id));
+                end
+            else
+                obj.mibModel.backup('selection', 0);
+                selarea = bitand(selected_mask, currMask);
+            end
         end
 
     case 'Mask within Selection'
@@ -275,7 +333,11 @@ switch subTool
             sel = cell2mat(obj.mibModel.getData3D('selection', [], 3, [], options));
             obj.mibModel.setData3D(bitand(mask, sel), 'selection', [], 3, [], options);
         else
-            obj.mibModel.backup('selection', 0);
+            if isBigData
+                obj.mibModel.backup('selection', 0, options);   % at full resolution, as the write
+            else
+                obj.mibModel.backup('selection', 0);
+            end
             currMask = cell2mat(obj.mibModel.getData2D(type, [], [], colchannel, options));
             currSelection = cell2mat(obj.mibModel.getData2D('selection', [], [], [], options));
             obj.mibModel.setData2D(bitand(currMask, currSelection), 'selection', [], [], [], options);
@@ -350,11 +412,12 @@ notify(obj.mibModel, 'UpdateUserScore');
 end
 
 %% Local helper: draw ROI interactively and return a binary mask
-function [selected_mask, cancelled] = drawROIAndCreateMask(obj, subTool)
+function [selected_mask, cancelled, dataX, dataY] = drawROIAndCreateMask(obj, subTool)
 % DRAWROIANDCREATEMASK - Draw an interactive ROI on the image axes and return the binary mask.
 %
 % Syntax:
 %   function [selected_mask, cancelled] = drawROIAndCreateMask(obj, subTool)
+%   function [selected_mask, cancelled, dataX, dataY] = drawROIAndCreateMask(obj, subTool)
 %
 % Input Arguments:
 %   - **subTool** - char, one of 'Lasso', 'Rectangle', 'Ellipse', 'Polyline'
@@ -362,10 +425,17 @@ function [selected_mask, cancelled] = drawROIAndCreateMask(obj, subTool)
 % Output Arguments:
 %   - **selected_mask** - uint8 binary mask (size of displayed image)
 %   - **cancelled** - logical, true if the user cancelled
+%   - **dataX**, **dataY** - *(optional)* [column vectors] ROI vertices in
+%     full-resolution data coordinates of the current slice
+%     (``convertMouseToDataCoordinates(..., 'shown')``), as segmentationLasso
+%     takes them: the four corners of a rectangle, ``roi.Vertices`` of an
+%     ellipse, ``roi.Position`` otherwise. Computed only when requested.
 %
 
 cancelled = true;
 selected_mask = [];
+dataX = [];
+dataY = [];
 
 hFig = obj.UIFigure;
 axH = obj.handles.imViewAxes;
@@ -402,6 +472,21 @@ if ~isvalid(roi)
 end
 
 try
+    if nargout > 2
+        switch subTool
+            case 'Rectangle'
+                position = roi.Position;
+                verticesX = [position(1); position(1)+position(3); position(1)+position(3); position(1)];
+                verticesY = [position(2); position(2); position(2)+position(4); position(2)+position(4)];
+            case 'Ellipse'
+                verticesX = roi.Vertices(:, 1);
+                verticesY = roi.Vertices(:, 2);
+            otherwise   % Lasso, Polyline
+                verticesX = roi.Position(:, 1);
+                verticesY = roi.Position(:, 2);
+        end
+        [dataX, dataY] = obj.mibModel.convertMouseToDataCoordinates(verticesX, verticesY, 'shown');
+    end
     selected_mask = uint8(createMask(roi, obj.imageHandle));
 catch
     delete(roi);

@@ -103,10 +103,16 @@ if strcmp(hWidget.Value, 'BigData') && ~strcmp(convDs.datasetType, 'BigData') &&
     zOpt = io.savers.Zarr3Saver.optionsDialog(obj.view.gui, obj.mibModel.mibPath, false, datasetInfo);
     if isempty(zOpt); hWidget.Value = hData.PreviousValue; return; end   % cancelled settings
 
-    wb = uiprogressdlg(obj.view.gui, 'Title', 'Convert to BigData', ...
-        'Message', 'Writing OME-Zarr v3 pyramid, please wait...', 'Indeterminate', 'on');
+    zOpt.ParentFigure = obj.view.gui;   % the saver shows a progress dialog with Cancel
+    wb = [];
     try
-        io.savers.Zarr3Saver.exportDataset(obj.mibModel, convId, outPath, zOpt);   % write (reads old dataset)
+        fnOut = io.savers.Zarr3Saver.exportDataset(obj.mibModel, convId, outPath, zOpt);   % write (reads old dataset)
+        if isempty(fnOut)   % canceled: the partial store is removed, the dataset stays as it was
+            hWidget.Value = hData.PreviousValue;
+            return;
+        end
+        wb = uiprogressdlg(obj.view.gui, 'Title', 'Convert to BigData', ...
+            'Message', 'Opening the written OME-Zarr v3 pyramid, please wait...', 'Indeterminate', 'on');
         % reopen the written store as BigData into this buffer
         lo = struct('datasetMode', 'BigData', 'ParentFigure', obj.mibModel.getProgressBarParent(), ...
             'showWaitbar', false, 'mibPath', obj.mibModel.mibPath);
@@ -116,7 +122,7 @@ if strcmp(hWidget.Value, 'BigData') && ~strcmp(convDs.datasetType, 'BigData') &&
         obj.mibModel.I{convId}.initialize(img, imginfo, 'BigData', [], false);
         delete(wb);
     catch ME
-        if isvalid(wb); delete(wb); end
+        if ~isempty(wb) && isvalid(wb); delete(wb); end
         utils.dlgs.showErrorDialog(obj.view.gui, ME.message, 'Convert to BigData failed');
         hWidget.Value = hData.PreviousValue;
         return;

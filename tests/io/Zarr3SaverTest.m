@@ -267,15 +267,19 @@ classdef Zarr3SaverTest < matlab.unittest.TestCase
             end
         end
 
-        function saveStream_modeLabels_samePyramidAsResumable(testCase)
-            % 'mode' reduces blocks of the full slice while a level keeps the full
-            % Z and of the level above after - in both streaming writers (save
-            % reduces blocks of the full-resolution volume and is not compared)
+        function streamingWriters_modeLabels_samePyramidAsSave(testCase)
+            % 'mode' reduces blocks of the full-resolution data on every level, in
+            % all three writers: the streaming writers build a level that reduces Z
+            % from level 0 after the slices (buildBlockReducedLevel). Until
+            % 2026-12-10 they built it from the level above, where a pair of
+            % differing slices is a mode tie won by the smaller label; save is the
+            % reference. Odd Z: the last output slice takes a single input slice.
             tmp = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
             labels = uint8(randi([0 5], 256, 200, 19));
             saverOpts = struct('silent', true, 'showWaitbar', false, 'ChunkSize', [32 32 4], 'MinLevelSize', 16, ...
                 'DownsampleStrategy', 'Anisotropy-preserving', 'DownsampleMethod', 'mode', 'layerType', 'labels');
             metadata = struct('pixSize', struct('x', 0.013, 'y', 0.013, 'z', 0.03));
+            savePath = io.savers.Zarr3Saver().save(labels, metadata, fullfile(tmp.Folder, 'save.zarr3'), saverOpts);
             streamPath = io.savers.Zarr3Saver().saveStream(io.savers.InMemorySliceProvider(labels), ...
                 metadata, fullfile(tmp.Folder, 'stream.zarr3'), saverOpts);
             resumablePath = io.savers.Zarr3Saver().saveStreamResumable(io.savers.InMemorySliceProvider(labels), ...
@@ -284,8 +288,11 @@ classdef Zarr3SaverTest < matlab.unittest.TestCase
             testCase.assertTrue(any([plan.cumZFactor] > 1));
             for L = 1:numel(plan)
                 name = num2str(L - 1);
-                testCase.verifyEqual(io.zarr.Group(streamPath).openArray(name).read(), ...
-                    io.zarr.Group(resumablePath).openArray(name).read(), sprintf('level %s', name));
+                reference = io.zarr.Group(savePath).openArray(name).read();
+                testCase.verifyEqual(io.zarr.Group(streamPath).openArray(name).read(), reference, ...
+                    sprintf('saveStream, level %s', name));
+                testCase.verifyEqual(io.zarr.Group(resumablePath).openArray(name).read(), reference, ...
+                    sprintf('saveStreamResumable, level %s', name));
             end
         end
 

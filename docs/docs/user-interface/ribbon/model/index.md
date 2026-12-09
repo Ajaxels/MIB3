@@ -245,7 +245,8 @@ Exports the model to an external destination. The **Export** dropdown contains:
         | **Chunk size \[Y, X, Z\]** | Zarr chunk dimensions in pixels. |
         | **Shard X-factors \[Y, X, Z\]** | Chunks to bundle per axis into one shard file (0 on any axis = no sharding). |
         | **Compression** | `zstd` (default), `gzip`, `none`. |
-        | **Downsampling method** | See table below. The downsampling **strategy** is always *XY only* for models - Z is never averaged, since that would mix material indices across boundaries. |
+        | **Downsampling method** | See table below. |
+        | **Downsampling strategy** | Same choices as for [Export to Zarr3](../home/index.md#export-image-to) of the image. Pick the same strategy as the image export, so that the image and model pyramids have levels of the same size. Material indices are never averaged, whichever strategy is chosen. |
 
         **Downsampling method**
 
@@ -256,11 +257,10 @@ Exports the model to an external destination. The **Export** dropdown contains:
 
         **Smart defaults (computed from the open dataset)**
 
-        | Dataset type | Chunk \[Y, X, Z\] | Shard X-factors |
-        |---|---|---|
-        | WSI (Z ≤ 2 slices **or** max(Y, X) ≥ 8 000 px) | 512 × 512 × 1 | 4 × 4 × 1 |
-        | 3-D, near-isotropic (vxZ < 2 × vxXY) | 128 × 128 × 64 | 4 × 4 × 1 |
-        | 3-D, anisotropic (vxZ ≥ 2 × vxXY) | 256 × 256 × 16 | 4 × 4 × 1 |
+        | Dataset type | Chunk \[Y, X, Z\] | Shard X-factors | Strategy |
+        |---|---|---|---|
+        | 2-D (Z ≤ 2 slices) | 512 × 512 × 1 | 4 × 4 × 1 | XY only |
+        | 3-D | 128 × 128 × 16 | 16 × 16 × 4 | Anisotropy-preserving + isotropic level |
 
 ---
 

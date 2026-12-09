@@ -33,7 +33,8 @@ function [ s ] = xml2struct( file )
         return
     end
     
-    if isa(file, 'org.apache.xerces.dom.DeferredDocumentImpl') || isa(file, 'org.apache.xerces.dom.DeferredElementImpl')
+    if isa(file, 'org.apache.xerces.dom.DeferredDocumentImpl') || isa(file, 'org.apache.xerces.dom.DeferredElementImpl') || ...
+            isa(file, 'matlab.io.xml.dom.Document') || isa(file, 'matlab.io.xml.dom.Element')
         % input is a java xml object
         xDoc = file;
     else
@@ -133,7 +134,9 @@ function [text,name,attr,childs,textflag] = getNodeData(theNode)
     % Create structure of node info.
     
     %make sure name is allowed as structure name
-    name = toCharArray(getNodeName(theNode))';
+    % char() instead of toCharArray()': since R2026b xmlread returns a
+    % matlab.io.xml.dom.Document whose getters return char, not java.lang.String
+    name = char(getNodeName(theNode));
     name = strrep(name, '-', '_dash_');
     name = strrep(name, ':', '_colon_');
     name = strrep(name, '.', '_dot_');
@@ -151,7 +154,7 @@ function [text,name,attr,childs,textflag] = getNodeData(theNode)
         % faster than if any(strcmp(methods(theNode), 'getData'))
         % no need to try-catch (?)
         % faster than text = char(getData(theNode));
-        text.(textflag) = toCharArray(getTextContent(theNode))';
+        text.(textflag) = char(getTextContent(theNode));
     end
     
 end
@@ -170,14 +173,14 @@ function attributes = parseAttributes(theNode)
             %attr_name = regexprep(char(getName(attrib)),'[-:.]','_');
             %attributes.(attr_name) = char(getValue(attrib));
 
-            %Suggestion of Adrian Wanner
-            str = toCharArray(toString(item(theAttributes,count-1)))';
-            k = strfind(str,'='); 
-            attr_name = str(1:(k(1)-1));
+            % getName/getValue exist on both the Java DOM Attr and the
+            % matlab.io.xml.dom.Attr (R2026b+ xmlread); toString() is Java only
+            attrib = item(theAttributes,count-1);
+            attr_name = char(getName(attrib));
             attr_name = strrep(attr_name, '-', '_dash_');
             attr_name = strrep(attr_name, ':', '_colon_');
             attr_name = strrep(attr_name, '.', '_dot_');
-            attributes.(attr_name) = str((k(1)+2):(end-1));
+            attributes.(attr_name) = char(getValue(attrib));
        end
     end
 end

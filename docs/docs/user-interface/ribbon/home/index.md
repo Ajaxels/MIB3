@@ -283,7 +283,7 @@ Export the current dataset to external applications:
 
         - **XY only** — every pyramid level halves X and Y; Z stays constant.
           Voxels become progressively more anisotropic at coarser levels.
-          Default for WSI and near-isotropic 3-D data.
+          Default for 2-D images.
 
         - **Anisotropy-preserving** — halves XY until the effective XY voxel size would exceed the
           Z voxel size; from that point onward, both XY and Z are halved together, keeping the voxel
@@ -294,7 +294,8 @@ Export the current dataset to external applications:
           level where the XY voxel equals the Z voxel (5 × 5 × 30 nm gives 5, 10, 20, 30, 60 nm).
           The Z/XY voxel ratio is rounded to a whole number or a simple fraction such as 13/5. When the
           ratio is far from any such fraction, the voxels of that level are only nearly equal, and a
-          warning says by how much.
+          warning says by how much. Default for 3-D datasets; for a dataset whose Z voxel is no more
+          than 1.5 times the XY voxel it gives the same pyramid as **Anisotropy-preserving**.
 
         ---
 
@@ -302,9 +303,10 @@ Export the current dataset to external applications:
 
         | Dataset type | Chunk \[Y, X, Z\] | Shard X-factors | Strategy |
         |---|---|---|---|
-        | WSI (Z ≤ 2 slices **or** max(Y, X) ≥ 8 000 px) | 512 × 512 × 1 | 4 × 4 × 1 | XY only |
-        | 3-D, near-isotropic (vxZ < 2 × vxXY) | 128 × 128 × 64 | 4 × 4 × 1 | XY only |
-        | 3-D, anisotropic (vxZ ≥ 2 × vxXY) | 256 × 256 × 16 | 4 × 4 × 1 | Anisotropy-preserving |
+        | 2-D (Z ≤ 2 slices) | 512 × 512 × 1 | 4 × 4 × 1 | XY only |
+        | 3-D | 128 × 128 × 16 | 16 × 16 × 4 | Anisotropy-preserving + isotropic level |
+
+        The compression level is 3 by default.
 
 ### Make Snapshot
 

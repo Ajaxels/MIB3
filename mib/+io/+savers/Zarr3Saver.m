@@ -389,8 +389,10 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % level): XY by exactly 0.5 for the interpolating methods, and where
             % the level halves Z, the mean of each pair of those slices.
             % ``'mode'``/``'median'`` reduce blocks of the full slice while the
-            % level keeps the full Z, and of the level above after (see
-            % ``reduceSliceXY``). This is the pyramid of ``save`` and
+            % level keeps the full Z (``reduceSliceXY``); their levels that reduce
+            % Z are built after all slices are written, from blocks of level 0 read
+            % back from the store (``buildBlockReducedLevel``, a second Cancel
+            % point per output slab). This is the pyramid of ``save`` and
             % ``saveStreamResumable``, so the three writers produce the same store.
             %
             % See ``io.savers.BaseSaver.saveStream``.
@@ -455,6 +457,10 @@ classdef Zarr3Saver < io.savers.BaseSaver
             zBuffers    = cell(1, nLevels);   % {Yl×Xl×C} XY-reduced slices of level L-1 pending Z-averaging, per level
             writeBatch  = cell(1, nLevels);   % {Yl×Xl×C} output slices pending a chunk-aligned write, per level
             writeStart  = ones(1, nLevels);   % 1-based Z index where the pending writeBatch{L} begins
+            % 'mode'/'median' levels that reduce Z are built after the slices, from
+            % blocks of level 0 (buildBlockReducedLevel), not in the cascade;
+            % cumZFactor never decreases, so they are the last levels
+            blockReducedLevels = ismember(options.DownsampleMethod, {'mode', 'median'}) & cumZFactors > 1;
 
             wb = obj.createProgressDialog('Saving Zarr3...', sprintf('Writing %s', filename), true);
             total = Z * T; done = 0;
@@ -463,12 +469,16 @@ classdef Zarr3Saver < io.savers.BaseSaver
                 writeStart(:) = 1;
 
                 for z = 1:Z
-                    if ~isempty(wb) && wb.CancelRequested; delete(wb); fnOut = []; return; end
+                    if ~isempty(wb)
+                        drawnow limitrate;   % process the Cancel button press
+                        if wb.CancelRequested; delete(wb); fnOut = []; return; end
+                    end
                     slice = provider.getSlice(z, t);   % [Y X C]
                     if trackMaxLabel; maxLabel = max(maxLabel, double(max(slice, [], 'all'))); end
 
                     levelOutputs = cell(1, nLevels);   % output slice of each level for this source slice, [] when it produced none
                     for L = 1:nLevels
+                        if blockReducedLevels(L); break; end   % built from level 0 after the slices
                         Yl = levelInfo(L).Yl; Xl = levelInfo(L).Xl;
                         if L == 1
                             outputSlice = slice;
@@ -512,6 +522,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
                 % not divisible by chunkZ).
                 levelOutputs = cell(1, nLevels);
                 for L = 1:nLevels
+                    if blockReducedLevels(L); break; end   % built from level 0 after the slices
                     Yl = levelInfo(L).Yl; Xl = levelInfo(L).Xl;
                     outputSlice = [];
                     if L > 1
@@ -536,6 +547,31 @@ classdef Zarr3Saver < io.savers.BaseSaver
                             levelInfo(L).arr, writeBatch{L}, writeStart(L), t, C, T, Yl, Xl, imgClass);
                     end
                     levelOutputs{L} = outputSlice;
+                end
+            end
+
+            % 'mode'/'median' levels that reduce Z: from blocks of level 0, now complete
+            blockReducedIndices = find(blockReducedLevels);
+            if ~isempty(blockReducedIndices)
+                levelParts = arrayfun(@(L) ceil(levelInfo(L).Zl / levelInfo(L).chunkZ), blockReducedIndices);
+                partsTotal = T * sum(levelParts);
+                partsDone = 0;
+                if ~isempty(wb); wb.Message = sprintf('Writing %s\nBuilding the lower-resolution levels from full-resolution blocks...', filename); end
+                for t = 1:T
+                    for L = blockReducedIndices
+                        for zOutFirst = 1:levelInfo(L).chunkZ:levelInfo(L).Zl
+                            if ~isempty(wb)
+                                drawnow limitrate;   % process the Cancel button press
+                                if wb.CancelRequested; delete(wb); fnOut = []; return; end
+                            end
+                            zOutLast = min(zOutFirst + levelInfo(L).chunkZ - 1, levelInfo(L).Zl);
+                            io.savers.Zarr3Saver.buildBlockReducedLevel(filename, levelInfo(1).name, levelInfo(L).name, ...
+                                [Y X Z], [levelInfo(L).Yl, levelInfo(L).Xl, levelInfo(L).Zl], zOutFirst, zOutLast, ...
+                                C, T, t, imgClass, options.DownsampleMethod);
+                            partsDone = partsDone + 1;
+                            if ~isempty(wb); wb.Value = partsDone / partsTotal; end
+                        end
+                    end
                 end
             end
             if ~isempty(wb); delete(wb); end
@@ -831,6 +867,21 @@ classdef Zarr3Saver < io.savers.BaseSaver
                         [plan(1:numberOfDirectLevels).relXY]}, zFirsts, zLasts, 'UniformOutput', false))};
             end
             for L = numberOfDirectLevels+1:nLevels
+                if ismember(options.DownsampleMethod, {'mode', 'median'})
+                    % from blocks of level 0, see buildBlockReducedLevel (bands are refused
+                    % for these methods above). The '_B' key suffix keeps a resume from
+                    % taking a slab written before 2026-12-10 from the level above.
+                    outFirsts = 1:levelInfo(L).chunkZ:levelInfo(L).Zl;
+                    outLasts = min(outFirsts + levelInfo(L).chunkZ - 1, levelInfo(L).Zl);
+                    taskGroups{end+1} = struct( ...
+                        'key', arrayfun(@(first) sprintf('L%d_Z%d_B', L - 1, first), outFirsts, 'UniformOutput', false), ...
+                        'label', arrayfun(@(first, last) sprintf('level %d, Z %d-%d', L - 1, first, last), outFirsts, outLasts, 'UniformOutput', false), ...
+                        'function', @io.savers.Zarr3Saver.buildBlockReducedLevel, 'numberOfOutputs', 0, ...
+                        'arguments', arrayfun(@(first, last) {filename, levelNames{1}, levelNames{L}, [Y X Z], ...
+                            [levelInfo(L).Yl, levelInfo(L).Xl, levelInfo(L).Zl], first, last, C, 1, 1, imgClass, ...
+                            options.DownsampleMethod}, outFirsts, outLasts, 'UniformOutput', false)); %#ok<AGROW>
+                    continue;
+                end
                 % built from its source level: the level above, except for the isotropic level
                 sourceLevel = plan(L).sourceLevel;
                 zFactor = round(plan(L).cumZFactor / plan(sourceLevel).cumZFactor);
@@ -1005,19 +1056,23 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % EXPORTDATASET - write an open dataset's image to a zarr3 pyramid.
             %
             % Convenience wrapper used by the UI entry points (the dataset-type
-            % dropdown "Convert to BigData" and the Export ribbon menu). Gathers
-            % the dataset's full image volume into memory and writes it with
-            % ``save``. Voxel size is taken from the image's ``pixSize``.
+            % dropdown "Convert to BigData" and the Export ribbon menu). Takes
+            % the dataset's full image volume from memory and writes it with
+            % ``writeFromMemory``, cancelable. Voxel size is taken
+            % from the image's ``pixSize``.
+            %
+            % A cancel removes the partly written store and returns ``[]``.
             %
             % Input Arguments:
             %   - **mibModel** - the ``models.MibModel`` instance.
             %   - **datasetId** - *(optional)* dataset index; default = active id.
             %   - **filename** - [char] output ``.zarr3`` path.
-            %   - **options** - *(optional)* struct forwarded to ``save`` (Levels,
-            %     ChunkSize, Compressors, …).
+            %   - **options** - *(optional)* struct forwarded to the writer (Levels,
+            %     ChunkSize, Compressors, ...), plus ``.ParentFigure`` - figure for
+            %     the progress dialog; without it no dialog is shown.
             %
             % Output Arguments:
-            %   - **fnOut** - [char] the written group path.
+            %   - **fnOut** - [char] the written group path; ``[]`` when cancelled.
             %
             % NOTE: gathers the whole volume into memory - fine for Standard
             % datasets; out-of-core streaming for huge sources is future work.
@@ -1029,7 +1084,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
             data = ds.getData4D('image', 3, NaN);   % full [y x z c t]; returns a cell
             if iscell(data); data = data{1}; end
             meta = struct('pixSize', ds.image.pixSize, 'boundingBox', ds.image.boundingBox);
-            fnOut = io.savers.Zarr3Saver().save(data, meta, filename, options);
+            fnOut = io.savers.Zarr3Saver.writeFromMemory(data, meta, filename, options);
         end
 
         function fnOut = exportModel(mibModel, datasetId, filename, options)
@@ -1041,8 +1096,14 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % and colours in a ``mibMaterials`` attribute (same convention as
             % ``core.MibBigDataLabels``).
             %
-            % Input/Output mirror ``exportDataset``; ``DownsampleMethod`` is
-            % forced to ``'nearest'``.
+            % Input/Output mirror ``exportDataset``, including the writer
+            % (``writeFromMemory``, cancelable), and a cancel removing the partly written store and
+            % returning ``[]``.
+            % ``DownsampleMethod`` is ``'nearest'`` unless ``'mode'`` is asked for.
+            % The material names and colours go to the writer in the metadata, so a
+            % store interrupted by a crash already declares them; they are written
+            % again afterwards so that a model without names still gets an (empty)
+            % ``mibMaterials`` attribute, as before.
             if nargin < 4; options = struct(); end
             if nargin < 3 || isempty(filename); error('io:Zarr3Saver:noFilename', 'Output filename is required'); end
             if nargin < 2 || isempty(datasetId); datasetId = mibModel.getActiveId(); end
@@ -1056,8 +1117,12 @@ classdef Zarr3Saver < io.savers.BaseSaver
             if ~isfield(options, 'DownsampleMethod') || ~ismember(options.DownsampleMethod, {'nearest', 'mode'})
                 options.DownsampleMethod = 'nearest';   % default for categorical data
             end
-            meta = struct('pixSize', ds.image.pixSize, 'boundingBox', ds.image.boundingBox);
-            fnOut = io.savers.Zarr3Saver().save(data, meta, filename, options);
+            options.layerType = 'labels';
+            meta = struct('pixSize', ds.image.pixSize, 'boundingBox', ds.image.boundingBox, ...
+                'materialNames', {ds.labels.materialNames}, 'materialColors', ds.labels.materialColors);
+
+            fnOut = io.savers.Zarr3Saver.writeFromMemory(data, meta, filename, options);
+            if isempty(fnOut); return; end   % cancelled
 
             % persist material names/colours alongside the pyramid (best-effort)
             try
@@ -1088,10 +1153,16 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % pyramids' level shapes line up.
             %
             % **datasetInfo** (optional struct, fields ``Y``, ``X``, ``Z``, ``pixSize``)
-            % drives smart defaults for chunk size, sharding, and downsampling strategy:
-            %   - WSI  (Z <= 2 or max(Y,X) >= 8000): chunk 512×512×1, shard factors 4×4×1
-            %   - 3-D anisotropic (vxZ >= 2× vxXY):  chunk 256×256×4, strategy 'Anisotropy-preserving'
-            %   - 3-D isotropic   (vxZ <  2× vxXY):  chunk 128×128×64, strategy 'XY only'
+            % selects the defaults for chunk size, sharding and downsampling strategy:
+            %   - 2-D (``Z <= 2``): chunk 512x512x1, shard factors 4x4x1, strategy 'XY only'
+            %   - otherwise, and without ``datasetInfo``: chunk 128x128x16, shard factors
+            %     16x16x4, strategy 'Anisotropy-preserving + isotropic level' (built as
+            %     'Anisotropy-preserving' when the Z/XY voxel ratio is 1.5 or less, see
+            %     ``computeLevelPlan``; shown as 'Anisotropy-preserving' when
+            %     ``offerIsotropicLevel`` is false). Until 2026-12-09 large XY sizes
+            %     (``max(Y,X) >= 8000``) were treated as 2-D and the defaults depended on
+            %     the voxel ratio.
+            % The compression level defaults to 3.
             %
             % **Downsampling strategy:**
             %   - ``XY only`` - halves X & Y at every level, Z stays constant.
@@ -1148,34 +1219,19 @@ classdef Zarr3Saver < io.savers.BaseSaver
             if nargin < 2; mibPath = ''; end
 
             % --- smart defaults from dataset info ---
-            if ~isempty(datasetInfo) && isstruct(datasetInfo) && ...
-                    isfield(datasetInfo, 'Y') && isfield(datasetInfo, 'Z') && isfield(datasetInfo, 'pixSize')
-                isWSI = datasetInfo.Z <= 2 || max(datasetInfo.Y, datasetInfo.X) >= 8000;
-                ps = datasetInfo.pixSize;
-                vxXY = max(ps.x, ps.y);
-                if vxXY <= 0; vxXY = 1; end
-                vxRatio = ps.z / vxXY;
-            else
-                isWSI = false;
-                vxRatio = 1;
-            end
+            isWSI = ~isempty(datasetInfo) && isstruct(datasetInfo) && ...
+                isfield(datasetInfo, 'Z') && datasetInfo.Z <= 2;
 
             if isWSI
                 defaultChunk    = '512, 512, 1';
                 defaultShard    = '4, 4, 1';
                 defaultStrategy = 'XY only';
-            elseif vxRatio < 2
-                defaultChunk    = '128, 128, 64';
-                defaultShard    = '4, 4, 1';
-                defaultStrategy = 'XY only';
             else
-                defaultChunk    = '256, 256, 4';
-                defaultShard    = '4, 4, 1';
-                if vxRatio >= 1.5
-                    defaultStrategy = 'Anisotropy-preserving';
-                else
-                    defaultStrategy = 'XY only';
-                end
+                % the isotropic level strategy is safe for any voxel ratio: it is
+                % built as 'Anisotropy-preserving' when Z/XY <= 1.5 (computeLevelPlan)
+                defaultChunk    = '128, 128, 16';
+                defaultShard    = '16, 16, 4';
+                defaultStrategy = 'Anisotropy-preserving + isotropic level';
             end
 
             % Conditional header + method items depending on whether this is a model export
@@ -1236,7 +1292,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % --- override the heuristic defaults with an existing dataset's settings ---
             levelDefault      = 0;   % 0 = auto
             compressorDefault = 1;
-            compressionLevelDefault = 0;   % 0 = codec default
+            compressionLevelDefault = 3;   % 0 = codec default
             methodDefault     = 1;
             if ~isempty(presetDefaults) && isstruct(presetDefaults)
                 if isfield(presetDefaults, 'Levels') && ~isempty(presetDefaults.Levels)
@@ -2150,9 +2206,10 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % 0.5, and its support grows with the step) and starts on a source row
             % ``relXY * k + 1``, so its resize equals the whole-slice resize exactly
             % (measured for ``relXY = 2``: bilinear/bicubic/nearest, odd and even sizes)
-            % and bands join without seams. ``'mode'``/``'median'`` reduce blocks with
-            % ``blockReduce2D`` and need the whole slice (``yOutFirst = 1``,
-            % ``yOutLast = targetSize(1)``).
+            % and bands join without seams. ``'mode'``/``'median'`` raise
+            % ``Zarr3Saver:blockReducedLevel``: a level of theirs that reduces Z is
+            % built from blocks of level 0 by ``buildBlockReducedLevel`` (until
+            % 2026-12-10 it was built here, from the level above).
             %
             % The source block is ``zFactor``-times deeper than the output; each
             % group of ``zFactor`` resized slices is reduced in Z with
@@ -2176,15 +2233,13 @@ classdef Zarr3Saver < io.savers.BaseSaver
                 error('Zarr3Saver:nonIntegerStep', ...
                     'buildLevelBand: a band can only be cut along the output grid for an integer XY step, got %g.', relXY);
             end
-            halo = 4 * relXY;   % a multiple of relXY, so the band starts on the output grid (rowFirst - 1 = relXY * k)
-            cascadeDownsampling = ~ismember(downsampleMethod, {'mode', 'median'});
-            if cascadeDownsampling
-                rowFirst = max(1, relXY * (yOutFirst - 1) + 1 - halo);
-                rowLast = min(sourceSize(1), relXY * yOutLast + halo);
-            else
-                rowFirst = 1;
-                rowLast = sourceSize(1);
+            if ismember(downsampleMethod, {'mode', 'median'})
+                error('Zarr3Saver:blockReducedLevel', ...
+                    'A ''%s'' level that reduces Z is built by buildBlockReducedLevel, not from the level above.', downsampleMethod);
             end
+            halo = 4 * relXY;   % a multiple of relXY, so the band starts on the output grid (rowFirst - 1 = relXY * k)
+            rowFirst = max(1, relXY * (yOutFirst - 1) + 1 - halo);
+            rowLast = min(sourceSize(1), relXY * yOutLast + halo);
             rowOffset = (rowFirst - 1) / relXY;   % output rows before the block's first one
 
             source = io.zarr.Array(fullfile(storePath, sourceName));
@@ -2206,13 +2261,8 @@ classdef Zarr3Saver < io.savers.BaseSaver
                 group = cell(1, lastInput - firstInput + 1);
                 for inputIndex = firstInput:lastInput
                     sourceSlice = reshape(block(:, :, inputIndex, :), inputRows, sourceSize(2), C);
-                    if cascadeDownsampling
-                        resized = io.savers.Zarr3Saver.resizeXY(sourceSlice, relXY, [ceil(inputRows / relXY), targetSize(2)], downsampleMethod);
-                        group{inputIndex - firstInput + 1} = resized(yOutFirst - rowOffset : yOutLast - rowOffset, :, :);
-                    else
-                        group{inputIndex - firstInput + 1} = io.savers.Zarr3Saver.blockReduce2D( ...
-                            sourceSlice, targetSize(1), Xl, str2func(downsampleMethod));
-                    end
+                    resized = io.savers.Zarr3Saver.resizeXY(sourceSlice, relXY, [ceil(inputRows / relXY), targetSize(2)], downsampleMethod);
+                    group{inputIndex - firstInput + 1} = resized(yOutFirst - rowOffset : yOutLast - rowOffset, :, :);
                 end
                 output(:, :, outputIndex, :) = reshape(io.savers.Zarr3Saver.reduceZBuffer( ...
                     group, downsampleMethod, imgClass, outputRows, Xl, C), outputRows, Xl, 1, C);
@@ -2312,26 +2362,41 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % BLOCKREDUCE3D - downsample a [H W D] volume by a 3-D per-block reduction.
             %
             % Used for the anisotropy-preserving path where Z is also halved.
-            % Fast vectorised reshape for integer scale factors; loop fallback otherwise.
-            [H, W, D] = size(inputVol);
-            fy = H / Yl;  fx = W / Xl;  fz = D / Zl;
-            if abs(fy-round(fy))<1e-9 && abs(fx-round(fx))<1e-9 && abs(fz-round(fz))<1e-9
-                fy = round(fy);  fx = round(fx);  fz = round(fz);
+            % The blocks are cut at ``round(linspace(0, size, levelSize + 1))`` on
+            % every axis - equal blocks for an integer factor - and reduced by
+            % ``blockReduceEdges``, which ``buildBlockReducedLevel`` (the streaming
+            % writers) also uses with the same edges, so both give the same level.
+            [H, W, D] = size(inputVol, 1, 2, 3);
+            out = io.savers.Zarr3Saver.blockReduceEdges(inputVol, ...
+                round(linspace(0, H, Yl+1)), round(linspace(0, W, Xl+1)), round(linspace(0, D, Zl+1)), reduceFcn);
+        end
+
+        function out = blockReduceEdges(inputVol, yEdges, xEdges, zEdges, reduceFcn)
+            % BLOCKREDUCEEDGES - reduce each block of a [H W D] volume, with the block edges given.
+            %
+            % Output voxel ``(i, j, k)`` is ``reduceFcn`` of the input voxels in rows
+            % ``yEdges(i)+1 : yEdges(i+1)``, columns ``xEdges(j)+1 : xEdges(j+1)`` and
+            % slices ``zEdges(k)+1 : zEdges(k+1)``. The edges are 0-based and end at the
+            % input size. ``reduceFcn`` must take ``f(matrix, 1)`` and ``f(vector)``,
+            % e.g. ``@mode`` or ``@median``; both ignore the order of the values, so
+            % the vectorised path (equal blocks on every axis) and the loop give the
+            % same result for the same blocks. The output has the class of the input.
+            blockHeights = diff(yEdges); blockWidths = diff(xEdges); blockDepths = diff(zEdges);
+            Yl = numel(blockHeights); Xl = numel(blockWidths); Zl = numel(blockDepths);
+            if all(blockHeights == blockHeights(1)) && all(blockWidths == blockWidths(1)) && all(blockDepths == blockDepths(1))
+                fy = blockHeights(1); fx = blockWidths(1); fz = blockDepths(1);
                 vol = reshape(inputVol, fy, Yl, fx, Xl, fz, Zl);
                 vol = permute(vol, [1 3 5 2 4 6]);          % [fy fx fz Yl Xl Zl]
                 vol = reshape(vol, fy*fx*fz, Yl*Xl*Zl);
                 out = cast(reshape(reduceFcn(vol, 1), Yl, Xl, Zl), class(inputVol));
             else
-                yBounds = round(linspace(0, H, Yl+1));
-                xBounds = round(linspace(0, W, Xl+1));
-                zBounds = round(linspace(0, D, Zl+1));
                 out = zeros(Yl, Xl, Zl, class(inputVol));
                 for zi = 1:Zl
-                    zIdx = zBounds(zi)+1 : zBounds(zi+1);
+                    zIdx = zEdges(zi)+1 : zEdges(zi+1);
                     for yi = 1:Yl
-                        rows = yBounds(yi)+1 : yBounds(yi+1);
+                        rows = yEdges(yi)+1 : yEdges(yi+1);
                         for xi = 1:Xl
-                            cols = xBounds(xi)+1 : xBounds(xi+1);
+                            cols = xEdges(xi)+1 : xEdges(xi+1);
                             block = inputVol(rows, cols, zIdx);
                             out(yi, xi, zi) = reduceFcn(block(:));
                         end
@@ -2339,9 +2404,157 @@ classdef Zarr3Saver < io.savers.BaseSaver
                 end
             end
         end
+
+        function buildBlockReducedLevel(storePath, sourceName, targetName, sourceSize, targetSize, ...
+                zOutFirst, zOutLast, C, T, timePoint, imgClass, downsampleMethod)
+            % BUILDBLOCKREDUCEDLEVEL - Write slices zOutFirst..zOutLast of a Z-reduced 'mode'/'median' level from level 0.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %       io.savers.Zarr3Saver.buildBlockReducedLevel(storePath, sourceName, targetName, ...
+            %           sourceSize, targetSize, zOutFirst, zOutLast, C, T, timePoint, imgClass, downsampleMethod)
+            %
+            % The streaming writers' path for a ``'mode'`` or ``'median'`` level that
+            % reduces Z (``cumZFactor > 1``). Each output voxel is the reduction of its
+            % block of the **full-resolution** data, read back from level 0 of the
+            % store, with the block edges of ``save`` (``round(linspace(0, size,
+            % levelSize + 1))`` per axis, ``blockReduceEdges``), so the level equals
+            % the one ``save`` writes from memory. Neither method can be built from
+            % the level above: a mode of modes is not the mode of the block, and
+            % before 2026-12-10 the pair of slices of the level above went through
+            % ``mode`` - a tie whenever the two differed, which ``mode`` resolves to
+            % the smaller value, so higher labels lost (thin membranes of the
+            % highest label fell from 6.8 % to 1.7 % of the voxels of the first
+            % Z-halved level).
+            %
+            % **Memory.** One output slice at a time, its full-resolution slices read
+            % in bands of whole output rows of about 256 MB (at least one output
+            % row), so the memory does not grow with the slice size. Each Z-reduced
+            % level reads level 0 once.
+            %
+            % Runs on the client (``saveStream``) or on a pool worker
+            % (``saveStreamResumable``); the tasks of a level are independent and may
+            % run in any order, since they read level 0 only.
+            %
+            % Input Arguments:
+            %   - **storePath** - [char] zarr group path
+            %   - **sourceName**, **targetName** - array names of level 0 and of the level
+            %   - **sourceSize**, **targetSize** - ``[Y X Z]`` of level 0 and of the level
+            %   - **zOutFirst**, **zOutLast** - 1-based output slice range
+            %   - **C**, **T** - number of channels and of time points of the store
+            %     (axes ``c``/``t`` exist only when > 1)
+            %   - **timePoint** - 1-based time point to build
+            %   - **imgClass** - [char] data class
+            %   - **downsampleMethod** - ``'mode'`` or ``'median'``
+            reduceFcn = str2func(downsampleMethod);
+            yEdges = round(linspace(0, sourceSize(1), targetSize(1) + 1));
+            xEdges = round(linspace(0, sourceSize(2), targetSize(2) + 1));
+            zEdges = round(linspace(0, sourceSize(3), targetSize(3) + 1));
+            bytesPerValue = max(1, numel(typecast(cast(0, imgClass), 'uint8')));
+            bandBytes = 256e6;
+
+            source = io.zarr.Array(fullfile(storePath, sourceName));
+            outputDepth = zOutLast - zOutFirst + 1;
+            output = zeros(targetSize(1), targetSize(2), outputDepth, C, imgClass);
+            for zOut = zOutFirst:zOutLast
+                zFirst = zEdges(zOut) + 1;
+                zLast = zEdges(zOut + 1);
+                groupDepth = zLast - zFirst + 1;
+                rowBudget = bandBytes / (sourceSize(2) * groupDepth * C * bytesPerValue);   % input rows per band
+                yOut = 1;
+                while yOut <= targetSize(1)
+                    % the most whole output rows whose input rows fit the budget, at least one
+                    yOutLast = yOut - 1 + find(yEdges(yOut+1:end) - yEdges(yOut) <= rowBudget, 1, 'last');
+                    if isempty(yOutLast); yOutLast = yOut; end
+                    rowFirst = yEdges(yOut) + 1;
+                    rowLast = yEdges(yOutLast + 1);
+                    bbox = [rowFirst rowLast+1; 1 sourceSize(2)+1; zFirst zLast+1];
+                    if C > 1; bbox = [bbox; 1 C+1]; end %#ok<AGROW>
+                    if T > 1; bbox = [bbox; timePoint timePoint+1]; end %#ok<AGROW>
+                    block = reshape(source.read(bbox), rowLast - rowFirst + 1, sourceSize(2), groupDepth, C);
+                    bandEdges = yEdges(yOut:yOutLast+1) - yEdges(yOut);
+                    for c = 1:C
+                        output(yOut:yOutLast, :, zOut - zOutFirst + 1, c) = io.savers.Zarr3Saver.blockReduceEdges( ...
+                            block(:, :, :, c), bandEdges, xEdges, [0 groupDepth], reduceFcn);
+                    end
+                    yOut = yOutLast + 1;
+                end
+            end
+
+            % the region is given explicitly, so the dropped trailing singletons
+            % (one slice, one channel, the time point) do not matter, as in writeStreamBatch
+            bbox = [1 targetSize(1)+1; 1 targetSize(2)+1; zOutFirst zOutLast+1];
+            if C > 1; bbox = [bbox; 1 C+1]; end
+            if T > 1; bbox = [bbox; timePoint timePoint+1]; end
+            if C == 1; output = reshape(output, targetSize(1), targetSize(2), outputDepth); end
+            io.zarr.Array(fullfile(storePath, targetName)).write(output, bbox);
+        end
     end
 
     methods (Static, Access = private)
+        function fnOut = writeFromMemory(data, metadata, filename, options)
+            % WRITEFROMMEMORY - Write an in-memory [y x z c t] array as a pyramid, cancelable where possible.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %       fnOut = io.savers.Zarr3Saver.writeFromMemory(data, metadata, filename, options)
+            %
+            % The writer behind ``exportDataset`` and ``exportModel``:
+            % ``saveStreamResumable`` on the client (``saveStream`` for a time series,
+            % which the resumable writer does not take), with a progress dialog and
+            % Cancel when ``options.ParentFigure`` is set: checked per slab of the
+            % write depth (chunk Z, or shard Z when sharded), per slice for a time
+            % series. A cancel removes the partly written store and returns ``[]``.
+            %
+            % The store equals the one ``save`` writes, every level: checked for
+            % bicubic images and nearest labels, and (2026-12-10) for ``'mode'`` on
+            % labels and 2-channel images and ``'median'`` on images, all three
+            % strategies, odd Z, and a 2-channel time series through ``saveStream``.
+            % Measured on a 2048 x 2048 x 256 uint8 volume (12 cores, chunk
+            % 128x128x16, shard 16x16x4, zstd 3): ``save`` 7.3 s,
+            % ``saveStreamResumable`` on the client 7.5 s. A process pool was slower -
+            % 2 workers 9.8 s, 4 workers 8.5 s, each plus 9-13 s to start the pool -
+            % because the in-memory volume is copied to every worker and zarrMex
+            % already keeps most cores busy with one writer; hence no pool. With
+            % ``'mode'``/``'median'`` and a Z-reducing strategy the streaming writers
+            % are faster than ``save`` (1100 x 1300 x 41 labels, mode: 2.9 s against
+            % 10 s): ``save`` reduces the whole volume with the per-voxel loop of
+            % ``blockReduceEdges`` when Z is not a multiple of the level depth, the
+            % streaming writers reduce one output slice at a time with equal blocks.
+            %
+            % Until 2026-12-10 ``'mode'``/``'median'`` went through ``save`` here
+            % (no Cancel), because the streaming writers built a Z-reduced level from
+            % the level above and lost the higher labels to ``mode`` ties, see
+            % ``buildBlockReducedLevel``.
+            %
+            % Input Arguments:
+            %   - **data** - [y x z c t] numeric array
+            %   - **metadata** - struct as for ``save``
+            %   - **filename** - [char] output group path
+            %   - **options** - struct as for ``save``, plus ``.ParentFigure`` - figure
+            %     for the progress dialog; without it no dialog is shown
+            %
+            % Output Arguments:
+            %   - **fnOut** - [char] the written group path; ``[]`` when cancelled
+            parentFigure = [];
+            if isfield(options, 'ParentFigure'); parentFigure = options.ParentFigure; end
+
+            saverOptions = struct();
+            if ~isempty(parentFigure); saverOptions.ParentFigure = parentFigure; end
+            saver = io.savers.Zarr3Saver(saverOptions);
+            provider = io.savers.InMemorySliceProvider(data);
+            if size(data, 5) == 1
+                fnOut = saver.saveStreamResumable(provider, metadata, filename, options, []);
+            else
+                fnOut = saver.saveStream(provider, metadata, filename, options);
+            end
+            if isempty(fnOut) && isfolder(filename)
+                rmdir(filename, 's');   % cancelled: no partial store is left behind
+            end
+        end
+
         function outYXZ = mapAxisVector(vector, axisOrder, defaultYXZ)
             % MAPAXISVECTOR - Reorder a per-axis vector given in ``axisOrder`` (e.g. ``'tczyx'``) to ``[y x z]``.
             %
@@ -2780,16 +2993,19 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % step from it, default 2). The interpolating methods resize it by
             % exactly ``1 / relXY`` - for 2 the ``2^k`` scale of the
             % metadata, see ``buildLevelBand``. ``'mode'``/``'median'`` reduce
-            % blocks of ``sourceSlice`` (the full-resolution slice) while the
-            % level keeps the full Z (``cumZFactor == 1``, as ``writeDirectSlab``)
-            % and of ``previousOutput`` once Z was halved (as ``buildLevelBand``).
+            % blocks of ``sourceSlice`` (the full-resolution slice), for a level
+            % that keeps the full Z (``cumZFactor == 1``, as ``writeDirectSlab``).
+            % A ``'mode'``/``'median'`` level that reduces Z is built from blocks of
+            % level 0 after the slices (``buildBlockReducedLevel``) and raises
+            % ``Zarr3Saver:blockReducedLevel`` here.
             if nargin < 7 || isempty(relXY); relXY = 2; end
             if ~ismember(downsampleMethod, {'mode', 'median'})
                 xySlice = io.savers.Zarr3Saver.resizeXY(previousOutput, relXY, [Yl Xl], downsampleMethod);
             elseif cumZFactor == 1
                 xySlice = io.savers.Zarr3Saver.blockReduce2D(sourceSlice, Yl, Xl, str2func(downsampleMethod));
             else
-                xySlice = io.savers.Zarr3Saver.blockReduce2D(previousOutput, Yl, Xl, str2func(downsampleMethod));
+                error('Zarr3Saver:blockReducedLevel', ...
+                    'A ''%s'' level that reduces Z is built by buildBlockReducedLevel, not from the level above.', downsampleMethod);
             end
         end
 

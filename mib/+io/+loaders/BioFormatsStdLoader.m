@@ -348,7 +348,14 @@ classdef BioFormatsStdLoader < io.loaders.BaseImageLoader
                             delete(dummyXMLFilename);           % delete dummy xml file
                             imginfo{'meta'} = meta.OME;
                         catch err
-                            continue
+                            % the OME-XML dump is extra metadata only; a failure here must not
+                            % skip the pixel size extraction below, so warn and carry on
+                            if exist('dummyXMLFilename', 'var') && isfile(dummyXMLFilename)
+                                delete(dummyXMLFilename);
+                            end
+                            warning('io:BioFormatsStdLoader:omeXmlFailed', ...
+                                'OME-XML metadata of %s could not be converted, the meta field is skipped:\n%s', ...
+                                filenames{fnIndex}, err.message);
                         end
                     end
 

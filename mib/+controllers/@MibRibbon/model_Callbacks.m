@@ -108,15 +108,17 @@ switch mode
             'pixSize', ds.image.pixSize);
         zOpt = io.savers.Zarr3Saver.optionsDialog(parentFig, obj.mibModel.mibPath, true, datasetInfo);
         if isempty(zOpt); return; end   % cancelled the settings dialog
-        wb = uiprogressdlg(parentFig, 'Title', 'Export model to Zarr3', ...
-            'Message', 'Writing OME-Zarr v3 pyramid, please wait...', 'Indeterminate', 'on');
+        zOpt.ParentFigure = parentFig;  % the saver shows a progress dialog with Cancel
         try
-            io.savers.Zarr3Saver.exportModel(obj.mibModel, id, fullfile(zDir, zFile), zOpt);
-            delete(wb);
-            uialert(parentFig, sprintf('Model exported to:\n%s', fullfile(zDir, zFile)), ...
-                'Export model to Zarr3', 'Icon', 'success');
+            fnOut = io.savers.Zarr3Saver.exportModel(obj.mibModel, id, fullfile(zDir, zFile), zOpt);
+            if isempty(fnOut)
+                uialert(parentFig, sprintf('Export was canceled, nothing was written to:\n%s', fullfile(zDir, zFile)), ...
+                    'Export model to Zarr3', 'Icon', 'info');
+            else
+                uialert(parentFig, sprintf('Model exported to:\n%s', fullfile(zDir, zFile)), ...
+                    'Export model to Zarr3', 'Icon', 'success');
+            end
         catch ME
-            if isvalid(wb); delete(wb); end
             utils.dlgs.showErrorDialog(parentFig, ME.message, 'Export model to Zarr3 failed');
         end
     case sprintf('Save\nmodel')                                  % obj.handles.ribbonModel.save - save using existing filename

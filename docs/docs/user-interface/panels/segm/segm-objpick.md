@@ -1,7 +1,13 @@
 # Object Picker
 
-!!! warning "BigData mode: not supported"
-    Object Picker is **not available** for **BigData** datasets. It relies on whole-volume object statistics and in-memory pixel-index operations that a disk-backed BigData model does not provide. Use the Brush, Magic Wand or Region Growing instead.
+!!! warning "BigData mode: 2D only"
+    On **BigData** datasets Object Picker works only in 2D. The **Lasso**, **Rectangle**,
+    **Ellipse** and **Polyline** modes work only in the XY orientation. For 3D, use the Brush,
+    Magic Wand or Region Growing instead.
+
+    Single Click and Mask within selection read the whole current slice at full resolution, which
+    can take a while on a very large slide. On such a slide, draw a Lasso or Rectangle around the
+    object instead.
 
 ---
 
