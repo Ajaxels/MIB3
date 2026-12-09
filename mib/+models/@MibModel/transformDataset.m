@@ -236,7 +236,11 @@ switch transformMode
             BatchOpt.FrameColorIntensity{1} = answer{4};
             
         end
-        obj.I{BatchOpt.id}.addFrameToImage(BatchOpt, obj.mibGUI);
+        if ~obj.I{BatchOpt.id}.addFrameToImage(BatchOpt, obj.mibGUI)
+            % wrong dimensions or canceled by the user, the dataset is unchanged
+            notify(obj, 'StopProtocol');
+            return;
+        end
 
     case 'Update with new dX/dY'
         if ~batchModeSwitch && (BatchOpt.FrameWidth{1} == 0 && BatchOpt.FrameHeight{1} == 0)
@@ -257,7 +261,11 @@ switch transformMode
             BatchOpt.Method{1}            = answer{4};
             BatchOpt.Direction{1}         = answer{5};
         end
-        obj.I{BatchOpt.id}.addFrame(BatchOpt, obj.mibGUI);
+        if ~obj.I{BatchOpt.id}.addFrame(BatchOpt, obj.mibGUI)
+            % canceled by the user, the dataset is unchanged
+            notify(obj, 'StopProtocol');
+            return;
+        end
 
     otherwise
         utils.dlgs.showErrorDialog(obj.getProgressBarParent(), ...

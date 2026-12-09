@@ -39,7 +39,13 @@ function [pairwiseTforms, translations, rotations, scales, affine_params, ok] = 
 % Input Arguments:
 %   - **obj** - :class:`controllers.Alignment` (uses ``obj.automaticOptions``).
 %   - **Depth** - [numeric] number of Z-slices.
-%   - **parameters** - struct with ``detectPointsType``, ``TransformationType``.
+%   - **parameters** - struct with ``detectPointsType``, ``TransformationType``;
+%     optional ``maxDistance`` - RANSAC ``MaxDistance`` in the pixels of the
+%     ``readSliceFcn`` output. Default: ``obj.automaticOptions.estGeomTransform.MaxDistance``,
+%     which is in full-resolution pixels; that matches when ``readSliceFcn``
+%     returns full-resolution slices (the point locations are divided by
+%     ``ratio`` before the fit). The BigData caller, which reads a coarser
+%     pyramid level, passes the setting divided by the level scale.
 %   - **ratio** - [numeric] extra analysis downsampling (``1`` = none).
 %   - **readSliceFcn** - [function handle] ``@(sliceIndex) -> 2-D grayscale slice``.
 %   - **pairwiseTforms / translations / rotations / scales / affine_params** -
@@ -66,6 +72,8 @@ function [pairwiseTforms, translations, rotations, scales, affine_params, ok] = 
 
 if nargin < 13 || isempty(subarea); subarea = struct('type', 'Full image'); end
 ok = false;
+maxDistance = obj.automaticOptions.estGeomTransform.MaxDistance;
+if isfield(parameters, 'maxDistance'); maxDistance = parameters.maxDistance; end
 
 % update progress bar
 stepIncrement = max([1 floor(Depth/10)]);
@@ -116,7 +124,7 @@ for layer = 1:Depth
                 parameters.TransformationType, ...
                 'MaxNumTrials', obj.automaticOptions.estGeomTransform.MaxNumTrials, ...
                 'Confidence',   obj.automaticOptions.estGeomTransform.Confidence, ...
-                'MaxDistance',  obj.automaticOptions.estGeomTransform.MaxDistance);
+                'MaxDistance',  maxDistance);
         catch ME
             utils.dlgs.showErrorDialog(parentFig, ME, 'AutomaticFeatureBasedV2_Alignment', ...
                 sprintf('estgeotform2d failed on slice %d', layer));

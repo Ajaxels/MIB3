@@ -52,7 +52,7 @@ result = 0;
 
 if options.showWaitbar
     wb = uiprogressdlg(options.ParentFigure, 'Title', 'Reslicing dataset...', ...
-        'Message', 'Reslicing the dataset...\nPlease wait...');
+        'Message', sprintf('Reslicing the dataset\nPlease wait...'));
 end
 
 result = obj.image.resliceDataset(sliceNumbers, orient);

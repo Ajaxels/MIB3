@@ -34,6 +34,10 @@ function previewFeaturesBtn_Callback(obj)
 % Point locations come back in full-resolution pixels, so RANSAC runs at full
 % resolution as in the alignment (``MaxDistance`` has the same meaning); for
 % display they are scaled by the analysis ratio onto the downsampled images.
+% A BigData preview gets the visible region resized for the screen, so its
+% locations are in those pixels; ``MaxDistance`` (set in full-resolution
+% pixels) is divided by the visible full-resolution width over the returned
+% width (an approximation for a view that runs past the image edge).
 %
 % No-op for ``AMST: median-smoothed template`` (the *Preview* button is
 % relabeled *Settings* in that mode).
@@ -155,13 +159,21 @@ end
 matchedOriginal  = validPtsOriginal(indexPairs(:, 1));
 matchedDistorted = validPtsDistorted(indexPairs(:, 2));
 
-% --- Robust transform fit (RANSAC)
+% --- Robust transform fit (RANSAC). MaxDistance is in full-resolution pixels;
+% a BigData preview reads the visible region resized for the screen, so it is
+% converted to those pixels (visible full-resolution width / returned width)
+maxDistance = obj.automaticOptions.estGeomTransform.MaxDistance;
+if isBigData
+    axesX = obj.mibModel.I{id}.axesX;
+    visibleWidth = min(Width, axesX(2)) - max(0, axesX(1));
+    maxDistance = maxDistance / max(visibleWidth / size(original, 2) * ratio, eps);
+end
 try
     [~, inlierIdx] = estgeotform2d(matchedDistorted, matchedOriginal, ...
         obj.BatchOpt.TransformationType{1}, ...
         'MaxNumTrials', obj.automaticOptions.estGeomTransform.MaxNumTrials, ...
         'Confidence',   obj.automaticOptions.estGeomTransform.Confidence, ...
-        'MaxDistance',  obj.automaticOptions.estGeomTransform.MaxDistance);
+        'MaxDistance',  maxDistance);
 catch ME
     utils.dlgs.showErrorDialog(parentFig, ME, 'Not enough points');
     return;

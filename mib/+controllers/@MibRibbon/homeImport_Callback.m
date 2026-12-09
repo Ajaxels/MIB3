@@ -27,7 +27,7 @@ switch mode
         newPath = uigetdir(obj.mibModel.currentDirectory, 'Choose directory');
         if newPath == 0; return; end
         obj.mibModel.currentDirectory = newPath;
-        obj.handles.currentDirectory.Value = newPath;
+        obj.mibController.cStatus.handles.currentDirectory.Value = newPath;
         obj.mibController.cDirContents.updateFileList_Callback();
         
     case {'Import', 'MATLAB'}  % obj.handles.ribbonHome.import &  obj.handles.ribbonHome.importFromMatlab

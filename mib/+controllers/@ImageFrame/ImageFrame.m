@@ -301,20 +301,10 @@ classdef ImageFrame < handle
             newFrameIntensity = obj.BatchOpt.NewFrameIntensity{1};
             objectThreshold   = obj.BatchOpt.MinimalObjectSize{1};
 
-            height = obj.mibModel.I{id}.image.height;
-            width  = obj.mibModel.I{id}.image.width;
             depth  = obj.mibModel.I{id}.image.depth;
 
             getDataOptions.blockModeSwitch = 0;
             getDataOptions.id = id;
-
-            % Backup current data (skip in batch mode; skip 4D - too expensive)
-            if ~batchModeSwitch
-                switch datasetType
-                    case '2D, Slice'; obj.mibModel.backup(destination, 0, getDataOptions);
-                    case '3D, Stack'; obj.mibModel.backup(destination, 1, getDataOptions);
-                end
-            end
 
             % Determine slice/time range
             switch datasetType
@@ -338,61 +328,81 @@ classdef ImageFrame < handle
                     maxIndex   = depth * t2;
             end
 
+            % Stage 1: detect the frame on every slice without changing the
+            % dataset, so that a cancel leaves it untouched. Only the linear
+            % indices of the frame pixels are kept (uint32, an empty cell for
+            % a slice without frame)
+            frameIndices = cell(endSlice - startSlice + 1, t2 - t1 + 1);
             index = 0;
             for t = t1:t2
                 getDataOptions.t = [t t];
                 for z = startSlice:endSlice
-                    if obj.BatchOpt.showWaitbar && mod(index, 10) == 0
+                    if obj.BatchOpt.showWaitbar
+                        drawnow;    % process the Cancel button press
                         if progressBar.CancelRequested
                             delete(progressBar);
+                            fprintf('Frame selection was canceled, the dataset was not changed\n');
+                            notify(obj.mibModel, 'StopProtocol');
                             return;
                         end
-                        if maxIndex > 0; progressBar.Value = index / maxIndex; end
-                    end
-
-                    imageSlice = cell2mat(obj.mibModel.getData2D('image', z, [], colCh, getDataOptions));
-
-                    binaryMask = zeros(size(imageSlice), 'uint8');
-                    binaryMask(imageSlice == frameIntensity) = 1;
-
-                    CC    = bwconncomp(binaryMask, connectivity);
-                    STATS = regionprops(CC, 'PixelList', 'Area');
-
-                    if isempty(STATS)
-                        index = index + 1;
-                        continue;
-                    end
-
-                    % Filter objects below the minimum area threshold
-                    keepVec         = arrayfun(@(x) x.Area > objectThreshold, STATS);
-                    CC.PixelIdxList = CC.PixelIdxList(keepVec);
-                    CC.NumObjects   = sum(keepVec);
-                    STATS           = STATS(keepVec);
-
-                    if isempty(STATS)
-                        index = index + 1;
-                        continue;
-                    end
-
-                    % Find objects touching any image border
-                    % PixelList columns: [col(x), row(y)]
-                    notTouchLeft   = arrayfun(@(x) isempty(find(x.PixelList == 1, 1)), STATS);
-                    notTouchBottom = arrayfun(@(x) isempty(find(x.PixelList(:,2) == height, 1)), STATS);
-                    notTouchRight  = arrayfun(@(x) isempty(find(x.PixelList(:,1) == width,  1)), STATS);
-                    borderVec = unique([find(~notTouchLeft); find(~notTouchBottom); find(~notTouchRight)]);
-
-                    if ~isempty(borderVec)
-                        pixelIdx = cat(1, CC.PixelIdxList{borderVec});
-                        if strcmp(destination, 'image')
-                            imageSlice(pixelIdx) = newFrameIntensity;
-                            obj.mibModel.setData2D(imageSlice, destination, z, [], colCh, getDataOptions);
-                        else
-                            resultMask = zeros(size(imageSlice), 'uint8');
-                            resultMask(pixelIdx) = 1;
-                            obj.mibModel.setData2D(resultMask, destination, z, [], [], getDataOptions);
-                        end
+                        progressBar.Value = index / maxIndex;
                     end
                     index = index + 1;
+
+                    imageSlice = cell2mat(obj.mibModel.getData2D('image', z, [], colCh, getDataOptions));
+                    sliceSize = size(imageSlice);   % slice of the current orientation
+                    CC = bwconncomp(imageSlice == frameIntensity, connectivity);
+                    if CC.NumObjects == 0; continue; end
+
+                    % Remove objects not larger than the minimum size
+                    keepVec = cellfun(@numel, CC.PixelIdxList) > objectThreshold;
+                    if ~any(keepVec); continue; end
+                    CC.PixelIdxList = CC.PixelIdxList(keepVec);
+                    CC.NumObjects   = nnz(keepVec);
+
+                    % The frame is the objects touching any of the four image
+                    % borders: read their labels from the border rows/columns
+                    labelImage = labelmatrix(CC);
+                    borderLabels = unique([labelImage(1,:), labelImage(end,:), ...
+                        labelImage(:,1)', labelImage(:,end)']);
+                    borderLabels = borderLabels(borderLabels > 0);
+                    if isempty(borderLabels); continue; end
+
+                    frameIndices{z - startSlice + 1, t - t1 + 1} = ...
+                        uint32(cat(1, CC.PixelIdxList{borderLabels}));
+                end
+            end
+
+            % Stage 2: write the result; not cancelable, a partial write would
+            % leave the dataset half-processed
+            if obj.BatchOpt.showWaitbar
+                progressBar.Cancelable = 'off';
+                progressBar.Indeterminate = 'on';
+                progressBar.Message = 'Applying the result...';
+            end
+
+            % Backup current data (skip in batch mode; skip 4D - too expensive)
+            if ~batchModeSwitch
+                switch datasetType
+                    case '2D, Slice'; obj.mibModel.backup(destination, 0, getDataOptions);
+                    case '3D, Stack'; obj.mibModel.backup(destination, 1, getDataOptions);
+                end
+            end
+
+            for t = t1:t2
+                getDataOptions.t = [t t];
+                for z = startSlice:endSlice
+                    pixelIdx = frameIndices{z - startSlice + 1, t - t1 + 1};
+                    if isempty(pixelIdx); continue; end
+                    if strcmp(destination, 'image')
+                        imageSlice = cell2mat(obj.mibModel.getData2D('image', z, [], colCh, getDataOptions));
+                        imageSlice(pixelIdx) = newFrameIntensity;
+                        obj.mibModel.setData2D(imageSlice, destination, z, [], colCh, getDataOptions);
+                    else
+                        resultMask = zeros(sliceSize, 'uint8');
+                        resultMask(pixelIdx) = 1;
+                        obj.mibModel.setData2D(resultMask, destination, z, [], [], getDataOptions);
+                    end
                 end
             end
 

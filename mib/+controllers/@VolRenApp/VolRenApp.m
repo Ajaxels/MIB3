@@ -131,7 +131,9 @@ classdef VolRenApp < handle
         volumeColormap
         % vector with the colormap
         volumeScaleFactor
-        % scale factor to downsample the datasets, below 1
+        % [scaleY, scaleX, scaleZ] factors to downsample Standard datasets,
+        % each <= 1; Z is reduced only after XY reached the Z voxel size,
+        % see grabVolume
         pyramidLevel
         % for BigData datasets: 1-based pyramid level currently loaded into the viewer (1 = full resolution)
         overlayMaterialId
@@ -304,7 +306,7 @@ classdef VolRenApp < handle
             % combine provided and default structures
             % obj.Settings = mibConcatenateStructures(obj.Settings, options);
             obj.volume = [];
-            obj.volumeScaleFactor = 1;
+            obj.volumeScaleFactor = [1 1 1];
             obj.pyramidLevel = 1;
             obj.modelTableIndex = [];
             obj.surfaceTableIndex = [];
@@ -1547,7 +1549,19 @@ classdef VolRenApp < handle
             % (µm) units in the 3D viewer.  Note BioFormats-backed BigData leaves
             % ``image.pixSize`` empty, so the voxel size is always sourced from the pyramid.
             %
-            % For **Standard** datasets the original user-entered downsample-factor dialog is used.
+            % For **Standard** datasets a downsample dialog asks for the XY factor (times), or
+            % the new width in pixels. The downsampling preserves the anisotropy: X and Y
+            % are reduced by that factor while Z stays at full resolution until the XY
+            % voxel size reaches the Z voxel size; beyond that Z is reduced as well so the
+            % voxels stay cubic. The Z scale is
+            % ``min(1, xyScale * max(pixZ, pixXY) / pixXY)`` with ``pixXY`` the coarser of
+            % ``pixSize.x`` and ``pixSize.y``, floored so at least one slice is kept. When Z
+            % is finer than XY, or the voxel size is not a positive finite number, all three
+            % axes get the XY factor (the former uniform behaviour). The result is stored in
+            % ``obj.volumeScaleFactor`` as ``[scaleY, scaleX, scaleZ]`` and reused for the
+            % label/mask/selection overlays so they stay aligned with the volume. The voxel
+            % size passed to the viewer is recomputed from the dimensions actually produced
+            % by ``utils.resizeImage3d``, which rounds to whole pixels.
             %
             % For models with **256 materials and more** the material dropdown is replaced by a
             % spinner for the material index, because ``labels.materialNames`` only keeps two
@@ -1650,7 +1664,7 @@ classdef VolRenApp < handle
                 if isempty(answer); obj.closeWindow(); return; end
 
                 obj.pyramidLevel = selIndices(1);
-                obj.volumeScaleFactor = 1;   % the pyramid already provides the downsampling
+                obj.volumeScaleFactor = [1 1 1];   % the pyramid already provides the downsampling
 
                 if strcmp(volumeType, 'image')
                     colorChannel = selIndices(2) - 2; % Selected, All, ColCh1, ColCh2...
@@ -1667,10 +1681,18 @@ classdef VolRenApp < handle
                     if colorChannel == 0; colorChannel = NaN; end   % take all materials of the layer
                 end
             else
-                prompts = {sprintf('Would you like to downsample the volume?\nVolume dimensions: %d x %d x %d\n\nDownsample factor (times):', width, height, depth); sprintf('or\nnew width in pixels:'); colorChannelPrompt};
-                defAns = {num2str(obj.volumeScaleFactor); num2str(width); colorChannelEntry};
+                pixSize = obj.mibModel.I{id}.image.pixSize;
+                prompts = {sprintf(['Would you like to downsample the volume?\nVolume dimensions: %d x %d x %d\n' ...
+                    'Voxel size (XYZ): %g x %g x %g %s\n\nDownsample factor for XY (times):'], ...
+                    width, height, depth, pixSize.x, pixSize.y, pixSize.z, pixSize.units); ...
+                    sprintf('or\nnew width in pixels:'); colorChannelPrompt};
+                % the dialog shows the XY factor in "times", the property keeps the scale (<= 1)
+                defAns = {num2str(round(1/obj.volumeScaleFactor(2), 3)); num2str(width); colorChannelEntry};
                 dlgTitle = 'Color channel and downsample';
-                header = 'Select color channel (or material) to render and possibly downsample the dataset to improve performance';
+                header = sprintf(['Select color channel (or material) to render and possibly downsample the dataset to improve performance\n' ...
+                    'Z is downsampled only when the XY voxel size becomes larger than the Z voxel size']);
+                dlgOptions.HeaderLines = 3;
+                dlgOptions.WindowHeight = 340;
                 [answer, selIndices] = utils.dlgs.inputUniversalDlg(obj.view.gui, header, prompts, defAns, dlgTitle, dlgOptions);
                 if isempty(answer); obj.closeWindow(); return; end
 
@@ -1690,10 +1712,28 @@ classdef VolRenApp < handle
                 end
 
                 if str2double(answer{1}) == 1
-                    obj.volumeScaleFactor = round(str2double(answer{2})/width, 3);
+                    xyScale = round(str2double(answer{2})/width, 3);
                 else
-                    obj.volumeScaleFactor = round(1/str2double(answer{1}), 3);
+                    xyScale = round(1/str2double(answer{1}), 3);
                 end
+                if ~isfinite(xyScale) || xyScale <= 0
+                    utils.dlgs.showErrorDialog(obj.view.gui, 'Wrong downsample factor or width!', 'Error!');
+                    obj.closeWindow(); return;
+                end
+
+                % Anisotropy-preserving downsampling: XY is reduced first, Z
+                % only once the XY voxel size grows past the Z voxel size; from
+                % there X, Y and Z are reduced together, keeping the voxels cubic.
+                % The coarser of X/Y is compared with Z. When Z is finer than XY,
+                % or the voxel size is unknown, all three axes get the XY factor.
+                xyVoxel = max(pixSize.x, pixSize.y);
+                if isfinite(pixSize.z) && pixSize.z > 0 && isfinite(xyVoxel) && xyVoxel > 0
+                    zScale = min(1, xyScale * max(pixSize.z, xyVoxel) / xyVoxel);
+                else
+                    zScale = xyScale;
+                end
+                zScale = max(zScale, 1/depth);   % keep at least one slice
+                obj.volumeScaleFactor = [xyScale, xyScale, zScale];
             end
 
             pwb = core.PoolWaitbar(5, 'Fetching volume data...', obj.view.gui, 'Import volume', true);
@@ -1739,13 +1779,16 @@ classdef VolRenApp < handle
                 pixSize.x = vox(2);
                 pixSize.z = vox(3);
                 if ~isfield(pixSize, 'units'); pixSize.units = 'um'; end
-            elseif obj.volumeScaleFactor ~= 1
+            elseif any(obj.volumeScaleFactor ~= 1)
                 pwb.updateText('Resizing volume...');
+                [origH, origW, origD] = size(img, 1:3);
                 img = utils.resizeImage3d(img,  obj.volumeScaleFactor);
 
-                pixSize.x = pixSize.x/obj.volumeScaleFactor;
-                pixSize.y = pixSize.y/obj.volumeScaleFactor;
-                pixSize.z = pixSize.z/obj.volumeScaleFactor;
+                % voxel size from the dimensions actually produced, which
+                % resizeImage3d rounds to whole pixels
+                pixSize.y = pixSize.y * origH / size(img, 1);
+                pixSize.x = pixSize.x * origW / size(img, 2);
+                pixSize.z = pixSize.z * origD / size(img, 3);
             end
             pwb.increment();
             if pwb.getCancelState(); pwb.deletePoolWaitbar(); return; end
@@ -1959,7 +2002,7 @@ classdef VolRenApp < handle
             getOptions = obj.levelReadOptions(overlayType);
             overlay = cell2mat(obj.mibModel.getData3D(overlayType, [], 3, materialId, getOptions));
             % resize the volume
-            if ~isBigData && obj.volumeScaleFactor ~= 1
+            if ~isBigData && any(obj.volumeScaleFactor ~= 1)
                 rescaleOpt.imgType = '3D';
                 rescaleOpt.method = 'nearest';
                 overlay = utils.resizeImage3d(overlay,  obj.volumeScaleFactor, rescaleOpt);
@@ -2606,7 +2649,7 @@ classdef VolRenApp < handle
             getOptions = obj.levelReadOptions(overlayType);
             overlayMask = cell2mat(obj.mibModel.getData3D(overlayType, [], 3, materialIndex, getOptions));
 
-            if ~isBigData && obj.volumeScaleFactor ~= 1
+            if ~isBigData && any(obj.volumeScaleFactor ~= 1)
                 rescaleOpt.imgType = '3D';
                 rescaleOpt.method = 'nearest';
                 overlayMask = utils.resizeImage3d(overlayMask, obj.volumeScaleFactor, rescaleOpt);
@@ -2818,7 +2861,7 @@ classdef VolRenApp < handle
             getOptions = obj.levelReadOptions(overlayType);
             overlay = cell2mat(obj.mibModel.getData3D(overlayType, [], 3, materialId, getOptions));
 
-            if ~isBigData && obj.volumeScaleFactor ~= 1
+            if ~isBigData && any(obj.volumeScaleFactor ~= 1)
                 rescaleOpt.imgType = '3D';
                 rescaleOpt.method = 'nearest';
                 overlay = utils.resizeImage3d(overlay, obj.volumeScaleFactor, rescaleOpt);

@@ -1,10 +1,10 @@
-function addFrame(obj, BatchOpt, parentFigure)
+function status = addFrame(obj, BatchOpt, parentFigure)
 % ADDFRAME - Add a frame around the dataset using dX/dY padding.
 %
 % Syntax:
 %   .. code-block:: matlab
 %
-%       obj.addFrame(BatchOpt, parentFigure)
+%       status = obj.addFrame(BatchOpt, parentFigure)
 %
 % Ported from MIB2 ``@mibModel/addFrame.m``.
 %
@@ -26,7 +26,12 @@ function addFrame(obj, BatchOpt, parentFigure)
 %     pass ``[]`` to suppress the progress dialog
 %
 % Output Arguments:
-%   none
+%   - **status** - [logical] ``true`` when the frame was added; ``false`` when
+%     the user canceled the progress dialog. Cancel is possible only while the
+%     image layer is padded: the dataset is then left unchanged. Once the image
+%     layer is replaced, the dialog switches Cancel off, because stopping there
+%     would leave the image and the selection/mask/labels layers with different
+%     dimensions.
 %
 % Usage:
 %   **Example 1** - add a 10-pixel symmetric frame
@@ -46,6 +51,7 @@ function addFrame(obj, BatchOpt, parentFigure)
 %
 
 if nargin < 3; parentFigure = []; end
+status = false;
 
 tic
 
@@ -70,9 +76,11 @@ else
 end
 
 if BatchOpt.showWaitbar && ~isempty(parentFigure)
-    waitbar = uiprogressdlg(parentFigure, 'Value', 0, ...
+    % padarray works on the whole [H,W,Z,C] stack in one call, so there are no
+    % intermediate steps to report: show a rolling bar and update the message only
+    waitbar = uiprogressdlg(parentFigure, ...
         'Message', sprintf('Adding a frame to the image\nPlease wait...'), ...
-        'Title', 'Add frame');
+        'Title', 'Add frame', 'Indeterminate', 'on', 'Cancelable', 'on');
 else
     waitbar = [];
 end
@@ -91,14 +99,25 @@ for t = 1:timePoints
     else
         imageOut(:,:,:,:,t) = img(-extH+1:end+extH, -extW+1:end+extW, :, :);
     end
-    if ~isempty(waitbar); waitbar.Value = t / timePoints * 0.5; end
+    if ~isempty(waitbar)
+        drawnow;    % process the Cancel button press
+        if waitbar.CancelRequested; break; end
+    end
 end
+% the last point to cancel: after the image layer is replaced, the other
+% layers must follow to keep the dataset dimensions consistent
+if ~isempty(waitbar) && waitbar.CancelRequested
+    delete(waitbar);
+    fprintf('Add frame was canceled, the dataset was not changed\n');
+    return;
+end
+if ~isempty(waitbar); waitbar.Cancelable = 'off'; end
 obj.image.data = imageOut;
 clear imageData imageOut;
 
 % Process layers [H,W,Z,1,T]
 if isa(obj.labels, 'core.MibLabels63') && obj.enableSelection
-    if ~isempty(waitbar); waitbar.Value = 0.5; waitbar.Message = sprintf('Adding a frame to other layers\nPlease wait...'); end
+    if ~isempty(waitbar); waitbar.Message = sprintf('Adding a frame to other layers\nPlease wait...'); end
     if ~isnan(obj.labels.data(1))
         layerData = obj.labels.data;
         layerOut  = zeros([newH, newW, depth, 1, timePoints], 'like', layerData);
@@ -113,7 +132,6 @@ if isa(obj.labels, 'core.MibLabels63') && obj.enableSelection
             else
                 layerOut(:,:,:,1,t) = slice(-extH+1:end+extH, -extW+1:end+extW, :);
             end
-            if ~isempty(waitbar); waitbar.Value = 0.5 + t / timePoints * 0.5; end
         end
         obj.labels.data = layerOut;
         updateLayerDims(obj.labels, newH, newW, depth, timePoints);
@@ -121,7 +139,7 @@ if isa(obj.labels, 'core.MibLabels63') && obj.enableSelection
     end
 else
     if obj.enableSelection
-        if ~isempty(waitbar); waitbar.Value = 0.55; waitbar.Message = sprintf('Adding a frame to the selection layer\nPlease wait...'); end
+        if ~isempty(waitbar); waitbar.Message = sprintf('Adding a frame to the selection layer\nPlease wait...'); end
         layerData = obj.selection.data;
         layerOut  = zeros([newH, newW, depth, 1, timePoints], 'like', layerData);
         for t = 1:timePoints
@@ -139,11 +157,10 @@ else
         obj.selection.data = layerOut;
         updateLayerDims(obj.selection, newH, newW, depth, timePoints);
         clear layerData layerOut;
-        if ~isempty(waitbar); waitbar.Value = 0.65; end
     end
 
     if obj.maskExist
-        if ~isempty(waitbar); waitbar.Value = 0.65; waitbar.Message = sprintf('Adding a frame to the mask layer\nPlease wait...'); end
+        if ~isempty(waitbar); waitbar.Message = sprintf('Adding a frame to the mask layer\nPlease wait...'); end
         layerData = obj.mask.data;
         layerOut  = zeros([newH, newW, depth, 1, timePoints], 'like', layerData);
         for t = 1:timePoints
@@ -161,11 +178,10 @@ else
         obj.mask.data = layerOut;
         updateLayerDims(obj.mask, newH, newW, depth, timePoints);
         clear layerData layerOut;
-        if ~isempty(waitbar); waitbar.Value = 0.8; end
     end
 
     if obj.modelExist
-        if ~isempty(waitbar); waitbar.Value = 0.8; waitbar.Message = sprintf('Adding a frame to the labels layer\nPlease wait...'); end
+        if ~isempty(waitbar); waitbar.Message = sprintf('Adding a frame to the labels layer\nPlease wait...'); end
         layerData = obj.labels.data;
         layerOut  = zeros([newH, newW, depth, 1, timePoints], 'like', layerData);
         for t = 1:timePoints
@@ -186,7 +202,7 @@ else
     end
 end
 
-if ~isempty(waitbar); waitbar.Value = 0.9; waitbar.Message = sprintf('Finishing...'); end
+if ~isempty(waitbar); waitbar.Message = sprintf('Finishing...'); end
 
 % Update image dimension properties
 obj.image.height = newH;
@@ -230,6 +246,7 @@ else
 end
 obj.image.updateActionLog(logText);
 if ~isempty(waitbar); delete(waitbar); end
+status = true;
 toc;
 end
 

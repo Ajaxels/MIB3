@@ -846,6 +846,14 @@ classdef MibBigDataLabels < core.MibLabels63
             % that data with the coarse version (zooming in used to wipe a full-res
             % edit made between two coarse ones).
             %
+            % The levels between L and the source level A are rebuilt too, from the
+            % same source block. Setting the entry to L declares every level from L
+            % up to A current (reads of a level >= matLevel go straight to disk), but
+            % those levels still hold what they had before the edit at A. Rebuilding
+            % L alone left them stale: a selection cleared at the coarsest level
+            % (``clearSelectionTiles``) and viewed at 42% and 100% came back at 25%,
+            % where level 3 still held it.
+            %
             % Upsampling uses label-aware signed-distance smoothing (resizeBlockSmooth)
             % when the smoothing preference is on, so coarse-level block patterns do not
             % appear when zooming into a region drawn at a coarser zoom. Falls back to
@@ -874,31 +882,33 @@ classdef MibBigDataLabels < core.MibLabels63
                 fZ = [(tZ(1)-1)*sfN(3)+1, min(tZ(2)*sfN(3), obj.depth)];
                 [aY, aX, aZ] = obj.regionForLevel(A, fY, fX, fZ);
                 src = obj.readPackedLevel(A, aY, aX, aZ);
-                [lY, lX, lZ] = obj.regionForLevel(L, fY, fX, fZ);
-                tgtSize = [lY(2)-lY(1)+1, lX(2)-lX(1)+1, lZ(2)-lZ(1)+1];
-                if smoothOn
-                    upsampled = core.MibBigDataLabels.resizeBlockSmooth(src, tgtSize);
-                else
-                    upsampled = core.MibBigDataLabels.resizeBlockNearest(src, tgtSize);
-                end
                 boxTiles = sourceTiles(tY(1)-ty(1)+1:tY(2)-ty(1)+1, tX(1)-tx(1)+1:tX(2)-tx(1)+1, ...
                     tZ(1)-tz(1)+1:tZ(2)-tz(1)+1, :);
-                if all(boxTiles(:))
-                    block = upsampled;
-                else
-                    % tile of every level-L voxel of the box, relative to the box
-                    rowTiles   = min(size(boxTiles, 1), max(1, obj.tileIndexOfLevelPixels(L, 1, lY) - tY(1) + 1));
-                    colTiles   = min(size(boxTiles, 2), max(1, obj.tileIndexOfLevelPixels(L, 2, lX) - tX(1) + 1));
-                    sliceTiles = min(size(boxTiles, 3), max(1, obj.tileIndexOfLevelPixels(L, 3, lZ) - tZ(1) + 1));
-                    block = obj.readPackedLevel(L, lY, lX, lZ);
-                    for layer = 1:3
-                        if ~any(boxTiles(:, :, :, layer), 'all'); continue; end
-                        replace = boxTiles(rowTiles, colTiles, sliceTiles, layer);
-                        block(replace) = bitor(bitand(block(replace), bitcmp(layerBits(layer))), ...
-                            bitand(upsampled(replace), layerBits(layer)));
+                for target = A-1:-1:L                    % the levels between, then L itself
+                    [lY, lX, lZ] = obj.regionForLevel(target, fY, fX, fZ);
+                    tgtSize = [lY(2)-lY(1)+1, lX(2)-lX(1)+1, lZ(2)-lZ(1)+1];
+                    if smoothOn
+                        upsampled = core.MibBigDataLabels.resizeBlockSmooth(src, tgtSize);
+                    else
+                        upsampled = core.MibBigDataLabels.resizeBlockNearest(src, tgtSize);
                     end
+                    if all(boxTiles(:))
+                        block = upsampled;
+                    else
+                        % tile of every target-level voxel of the box, relative to the box
+                        rowTiles   = min(size(boxTiles, 1), max(1, obj.tileIndexOfLevelPixels(target, 1, lY) - tY(1) + 1));
+                        colTiles   = min(size(boxTiles, 2), max(1, obj.tileIndexOfLevelPixels(target, 2, lX) - tX(1) + 1));
+                        sliceTiles = min(size(boxTiles, 3), max(1, obj.tileIndexOfLevelPixels(target, 3, lZ) - tZ(1) + 1));
+                        block = obj.readPackedLevel(target, lY, lX, lZ);
+                        for layer = 1:3
+                            if ~any(boxTiles(:, :, :, layer), 'all'); continue; end
+                            replace = boxTiles(rowTiles, colTiles, sliceTiles, layer);
+                            block(replace) = bitor(bitand(block(replace), bitcmp(layerBits(layer))), ...
+                                bitand(upsampled(replace), layerBits(layer)));
+                        end
+                    end
+                    obj.writePackedLevel(target, block, lY, lX, lZ);
                 end
-                obj.writePackedLevel(L, block, lY, lX, lZ);
                 win(sourceTiles) = uint8(L);
             end
             obj.matLevel(ty(1):ty(2), tx(1):tx(2), tz(1):tz(2), :) = win;

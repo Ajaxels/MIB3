@@ -1,10 +1,10 @@
-function addFrameToImage(obj, BatchOpt, parentFigure)
+function status = addFrameToImage(obj, BatchOpt, parentFigure)
 % ADDFRAMETOIMAGE - Add a frame to the dataset by specifying new absolute width and height.
 %
 % Syntax:
 %   .. code-block:: matlab
 %
-%       obj.addFrameToImage(BatchOpt, parentFigure)
+%       status = obj.addFrameToImage(BatchOpt, parentFigure)
 %
 % Ported from MIB2 ``@mibImage/addFrameToImage.m``.
 %
@@ -27,7 +27,13 @@ function addFrameToImage(obj, BatchOpt, parentFigure)
 %     pass ``[]`` to suppress the progress dialog
 %
 % Output Arguments:
-%   none
+%   - **status** - [logical] ``true`` when the frame was added; ``false`` when
+%     the new width or height is smaller than the current one, or when the
+%     user canceled the progress dialog. Cancel is possible only while the
+%     image layer is copied into the new canvas (checked once per time point):
+%     the dataset is then left unchanged. Once the image layer is replaced,
+%     the dialog switches Cancel off, because stopping there would leave the
+%     image and the selection/mask/labels layers with different dimensions.
 %
 % Usage:
 %   **Example 1** - add a frame centering the image in 600×500
@@ -46,6 +52,7 @@ function addFrameToImage(obj, BatchOpt, parentFigure)
 %
 
 if nargin < 3; parentFigure = []; end
+status = false;
 
 height     = obj.image.height;
 width      = obj.image.width;
@@ -102,15 +109,33 @@ y2 = newHeight - bottomFrame;
 if BatchOpt.showWaitbar && ~isempty(parentFigure)
     waitbar = uiprogressdlg(parentFigure, 'Value', 0, ...
         'Message', sprintf('Adding a frame to the image\nPlease wait...'), ...
-        'Title', 'Add frame to image', 'Indeterminate', 'on');
+        'Title', 'Add frame to image', 'Indeterminate', 'on', 'Cancelable', 'on');
 else
     waitbar = [];
 end
 
-% Resize image layer: [H,W,Z,C,T]
+% Resize image layer: [H,W,Z,C,T]; copied per time point to allow cancel
 imageData = obj.image.data;
 newImageData = zeros([newHeight, newWidth, depth, colors, timePoints], obj.image.dataClass) + cast(frameColor, obj.image.dataClass); %#ok<ZEROLIKE>
-newImageData(y1:y2, x1:x2, :, :, :) = imageData;
+for t = 1:timePoints
+    if ~isempty(waitbar)
+        drawnow;    % process the Cancel button press
+        if waitbar.CancelRequested; break; end
+    end
+    newImageData(y1:y2, x1:x2, :, :, t) = imageData(:, :, :, :, t);
+end
+% the last point to cancel: after the image layer is replaced, the other
+% layers must follow to keep the dataset dimensions consistent
+if ~isempty(waitbar); drawnow; end
+if ~isempty(waitbar) && waitbar.CancelRequested
+    delete(waitbar);
+    fprintf('Add frame was canceled, the dataset was not changed\n');
+    return;
+end
+if ~isempty(waitbar)
+    waitbar.Cancelable = 'off';
+    waitbar.Message = sprintf('Adding a frame to other layers\nPlease wait...');
+end
 obj.image.data = newImageData;
 clear imageData newImageData;
 
@@ -183,6 +208,7 @@ logText = sprintf('AddFrame: %s [left right top bottom]: %d %d %d %d; color=%d',
 obj.image.updateActionLog(logText);
 
 if ~isempty(waitbar); delete(waitbar); end
+status = true;
 end
 
 

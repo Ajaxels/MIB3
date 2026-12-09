@@ -12,7 +12,11 @@ function AutomaticFeatureBasedV2BigData_Alignment(obj, parameters)
 %   - **Pass 1** runs the shared per-slice fit (:func:`utils.align.fitPerSliceV2`)
 %     on slices read at the analysis pyramid level ``parameters.pyramidLevel``.
 %     When a coarse level is chosen the level already downsamples, so the v2
-%     analysis factor is forced to 1 (no double downsampling). Cumulative
+%     analysis factor is forced to 1 (no double downsampling). The RANSAC
+%     ``MaxDistance`` setting is in full-resolution pixels, as in the other
+%     modes; at a coarse level it is divided by the level scale
+%     (``parameters.maxDistance``) because the fit runs on level-L pixels.
+%     Cumulative
 %     parameters are composed and optionally smoothed (interactive in GUI,
 %     BatchOpt-driven in batch) - the smoothing acts on the small level-L
 %     parameter vectors.
@@ -146,6 +150,13 @@ else
             parameters.imgDownsamplingFactor = obj.automaticOptions.imgDownsamplingFactorForAnalysis;
             ratio = 1 / parameters.imgDownsamplingFactor;
         end
+    end
+
+    % --- RANSAC MaxDistance is set in full-resolution pixels; the fit runs on
+    % level-L pixels, so scale it to that level (level 1 keeps it: there the
+    % point locations are divided by ratio, i.e. already full resolution)
+    if L > 1
+        parameters.maxDistance = obj.automaticOptions.estGeomTransform.MaxDistance / mean([scaleX, scaleY]);
     end
 
     % --- Cancelable progress

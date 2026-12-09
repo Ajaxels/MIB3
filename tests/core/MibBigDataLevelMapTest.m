@@ -19,6 +19,7 @@ classdef MibBigDataLevelMapTest < matlab.unittest.TestCase
 
     properties (TestParameter)
         coarseLayer = {'selection', 'mask'};
+        layerName = {'labels', 'mask', 'selection'};
     end
 
     methods (TestClassSetup)
@@ -292,6 +293,40 @@ classdef MibBigDataLevelMapTest < matlab.unittest.TestCase
             labelsAfter = squeeze(lb.getData63('labels', 3, [], testCase.opts(1)));
             testCase.verifyEqual(labelsAfter(97:160, 97:160), fine(97:160, 97:160), ...
                 'full-resolution data between two coarse edits must survive a zoom-in');
+        end
+
+        function testZoomInRebuildsTheLevelsBetween(testCase, layerName)
+            % A layer drawn at full resolution and erased at the coarsest level,
+            % then viewed at level 2 and level 1. Each zoom-in rebuilds its level
+            % from the coarsest one and marks the tiles authoritative there, which
+            % also declares level 3 current: level 3 must not keep the erased data
+            % (a 25% view showed a cleared selection over the material).
+            lb = testCase.Lb;
+            erasedLevels = testCase.drawAndEraseAtCoarsest(layerName);
+            testCase.assumeTrue(erasedLevels, 'precondition: the drawing reached level 3');
+
+            lb.getData63(layerName, 3, [], testCase.opts(2));      % 50% zoom
+            lb.getData63(layerName, 3, [], testCase.opts(1));      % 100% zoom
+            for magFactor = [8 4 2 1]
+                testCase.verifyEqual(nnz(squeeze(lb.getData63(layerName, 3, [], testCase.opts(magFactor)))), 0, ...
+                    sprintf('the erased %s must stay erased at magFactor %d', layerName, magFactor));
+            end
+        end
+
+        function testClearSelectionThenZoomInClearsTheLevelsBetween(testCase)
+            % c over a selection drawn at full resolution zeroes the coarsest level
+            % only; zooming in to level 2 and then level 1 must leave level 3 clear
+            lb = testCase.Lb;
+            selection = zeros(256, 256, 'uint8'); selection(40:200, 40:200) = 1;
+            lb.setData63(selection, 'selection', 3, [], testCase.opts(1));
+            testCase.assumeGreaterThan(nnz(squeeze(lb.getData63('selection', 3, [], testCase.opts(4)))), 0, ...
+                'precondition: the selection reached level 3');
+
+            lb.clearSelectionTiles([1 1]);
+            lb.getData63('selection', 3, [], testCase.opts(2));
+            lb.getData63('selection', 3, [], testCase.opts(1));
+            testCase.verifyEqual(nnz(squeeze(lb.getData63('selection', 3, [], testCase.opts(4)))), 0, ...
+                'a cleared selection must not reappear at level 3 after zooming in');
         end
     end
 
@@ -587,6 +622,17 @@ classdef MibBigDataLevelMapTest < matlab.unittest.TestCase
             [columns, rows] = meshgrid(1:128, 1:128);
             fineLabels(1:128, 1:128) = uint8(1 + mod(rows + columns, 2));
             testCase.Lb.setData63(fineLabels, 'labels', 3, [], testCase.opts(1));
+        end
+
+        function reachedLevelThree = drawAndEraseAtCoarsest(testCase, layerName)
+            % a square of layerName (material 1 for the labels) at full resolution,
+            % then the whole slice of that layer zeroed at the coarsest level (8x)
+            lb = testCase.Lb;
+            square = zeros(testCase.H, testCase.W, 'uint8'); square(40:200, 40:200) = 1;
+            if strcmp(layerName, 'labels'); materialIndex = 1; else; materialIndex = []; end
+            lb.setData63(square, layerName, 3, materialIndex, testCase.opts(1));
+            reachedLevelThree = nnz(squeeze(lb.getData63(layerName, 3, [], testCase.opts(4)))) > 0;
+            lb.setData63(zeros(testCase.H/8, testCase.W/8, 'uint8'), layerName, 3, [], testCase.opts(8));
         end
 
         function d = disk(testCase, magFactor, radius)
