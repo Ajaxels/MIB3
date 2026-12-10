@@ -6504,7 +6504,7 @@ see the <strong>Smart defaults</strong> table at the bottom.</p>
 <li>
 <p><strong>XY only</strong> — every pyramid level halves X and Y; Z stays constant.
   Voxels become progressively more anisotropic at coarser levels.
-  Default for WSI and near-isotropic 3-D data.</p>
+  Default for 2-D images.</p>
 </li>
 <li>
 <p><strong>Anisotropy-preserving</strong> — halves XY until the effective XY voxel size would exceed the
@@ -6517,7 +6517,8 @@ see the <strong>Smart defaults</strong> table at the bottom.</p>
   level where the XY voxel equals the Z voxel (5 × 5 × 30 nm gives 5, 10, 20, 30, 60 nm).
   The Z/XY voxel ratio is rounded to a whole number or a simple fraction such as 13/5. When the
   ratio is far from any such fraction, the voxels of that level are only nearly equal, and a
-  warning says by how much.</p>
+  warning says by how much. Default for 3-D datasets; for a dataset whose Z voxel is no more
+  than 1.5 times the XY voxel it gives the same pyramid as <strong>Anisotropy-preserving</strong>.</p>
 </li>
 </ul>
 <hr />
@@ -6533,25 +6534,20 @@ see the <strong>Smart defaults</strong> table at the bottom.</p>
 </thead>
 <tbody>
 <tr>
-<td>WSI (Z ≤ 2 slices <strong>or</strong> max(Y, X) ≥ 8 000 px)</td>
+<td>2-D (Z ≤ 2 slices)</td>
 <td>512 × 512 × 1</td>
 <td>4 × 4 × 1</td>
 <td>XY only</td>
 </tr>
 <tr>
-<td>3-D, near-isotropic (vxZ &lt; 2 × vxXY)</td>
-<td>128 × 128 × 64</td>
-<td>4 × 4 × 1</td>
-<td>XY only</td>
-</tr>
-<tr>
-<td>3-D, anisotropic (vxZ ≥ 2 × vxXY)</td>
-<td>256 × 256 × 16</td>
-<td>4 × 4 × 1</td>
-<td>Anisotropy-preserving</td>
+<td>3-D</td>
+<td>128 × 128 × 16</td>
+<td>16 × 16 × 4</td>
+<td>Anisotropy-preserving + isotropic level</td>
 </tr>
 </tbody>
 </table>
+<p>The compression level is 3 by default.</p>
 </details>
 </li>
 </ul>

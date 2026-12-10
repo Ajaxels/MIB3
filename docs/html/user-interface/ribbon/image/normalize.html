@@ -2135,6 +2135,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#mapping" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Mapping
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#bigdata-datasets" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -5624,6 +5635,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#mapping" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Mapping
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#bigdata-datasets" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -5857,24 +5879,37 @@
 <p><span class="widget widget-dropdown">Target</span>: what to normalize:</p>
 <ul>
 <li><strong>Z stack</strong>: normalize each Z-slice to a common mean and standard deviation.</li>
-<li><strong>Time series</strong>: normalize each time frame; controlled by <span class="widget widget-dropdown">Time series normalization</span> — either <em>Based on current 2D slice</em> or <em>Based on complete 3D stack</em>.</li>
+<li><strong>Time series</strong>: normalize each time frame; controlled by <span class="widget widget-dropdown">Time series normalization</span> - either <em>Based on current 2D slice</em> or <em>Based on complete 3D stack</em>.</li>
 <li><strong>Masked area</strong>: compute normalization coefficients only from the masked region (see <span class="widget widget-dropdown">Mask layer</span>).</li>
 <li><strong>Background</strong>: shift each slice so that the mean intensity of the masked background area matches the dataset mean.</li>
 </ul>
 <p><span class="widget widget-dropdown">Mode</span>:</p>
 <ul>
 <li><strong>Automatic</strong>: coefficients (mean and std) are computed from the data.</li>
-<li><strong>Manual</strong>: use the fixed target <span class="widget widget-edit">Mean</span> and <span class="widget widget-edit">Std</span> values.
+<li>
+<p><strong>Manual</strong>: use the fixed target <span class="widget widget-edit">Mean</span> and <span class="widget widget-edit">Std</span> values.
   Press <span class="widget widget-button">Measure</span> to take these values from the current dataset,
   from the part selected in <span class="widget widget-dropdown">Target</span>; the image is not changed.
   Then switch to another dataset and press <span class="widget widget-button">Normalize</span> to give it
-  the same intensities. Select one channel in <span class="widget widget-dropdown">Color channel</span>
-  before measuring.</li>
-<li><strong>BasedOnSlice</strong>: use the slice specified by <span class="widget widget-edit">Reference slice No</span> as the normalization reference.</li>
+  the same intensities.</p>
+<p>On an image with several color channels, <span class="widget widget-button">Measure</span> takes
+the values of each channel separately and ticks
+<span class="widget widget-checkbox">per-channel values</span>. To see or change the values of one
+channel, select that channel in <span class="widget widget-dropdown">Color channel</span>. To
+normalize all channels, each with its own values, select <code>All channels</code> before pressing
+<span class="widget widget-button">Normalize</span>; MIB lists the values of each channel and asks
+to continue. Untick <span class="widget widget-checkbox">per-channel values</span> to give every
+channel the same Mean and Std.
+- <strong>Mapping</strong>: give a whole set of images the same fixed correction,
+  <code>output = Gain × input + Offset</code>, so that they match a reference image. Gain and Offset are
+  measured once on a few marked images; the other images need no marking. See
+  <a href="#mapping">Mapping</a> below.
+- <strong>BasedOnSlice</strong>: use the slice specified by <span class="widget widget-edit">Reference slice No</span> as the normalization reference.</p>
+</li>
 </ul>
 <p><span class="widget widget-dropdown">Color channel</span>: channels to normalize (<code>All channels</code>, <code>Shown channels</code>, or a specific channel).</p>
-<p><span class="widget widget-dropdown">Exclude</span>: pixels to exclude from mean/std calculations — <code>Whole range</code>, <code>Exclude blacks</code>, or <code>Exclude whites</code>.</p>
-<p><span class="widget widget-dropdown">Mask layer</span> <em>(Masked area / Background only)</em>: <code>selection</code> or <code>mask</code> layer used to define the region.</p>
+<p><span class="widget widget-dropdown">Exclude</span>: pixels to exclude from mean/std calculations - <code>Whole range</code>, <code>Exclude blacks</code>, or <code>Exclude whites</code>.</p>
+<p><span class="widget widget-dropdown">Mask layer</span> <em>(Masked area, Background and Mapping)</em>: <code>selection</code> or <code>mask</code> layer used to define the region.</p>
 <details class="info">
 <summary>Normalization algorithm</summary>
 <ol>
@@ -5885,11 +5920,68 @@
 <p>For 4D datasets, normalization can be done across time.<br>
 For Z-stacks, black or white pixels can be excluded from the statistics.</p>
 </details>
+<h2 id="mapping">Mapping<a class="headerlink" href="#mapping" title="Permanent link">&para;</a></h2>
+<p>Use <strong>Mapping</strong> when many images were taken under the same conditions, for example photos of book
+pages, and all of them need the same correction to match a reference image, but only a few of them
+can be marked. The correction is measured once on marked areas and then applied unchanged to every
+image of the set.</p>
+<p>Every pixel of the image is changed as</p>
+<p><code>output = Gain × input + Offset</code></p>
+<p><span class="widget widget-edit">Gain</span> stretches (above 1) or compresses (below 1) the
+contrast, and <span class="widget widget-edit">Offset</span> then makes the image brighter (positive)
+or darker (negative). For example, with Gain 1.2 and Offset -15, a pixel of 100 becomes 105 and a
+pixel of 200 becomes 225. Each color channel has its own Gain and Offset. The result is rounded and
+kept within the range of the image, 0-255 for an 8-bit image: values above 255 become 255. All
+slices and time points of the image get the same correction.</p>
+<p>The correction is the same over the whole image: it does not even out lighting that is brighter on
+one side of the image than on the other.</p>
+<p><strong>Measure Gain and Offset</strong></p>
+<ol>
+<li>Open the reference image in one container. Open the images to correct in another container,
+   either all of them as one stack (one image per slice) or a single image of the set.</li>
+<li>Mark areas with the same kind of content in the reference and in one image to correct, using the
+   selection or the mask. For book pages, mark the page and leave out the background. The two areas
+   do not need the same size or position. In a stack, mark one slice, or a few to cover more
+   content; slices without marks are not used for the measurement.</li>
+<li>Make the container with the images to correct the active dataset and open <strong>Normalize layers</strong>.</li>
+<li>Set <span class="widget widget-dropdown">Mode</span> to <code>Mapping</code>, choose the marked layer in
+   <span class="widget widget-dropdown">Mask layer</span>, and choose the container of the reference
+   in <span class="widget widget-dropdown">Reference image</span>.</li>
+<li>Press <span class="widget widget-button">Measure</span>. The image is not changed. On a color
+   image, select a channel in <span class="widget widget-dropdown">Color channel</span> to see its
+   Gain and Offset.</li>
+</ol>
+<p><strong>Correct the images</strong></p>
+<ol>
+<li>With <code>All channels</code> selected, press <span class="widget widget-button">Normalize</span>. Every
+   slice of the active dataset is corrected, marked or not. On a color image, MIB lists the Gain and
+   Offset of each channel and asks to continue.</li>
+<li>If the images of the set are in separate files, open the next one and press
+   <span class="widget widget-button">Normalize</span> again; it needs no marking. To correct many
+   files at once, use <strong>Contrast -&gt; Normalize layers</strong> in a batch protocol.</li>
+</ol>
+<p>Gain and Offset are kept until <span class="widget widget-button">Measure</span> is pressed again;
+they can also be typed in.</p>
+<details class="info">
+<summary>How Measure finds Gain and Offset</summary>
+<p>For each color channel, Measure collects the pixels of the marked area of the reference and of
+the active image, from all marked slices of the shown time point. In each area it finds three levels:
+the dark level (5% of the pixels are darker), the middle level (the median) and the bright level
+(95% of the pixels are darker). Gain and Offset are chosen so that the three levels of the active
+image, after the correction, come as close as possible to those of the reference (a straight
+line fitted through three points).</p>
+<p>These levels do not depend on how many pixels are marked, so the two areas can differ in size,
+and a few odd pixels at the edge of an area hardly change them. Measure reports an error when an
+area is empty, when the marked area of the active image has a single intensity, or when the
+result would make bright parts dark (Gain below 0.0001).</p>
+</details>
 <h2 id="bigdata-datasets">BigData datasets<a class="headerlink" href="#bigdata-datasets" title="Permanent link">&para;</a></h2>
-<p>On a <a href="../../../getting-started/dataset-types/index.html#bigdata">BigData</a> dataset only <strong>Z stack</strong> is
-available. The mean and std of each slice are computed from a sample of its rows, and the normalized
-image is written to a new OME-Zarr store, as for the
-<a href="image-filters.html#bigdata-datasets">image filters</a>.</p>
+<p>On a <a href="../../../getting-started/dataset-types/index.html#bigdata">BigData</a> dataset only <strong>Z stack</strong> and
+the <strong>Mapping</strong> mode are available. For <strong>Z stack</strong>, the mean and std of each slice are computed
+from a sample of its rows. The normalized image is written to a new OME-Zarr store, as for the
+<a href="image-filters.html#bigdata-datasets">image filters</a>. For <strong>Mapping</strong>, press
+<span class="widget widget-button">Measure</span> on regular (not BigData) images, then switch to the
+BigData image and press <span class="widget widget-button">Normalize</span>.</p>
 <hr />
 <p><em>Back to <a href="../../../index.html">MIB</a> | <a href="../../index.html">User interface</a> | <a href="../index.html">Ribbon</a> | <a href="index.html">Image</a></em></p>
 

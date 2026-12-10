@@ -74,7 +74,7 @@ for chIdx = 1:numel(colorChannel)
             referenceSlice = obj.BatchOpt.ReferenceSliceNo{1};
             targetMean     = mean_val(referenceSlice);
         case 'Manual'
-            targetMean = obj.BatchOpt.Mean{1};
+            targetMean = obj.manualTarget(colorCh);
     end
 
     meanValsStr = appendStatStr(meanValsStr, targetMean);

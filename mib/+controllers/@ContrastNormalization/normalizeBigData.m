@@ -25,10 +25,16 @@ function normalizeBigData(obj, colorChannel, parentFig)
 % The targets follow ``Mode``: *Automatic* - the mean of the slice means and of
 % the slice standard deviations; *BasedOnSlice* - the values of
 % ``ReferenceSliceNo``, a full-resolution slice number mapped to the level;
-% *Manual* - ``Mean`` and ``Std``.
+% *Manual* - ``Mean`` and ``Std``, or with ``PerChannelValues`` the values of
+% each channel in ``ChannelMean`` and ``ChannelStd`` (:meth:`manualTarget`).
 %
 % Only *Z stack*: *Masked area* and *Background* need the mask band by band,
-% and a BigData dataset has one time point. Errors are shown in a dialog, or
+% and a BigData dataset has one time point.
+%
+% The *Mapping* mode skips the statistics pass: every band of the selected
+% channels gets ``Gain x value + Offset`` (:meth:`channelSetting`, per channel
+% or common) and is written to the new store; ``Target`` and ``Exculude`` are
+% not used. Errors are shown in a dialog, or
 % raised as ``controllers:ContrastNormalization:bigData`` when headless.
 %
 % Input Arguments:
@@ -41,6 +47,38 @@ errorId = 'controllers:ContrastNormalization:bigData';
 title = 'Contrast normalization';
 BatchOpt = obj.BatchOpt;
 dataset = obj.mibModel.I{BatchOpt.id};
+
+% ---- Mapping: a fixed line per channel, no statistics pass ----
+if strcmp(BatchOpt.Mode{1}, 'Mapping')
+    if ~obj.bigDataOptions.confirmRun(BatchOpt, @(block) block)
+        notify(obj.mibModel, 'StopProtocol');
+        return;
+    end
+    gain = arrayfun(@(colorCh) obj.channelSetting('Gain', colorCh), colorChannel);
+    offset = arrayfun(@(colorCh) obj.channelSetting('Offset', colorCh), colorChannel);
+    mapping = struct('channels', colorChannel, 'gain', gain, 'offset', offset);
+    try
+        result = obj.bigDataOptions.run(BatchOpt, @(block, z) localMapBand(block, mapping), ...
+            Fingerprint = jsonencode(mapping), Confirmed = true);
+    catch err
+        controllers.BigDataOptions.reportError(obj.mibModel, parentFig, errorId, ...
+            sprintf('Normalization of the BigData dataset failed:\n%s', err.message), title);
+        return;
+    end
+    if isempty(result)      % cancelled; nothing is left on disk
+        notify(obj.mibModel, 'StopProtocol');
+        return;
+    end
+    obj.bigDataOptions.reportStoreResult(result, sprintf( ...
+        'ContrastNorm: Mapping, Ch: %s, Gain: %s, Offset: %s; level %s -> %s', ...
+        num2str(colorChannel), num2str(gain, '%g '), num2str(offset, '%.0f '), ...
+        BatchOpt.BigData_PyramidLevel{1}, result.outputPath));
+    obj.mibModel.preferences.Users.Tiers.numberOfContrastAdjustments = obj.mibModel.preferences.Users.Tiers.numberOfContrastAdjustments + 1;
+    notify(obj.mibModel, 'UpdateUserScore', core.ToggleEventData(2));
+    obj.returnBatchOpt(BatchOpt);
+    return;
+end
+
 if ~strcmp(BatchOpt.Target{1}, 'Z stack')
     controllers.BigDataOptions.reportError(obj.mibModel, parentFig, errorId, sprintf( ...
         'On a BigData dataset only the "Z stack" normalization is available; "%s" is not.', BatchOpt.Target{1}), title);
@@ -109,9 +147,12 @@ switch BatchOpt.Mode{1}
         referenceSlice = min(size(sliceMean, 2), ceil(BatchOpt.ReferenceSliceNo{1} / scaleZ));
         targetMean = sliceMean(:, referenceSlice);
         targetStd = sliceStd(:, referenceSlice);
-    case 'Manual'
-        targetMean = repmat(BatchOpt.Mean{1}, numel(colorChannel), 1);
-        targetStd = repmat(BatchOpt.Std{1}, numel(colorChannel), 1);
+    case 'Manual'   % per channel or common, as PerChannelValues says
+        targetMean = zeros(numel(colorChannel), 1);
+        targetStd = zeros(numel(colorChannel), 1);
+        for channelIndex = 1:numel(colorChannel)
+            [targetMean(channelIndex), targetStd(channelIndex)] = obj.manualTarget(colorChannel(channelIndex));
+        end
 end
 
 normalization = struct('channels', colorChannel, 'sliceMean', sliceMean, 'sliceStd', sliceStd, ...
@@ -136,6 +177,18 @@ obj.bigDataOptions.reportStoreResult(result, sprintf( ...
 obj.mibModel.preferences.Users.Tiers.numberOfContrastAdjustments = obj.mibModel.preferences.Users.Tiers.numberOfContrastAdjustments + 1;
 notify(obj.mibModel, 'UpdateUserScore', core.ToggleEventData(2));
 obj.returnBatchOpt(BatchOpt);
+end
+
+% ---------------------------------------------------------------------------
+function out = localMapBand(block, mapping)
+% LOCALMAPBAND - Apply ``Gain x value + Offset`` to the channels of one band ``[rows width colors]``.
+% In double, then rounded and saturated to the class of the image, as normalizeMapping.
+out = block;
+for channelIndex = 1:numel(mapping.channels)
+    channel = mapping.channels(channelIndex);
+    out(:, :, channel) = cast(double(block(:, :, channel)) * mapping.gain(channelIndex) + ...
+        mapping.offset(channelIndex), class(block));
+end
 end
 
 % ---------------------------------------------------------------------------

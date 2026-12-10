@@ -6283,7 +6283,11 @@ open dataset dimensions (WSI vs. 3-D volumetric).</p>
 </tr>
 <tr>
 <td><strong>Downsampling method</strong></td>
-<td>See table below. The downsampling <strong>strategy</strong> is always <em>XY only</em> for models - Z is never averaged, since that would mix material indices across boundaries.</td>
+<td>See table below.</td>
+</tr>
+<tr>
+<td><strong>Downsampling strategy</strong></td>
+<td>Same choices as for <a href="../home/index.html#export-image-to">Export to Zarr3</a> of the image. Pick the same strategy as the image export, so that the image and model pyramids have levels of the same size. Material indices are never averaged, whichever strategy is chosen.</td>
 </tr>
 </tbody>
 </table>
@@ -6316,23 +6320,21 @@ open dataset dimensions (WSI vs. 3-D volumetric).</p>
 <th>Dataset type</th>
 <th>Chunk [Y, X, Z]</th>
 <th>Shard X-factors</th>
+<th>Strategy</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>WSI (Z ≤ 2 slices <strong>or</strong> max(Y, X) ≥ 8 000 px)</td>
+<td>2-D (Z ≤ 2 slices)</td>
 <td>512 × 512 × 1</td>
 <td>4 × 4 × 1</td>
+<td>XY only</td>
 </tr>
 <tr>
-<td>3-D, near-isotropic (vxZ &lt; 2 × vxXY)</td>
-<td>128 × 128 × 64</td>
-<td>4 × 4 × 1</td>
-</tr>
-<tr>
-<td>3-D, anisotropic (vxZ ≥ 2 × vxXY)</td>
-<td>256 × 256 × 16</td>
-<td>4 × 4 × 1</td>
+<td>3-D</td>
+<td>128 × 128 × 16</td>
+<td>16 × 16 × 4</td>
+<td>Anisotropy-preserving + isotropic level</td>
 </tr>
 </tbody>
 </table>

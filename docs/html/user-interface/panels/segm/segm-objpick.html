@@ -5860,8 +5860,13 @@
 
 <h1 id="object-picker">Object Picker<a class="headerlink" href="#object-picker" title="Permanent link">&para;</a></h1>
 <div class="admonition warning">
-<p class="admonition-title">BigData mode: not supported</p>
-<p>Object Picker is <strong>not available</strong> for <strong>BigData</strong> datasets. It relies on whole-volume object statistics and in-memory pixel-index operations that a disk-backed BigData model does not provide. Use the Brush, Magic Wand or Region Growing instead.</p>
+<p class="admonition-title">BigData mode: 2D only</p>
+<p>On <strong>BigData</strong> datasets Object Picker works only in 2D. The <strong>Lasso</strong>, <strong>Rectangle</strong>,
+<strong>Ellipse</strong> and <strong>Polyline</strong> modes work only in the XY orientation. For 3D, use the Brush,
+Magic Wand or Region Growing instead.</p>
+<p>Single Click and Mask within selection read the whole current slice at full resolution, which
+can take a while on a very large slide. On such a slide, draw a Lasso or Rectangle around the
+object instead.</p>
 </div>
 <hr />
 <h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">&para;</a></h2>
