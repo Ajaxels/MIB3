@@ -215,6 +215,11 @@ irreversible operation, then clean up and return. Return no partial result, and 
 not done rather than reporting success. Patterns:
 [`guides/dialogs_and_batchopt.md`](guides/dialogs_and_batchopt.md).
 
+**Every new view goes into the `if false` block of `mib/mib3.m`.** Views are created by name at
+runtime, so MATLAB Compiler cannot see them: a `+views/XxxGUI.mlapp` missing from that block works
+in MATLAB and is absent from the standalone build. Add `views.XxxGUI;` (alphabetical) in the same
+change that adds the `.mlapp`; `tests/Mib3DeploymentReferencesTest.m` fails until you do.
+
 **Always check `enableSelection` first:** `if obj.mibModel.I{id}.enableSelection == 0; return; end`.
 
 ---

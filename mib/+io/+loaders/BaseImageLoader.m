@@ -133,7 +133,7 @@ classdef (Abstract) BaseImageLoader < handle
             end
         end
 
-        function [files, imginfo, cancelled] = handleCustomSections(~, files, imginfo, options)
+        function [files, imginfo, cancelled] = handleCustomSections(obj, files, imginfo, options)
             % HANDLECUSTOMSECTIONS - Handle custom section loading dialog and adjustments.
             %
             % Syntax:
@@ -236,7 +236,7 @@ classdef (Abstract) BaseImageLoader < handle
             header = 'Provide image range to load';
             dlgOptions.Columns = 2;
             dlgOptions.WindowWidth = 640;
-            dlgOptions.WindowHeight = 220;
+            dlgOptions.WindowHeight = 260;
             dlgOptions.mibPath = obj.mibPath;
 
             parentFig = obj.ParentFigure;
@@ -795,55 +795,10 @@ classdef (Abstract) BaseImageLoader < handle
             %   - **img** - [matrix] uint16 or uint32 image data, or ``[]`` if the user cancels
             %   - **imginfo** - [dictionary] updated with finalized ``MaxInt`` and ``imgClass``
 
-            if ~isfield(options, 'silentMode'); options.silentMode = false; end
-            if ~isfield(options, 'imgStretch'); options.imgStretch = true; end
-
             minVal = double(min(img(:)));
             maxVal = double(max(img(:)));
-            if maxVal <= minVal; maxVal = minVal + 1; end     % guard against a flat image
-
-            % the truncated values are kept as they are, so the container has to be
-            % wide enough for them; uint32 is the widest image class MIB supports
-            if maxVal > double(intmax('uint16'))
-                dropClass = 'uint32';
-            else
-                dropClass = 'uint16';
-            end
-
-            modes = {sprintf('Drop the fractional part (%s)', dropClass), 'Stretch intensities to 0-65535'};
-            if minVal >= 0 && maxVal <= double(intmax('uint16')) && maxVal - minVal >= 256
-                modeIndex = 1;
-            else
-                modeIndex = 2;
-            end
-
-            if ~options.silentMode && options.imgStretch
-                header = sprintf('The dataset is %s precision floating point with intensities %g - %g', ...
-                    class(img), minVal, maxVal);
-                prompt = {'Conversion mode'; ...
-                          sprintf('\n[Stretch only] minimal intensity\n(this value will be set to 0)'); ...
-                          sprintf('[Stretch only] maximal intensity\n(this value will be set to 65535)')};
-                % the intensities are shown as spinners, a plain numeric field
-                % would display them in the %.3g format (3976.51 -> 3.98e+03)
-                intensityStep = (maxVal - minVal) / 100;
-                defAns = {[modes, {modeIndex}]; ...
-                          struct('Spinner', true, 'Value', minVal, 'Limits', [minVal maxVal], 'Step', intensityStep, 'Round', false, 'ValueDisplayFormat', '%g'); ...
-                          struct('Spinner', true, 'Value', maxVal, 'Limits', [minVal maxVal], 'Step', intensityStep, 'Round', false, 'ValueDisplayFormat', '%g')};
-
-                mibInputMultiDlgOpt.WindowWidth = 480;
-                mibInputMultiDlgOpt.WindowHeight = 300;
-                mibInputMultiDlgOpt.HeaderLines = 2;
-                mibInputMultiDlgOpt.SectionsColumnWidths = {'fit', 140};
-                mibInputMultiDlgOpt.mibPath = obj.mibPath;
-                [answer, selectedIndices] = utils.dlgs.inputUniversalDlg(obj.ParentFigure, ...
-                    header, prompt, defAns, 'Conversion to integer format', mibInputMultiDlgOpt);
-                if isempty(answer); img = []; return; end
-
-                modeIndex = selectedIndices(1);
-                minVal = answer{2};
-                maxVal = answer{3};
-                if maxVal <= minVal; maxVal = minVal + 1; end
-            end
+            [modeIndex, minVal, maxVal, dropClass] = obj.askFloatConversion(class(img), minVal, maxVal, options);
+            if isempty(modeIndex); img = []; return; end
 
             % The conversion is done slice-by-slice to keep the peak memory low,
             % the values outside the range of the target class are clipped by the cast
@@ -877,6 +832,91 @@ classdef (Abstract) BaseImageLoader < handle
             end
             img = imgOut;
             clear imgOut;
+        end
+
+        function [modeIndex, minVal, maxVal, dropClass] = askFloatConversion(obj, floatClass, minVal, maxVal, options)
+            % ASKFLOATCONVERSION - Choose how floating point intensities become integers.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      [modeIndex, minVal, maxVal, dropClass] = obj.askFloatConversion(floatClass, minVal, maxVal, options)
+            %
+            % Picks the default conversion mode from the intensity range and,
+            % unless ``options.silentMode`` is set or ``options.imgStretch`` is
+            % ``false``, shows the *Conversion to integer format* dialog where
+            % the user can change the mode and, for stretching, the range.
+            % The modes and the default rule are described in
+            % :meth:`convertFloatImage`. The method only decides: the caller
+            % converts the pixels, so a loader that converts while reading
+            % (:class:`io.loaders.ImodLoader`) asks before any pixel is read.
+            %
+            % Input Arguments:
+            %   - **floatClass** - [char] class name shown in the dialog header,
+            %     e.g. ``'single'``, ``'double'``, ``'half'``
+            %   - **minVal**, **maxVal** - [double] intensity range of the data; a
+            %     flat range is widened to ``[minVal, minVal + 1]``
+            %   - **options** - [struct] settings:
+            %
+            %     - ``.silentMode`` - [logical] skip the dialog; default: ``false``
+            %     - ``.imgStretch`` - [logical] ``false`` skips the dialog; default: ``true``
+            %
+            % Output Arguments:
+            %   - **modeIndex** - [numeric] ``1`` - drop the fractional part,
+            %     ``2`` - stretch to 0-65535; ``[]`` when the user cancelled
+            %   - **minVal**, **maxVal** - [double] range for stretching, as
+            %     edited in the dialog
+            %   - **dropClass** - [char] class for dropping the fractional part:
+            %     ``'uint16'``, or ``'uint32'`` when the data maximum (before the
+            %     dialog) is above 65535
+            %
+            if ~isfield(options, 'silentMode'); options.silentMode = false; end
+            if ~isfield(options, 'imgStretch'); options.imgStretch = true; end
+
+            if maxVal <= minVal; maxVal = minVal + 1; end     % guard against a flat image
+
+            % the truncated values are kept as they are, so the container has to be
+            % wide enough for them; uint32 is the widest image class MIB supports
+            if maxVal > double(intmax('uint16'))
+                dropClass = 'uint32';
+            else
+                dropClass = 'uint16';
+            end
+
+            modes = {sprintf('Drop the fractional part (%s)', dropClass), 'Stretch intensities to 0-65535'};
+            if minVal >= 0 && maxVal <= double(intmax('uint16')) && maxVal - minVal >= 256
+                modeIndex = 1;
+            else
+                modeIndex = 2;
+            end
+
+            if options.silentMode || ~options.imgStretch; return; end
+
+            header = sprintf('The dataset is %s precision floating point with intensities %g - %g', ...
+                floatClass, minVal, maxVal);
+            prompt = {'Conversion mode'; ...
+                      sprintf('\n[Stretch only] minimal intensity\n(this value will be set to 0)'); ...
+                      sprintf('[Stretch only] maximal intensity\n(this value will be set to 65535)')};
+            % the intensities are shown as spinners, a plain numeric field
+            % would display them in the %.3g format (3976.51 -> 3.98e+03)
+            intensityStep = (maxVal - minVal) / 100;
+            defAns = {[modes, {modeIndex}]; ...
+                      struct('Spinner', true, 'Value', minVal, 'Limits', [minVal maxVal], 'Step', intensityStep, 'Round', false, 'ValueDisplayFormat', '%g'); ...
+                      struct('Spinner', true, 'Value', maxVal, 'Limits', [minVal maxVal], 'Step', intensityStep, 'Round', false, 'ValueDisplayFormat', '%g')};
+
+            mibInputMultiDlgOpt.WindowWidth = 480;
+            mibInputMultiDlgOpt.WindowHeight = 300;
+            mibInputMultiDlgOpt.HeaderLines = 2;
+            mibInputMultiDlgOpt.SectionsColumnWidths = {'fit', 140};
+            mibInputMultiDlgOpt.mibPath = obj.mibPath;
+            [answer, selectedIndices] = utils.dlgs.inputUniversalDlg(obj.ParentFigure, ...
+                header, prompt, defAns, 'Conversion to integer format', mibInputMultiDlgOpt);
+            if isempty(answer); modeIndex = []; return; end
+
+            modeIndex = selectedIndices(1);
+            minVal = answer{2};
+            maxVal = answer{3};
+            if maxVal <= minVal; maxVal = minVal + 1; end
         end
 
         function imginfo = finalizeIntegerConversion(~, imginfo, imgClass, displayRange)

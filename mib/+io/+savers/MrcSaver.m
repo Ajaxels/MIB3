@@ -13,8 +13,9 @@ classdef MrcSaver < io.savers.BaseSaver
 % data has more than one colour channel a warning is issued and only the
 % first channel is written.
 %
-% The saver delegates the actual I/O to the legacy helper mibImage2mrc(),
-% which is ported from MIB2.
+% The saver delegates the actual I/O to io.mibImage2mrc, which writes with
+% the native io.MrcFile.write: uint8 -> mode 0, int16 -> 1, uint16 -> 6,
+% float -> 2, uint32 models -> the narrowest mode that holds their values.
 %
 % DATA DIMENSIONS
 % Input  data    : [H, W, D, C, T]  (MIB3 native order)
@@ -24,10 +25,6 @@ classdef MrcSaver < io.savers.BaseSaver
 % options.FilenameGenerator controls how the output file is named:
 % 'Use sequential filename' (default) - numbered naming
 % 'Use original filename'             - derived from metadata.sliceName
-%
-% TODO: port mibImage2mrc from
-% MIB2_RENAMED_FOR_MIB3/ImportExportTools/mibImage2mrc.m
-% to mib/+io/mibImage2mrc.m
 %
 % USAGE EXAMPLES
 %
@@ -152,7 +149,8 @@ classdef MrcSaver < io.savers.BaseSaver
             %     - ``FilenameGenerator`` - ``'Use original filename'`` | ``'Use sequential filename'``
             %
             % Output Arguments:
-            %   - **fnOut** - [char] path of saved ``.mrc`` file, ``[]`` on failure
+            %   - **fnOut** - [char] path of saved ``.mrc`` file, ``[]`` when the
+            %     user cancelled the save (no file is left behind)
             %
             % **Example** - see class-level documentation above.
             %
@@ -198,21 +196,13 @@ classdef MrcSaver < io.savers.BaseSaver
                 mrcOptions.pixSize = struct('x',1,'y',1,'z',1, ...
                     'units','nm','t',1,'tunits','s');
             end
+            if isfield(metadata, 'boundingBox')
+                mrcOptions.boundingBox = metadata.boundingBox;
+            end
 
-            % --- call legacy mibImage2mrc ---
-            % TODO: port mibImage2mrc from
-            %   MIB2_RENAMED_FOR_MIB3/ImportExportTools/mibImage2mrc.m
-            %   to mib/+io/mibImage2mrc.m
-            try
-                io.mibImage2mrc(img_hwd, mrcOptions);
-            catch ME
-                error('MrcSaver:missingHelper', ...
-                    ['mibImage2mrc() is not yet available.\n' ...
-                     'Please port it from:\n' ...
-                     '  MIB2_RENAMED_FOR_MIB3/ImportExportTools/mibImage2mrc.m\n' ...
-                     'to:\n' ...
-                     '  mib/+io/mibImage2mrc.m\n\n' ...
-                     'Original error: %s'], ME.message);
+            % --- write; a cancelled save leaves no file and returns [] ---
+            if ~io.mibImage2mrc(img_hwd, mrcOptions)
+                return;
             end
 
             fnOut = volumeFilename;

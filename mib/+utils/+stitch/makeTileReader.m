@@ -367,17 +367,14 @@ function img = readMrcSlice(entry, pixelRegion)
 % Returns ``[H W 1 1]`` in MIB's frame, converted to the class
 % :func:`utils.stitch.mrcTargetClass` picks for the container's mode.
 %
-% Two coordinate facts drive the index arithmetic, both matching what
-% :class:`io.loaders.ImodLoader` does to a whole stack:
-%
-%   - MRC is stored ``[x y z]`` and MIB wants ``[row col]``, hence the permute;
-%   - MRC rows run BOTTOM-UP, so ImodLoader flips the y axis. A MIB row ``r``
-%     therefore reads MRC ``j = nY - r + 1``, and a row RANGE maps to the
-%     mirrored range, which is then flipped back inside the block.
+% :meth:`io.MrcFile.read` returns the region already in MIB orientation (MRC
+% rows run BOTTOM-UP and are flipped, ``[x y]`` becomes ``[row col]``), the
+% same frame :class:`io.loaders.ImodLoader` gives a whole stack, and reads only
+% the rows of ``pixelRegion``. The values come back unconverted (``'raw'``) so
+% the montage scaling below stays the one place that decides tile intensities.
 
-mrcFile = MRCImage(entry.filename, 0);   % header only until getVolume is called
-cleanup = onCleanup(@() close(mrcFile));
-header  = getHeader(mrcFile);
+mrcFile = io.MrcFile(entry.filename);   % header only until read is called
+header  = mrcFile.Header;
 
 sliceIndex = entry.sliceIndex;
 if sliceIndex < 1 || sliceIndex > header.nZ
@@ -387,22 +384,22 @@ if sliceIndex < 1 || sliceIndex > header.nZ
 end
 
 if isempty(pixelRegion)
-    columnRange = [];
-    mirroredRowRange = [];
+    rowRange = [NaN NaN];
+    columnRange = [NaN NaN];
 else
+    rowRange = [pixelRegion(1, 1), pixelRegion(1, 2)];
     columnRange = [pixelRegion(2, 1), pixelRegion(2, 2)];
-    % Mirror the row range into the container's bottom-up y axis.
-    mirroredRowRange = [header.nY - pixelRegion(1, 2) + 1, ...
-                        header.nY - pixelRegion(1, 1) + 1];
 end
 
-raw = getVolume(mrcFile, columnRange, mirroredRowRange, [sliceIndex sliceIndex]);
-raw = permute(flip(raw, 2), [2 1 3]);    % [x y] bottom-up -> [row col] top-down
+raw = mrcFile.read(ZRange=[sliceIndex sliceIndex], YRange=rowRange, XRange=columnRange, ...
+    Conversion=io.MrcFile.rawConversion());
+delete(mrcFile);
 
 [targetClass, needsScaling] = utils.stitch.mrcTargetClass(header.mode);
 if needsScaling
     % Header densities, never per-slice statistics: one scale for every tile.
-    [minDensity, maxDensity] = getMinAndMaxDensity(mrcFile);
+    minDensity = header.minDensity;
+    maxDensity = header.maxDensity;
     densityRange = double(maxDensity) - double(minDensity);
     if ~isfinite(densityRange) || densityRange <= 0; densityRange = 1; end
     raw = (single(raw) - single(minDensity)) / single(densityRange) * ...

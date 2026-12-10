@@ -29,6 +29,19 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
       recorded with the *Record* button. Animations are saved as files; old animation paths can be
       loaded. It replaces the *Animation* tab of *3D Controls*.
       See [Animation editor](../../user-interface/ribbon/home/home-mib3Dviewer-animation.md)
+    - **MRC files (IMOD, SerialEM)**: a new reader opens MRC files faster and with less memory, and
+      also opens them in the **Virtual** mode, so a stack larger than RAM can be browsed slice by slice.
+      **Load part of dataset** now works for MRC files and reads only the selected part. Floating
+      point MRC files ask how to convert the intensities, as other floating point formats do, int16
+      stacks keep their values shifted to the positive range, and float16, RGB and 4-bit MRC files
+      can be opened. Saving to MRC needs much less memory, can be cancelled, and now also works for
+      16-bit images and for models with more than 255 materials. Saved MRC files keep the bounding
+      box of the dataset, so a cropped volume opens in MIB at its original position.
+    - **Export of models as IMOD contours (`*.mod`)**: many times faster for models with many
+      separate objects, and can be cancelled. When a material is empty, the following materials
+      now keep their own names and colours in IMOD. The export dialog no longer offers
+      *Show detected points in the selection layer*.
+      See [Dataset types](../dataset-types/index.md#virtual)
     - **Mask display, Max pooling**: a new *Downsampling* setting keeps thin mask lines, such as the
       Stereology grid, visible at every zoom level. Set it in
       [Preferences → Colors and styles → Masks](../../user-interface/ribbon/home/home-preferences.md#masks)

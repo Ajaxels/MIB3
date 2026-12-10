@@ -275,12 +275,14 @@ classdef ExtensionRegistryLoad < handle
             obj.videoExtensions = {video_formats.Extension};
 
             % combine all standard formats into a single cell array
-            stdImgFormats = [stdImgFormats.ext 'mrc' 'rec' 'am' 'nrrd' 'h5' 'xml' 'st' 'preali' 'mibImg' 'zarr2' 'zarr3' obj.videoExtensions];
+            stdImgFormats = [stdImgFormats.ext 'mrc' 'rec' 'am' 'nrrd' 'h5' 'xml' 'st' 'ali' 'preali' 'mibImg' 'zarr2' 'zarr3' obj.videoExtensions];
             % standard image extensions
             obj.extensionSets("Standard.Default") = {sort(stdImgFormats)};
             % zarr v2 and v3 alike are read by the native zarr-matlab library;
             % the engine follows io.zarr.Config, so python is optional for both.
-            obj.extensionSets("Virtual.Default") = {sort({'h5','hdf5','xml', 'zarr', 'zarr2', 'zarr3'})};
+            % MRC files are read region by region by the native io.MrcFile reader
+            obj.extensionSets("Virtual.Default") = {sort({'h5','hdf5','xml', 'zarr', 'zarr2', 'zarr3', ...
+                'mrc', 'rec', 'st', 'ali', 'preali'})};
             % BigData works in either zarr format: MIB writes its own editable
             % model store (core.MibBigDataLabels.createStore), while a FOREIGN
             % v2 labels store is shown read-only (core.MibBigDataLabelsZarr2).
@@ -397,7 +399,7 @@ classdef ExtensionRegistryLoad < handle
             %     - ``'hdf5-no-header-virtual'`` - HDF5 headerless reader for virtual mode
             %     - ``'OmeZarr'`` - OME-Zarr v3 reader (implemented via Zarr3VirtualSetupLoader)
             %     - ``'OmeZarrV2'`` - OME-Zarr v2 reader (implemented via Zarr2VirtualSetupLoader)
-            %     - ``'imod'`` - IMOD model/mesh format reader
+            %     - ``'imod'`` - MRC reader (:class:`io.loaders.ImodLoader`), Standard, Virtual and Model mode
             %     - ``'nrrd'`` - NRRD format reader
             %     - ``'VideoReader'`` - MATLAB video file reader
             %     - ``'MatModel'`` - MATLAB ``.model``, ``.mat``, or ``.mibcat`` segmentation format
@@ -468,8 +470,8 @@ classdef ExtensionRegistryLoad < handle
                     id = 'OmeZarr';
                 case 'zarr2'
                     id = 'OmeZarrV2';
-                case {'rec', 'mrc', 'st', 'pre', 'ali'}
-                    id = 'imod';
+                case {'rec', 'mrc', 'st', 'pre', 'ali', 'preali'}
+                    id = 'imod';    % Standard and Virtual mode, io.loaders.ImodLoader
                 case 'nrrd'
                     id = 'nrrd';
                 case obj.videoExtensions

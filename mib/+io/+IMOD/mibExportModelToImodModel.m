@@ -16,36 +16,68 @@
 % Ported from MIB2 to MIB3 package structure (io.IMOD.mibExportModelToImodModel)
 % Source: MIB2_RENAMED_FOR_MIB3/ImportExportTools/IMOD/mibExportModelToImodModel.m
 
-function [Model, selection] = mibExportModelToImodModel(O, Options)
-% MIBEXPORTMODELTOIMODMODEL - Export model to Imod model type.
+function Model = mibExportModelToImodModel(O, Options)
+% MIBEXPORTMODELTOIMODMODEL - Export a model as closed contours to an IMOD model file (.mod).
 %
 % Syntax:
 %   .. code-block:: matlab
 %
-%      [Model, selection] = io.IMOD.mibExportModelToImodModel(O, Options)
+%      Model = io.IMOD.mibExportModelToImodModel(O, Options)
 %
-% .. note::
-%    Requires matTomo function sets, available in ``mib/external/MatTomo``.
+% Every material becomes one IMOD object. Each 3D connected component
+% (6-connectivity) of a material is traced on every ``zScaleFactor``-th
+% section: the perimeter of each 8-connected region is followed with
+% ``bwtraceboundary`` and every ``xyScaleFactor``-th point (plus the last
+% one) becomes a closed contour, tagged with the component number as its
+% IMOD surface index. Contours shorter than ``xyScaleFactor`` points are
+% skipped. Points are ``[x y z]`` with ``x``, ``y`` 1-based pixel indices
+% (``y`` = MIB row) and ``z`` 0-based, as in MIB 2.
+%
+% The file is written natively (MatTomo was used until MIB 2026.12), in the
+% IMOD binary model format V1.2, big endian: the ``IMOD`` header, one
+% ``OBJT`` chunk per object followed by its ``CONT`` chunks and an ``IMAT``
+% chunk, then ``IEOF``. The header and material values are those MatTomo
+% wrote, so the output is byte-identical to MIB 2.x exports. Each
+% component is traced inside its bounding box (plus one pixel), not in a
+% full-volume copy, which gives the same contours.
+%
+% Colour and name of an object come from its material number: row
+% ``materialId`` of ``colorList`` (a random colour when the list is
+% shorter; black is replaced by IMOD's default colour for that object
+% index, as MatTomo did) and ``ModelMaterialNames{materialId}``; models
+% with more than 255 materials are named by the material number.
+%
+% The progress bar is cancelable; on cancel no file is written and
+% ``Model`` is empty. (Until MIB 2026.12 the contour points could also be
+% returned as a selection layer, ``generateSelectionSw``; MIB3 never showed
+% it, so the option was removed.)
 %
 % Input Arguments:
 %   - **O** - model array [height, width, depth]
 %   - **Options** - struct with fields:
 %
-%     - ``.modelFilename`` - filename to save the model (use ``'mod'`` extension)
-%     - ``.pixSize`` - struct with voxel size fields ``.x``, ``.y``, ``.z``
+%     - ``.modelFilename`` - filename to save the model (use ``'mod'`` extension);
+%       an existing file is replaced
+%     - ``.pixSize`` - struct with voxel size fields ``.x``, ``.y``, ``.z``;
+%       ``.x`` becomes the model pixel size, ``.y/.x`` and ``.z/.x`` its scales
 %     - ``.xyScaleFactor`` - XY step when sampling contour points; e.g. ``5`` = every 5th point
 %     - ``.zScaleFactor`` - Z step when sampling contour points; ``1`` = every section
 %     - ``.colorList`` - [M×3] material RGB colours (0-1)
 %     - ``.ModelMaterialNames`` - cell array with material name strings
-%     - ``.generateSelectionSw`` - ``1`` = generate the Selection layer with contour points
 %     - ``.showWaitbar`` - ``1`` = show the wait bar, ``0`` = hide it
 %     - ``.ParentFigure`` - *(optional)* handle to the main MIB UIFigure; when provided,
 %       the progress bar is shown as a ``uiprogressdlg`` attached to that window;
-%       when absent or empty, the legacy ``waitbar`` is used as a fallback
+%       when absent or empty, a ``waitbar`` with a Cancel button is used
 %
 % Output Arguments:
-%   - **Model** - IMOD model object
-%   - **selection** - selection layer [height, width, depth]
+%   - **Model** - [struct] what was written, ``[]`` when cancelled:
+%
+%     - ``.name`` - [char] model name
+%     - ``.max`` - [1x3] ``[width height depth]``
+%     - ``.pixelSize``, ``.scale`` - pixel size and ``[1 y/x z/x]`` scales
+%     - ``.objects`` - struct array with ``.materialId``, ``.name``,
+%       ``.color`` [1x3], ``.contours`` (cell of [3xN] point arrays) and
+%       ``.surfaces`` (surface index of each contour)
 %
 % **Example 1** - standalone use (no GUI parent):
 %
@@ -57,7 +89,6 @@ function [Model, selection] = mibExportModelToImodModel(O, Options)
 %      savingOptions.zScaleFactor        = 1;
 %      savingOptions.colorList           = labels.materialColors;
 %      savingOptions.ModelMaterialNames  = labels.materialNames;
-%      savingOptions.generateSelectionSw = false;
 %      savingOptions.showWaitbar         = false;
 %      io.IMOD.mibExportModelToImodModel(modelData_hwd, savingOptions);
 %
@@ -71,7 +102,6 @@ function [Model, selection] = mibExportModelToImodModel(O, Options)
 %      savingOptions.zScaleFactor        = 1;
 %      savingOptions.colorList           = labels.materialColors;
 %      savingOptions.ModelMaterialNames  = labels.materialNames;
-%      savingOptions.generateSelectionSw = false;
 %      savingOptions.showWaitbar         = true;
 %      savingOptions.ParentFigure        = obj.mibModel.mibGUI;
 %      io.IMOD.mibExportModelToImodModel(modelData_hwd, savingOptions);
@@ -79,104 +109,183 @@ function [Model, selection] = mibExportModelToImodModel(O, Options)
 
 % Updates
 % 11.04.2016, IB, added showWaitbar option
+% 10.12.2026, native writer instead of MatTomo; colour/name by material id;
+%             tracing in the component bounding box; cancelable; the
+%             selection-layer output (generateSelectionSw) removed
 
 if ~isfield(Options, 'showWaitbar'); Options.showWaitbar = 1; end
-
-% create IMOD model
 modelFilename = Options.modelFilename;
 
-O = permute(O, [2 1 3]);
-width = size(O,1);
-height = size(O,2);
-thickness = size(O,3);
+O = permute(O, [2 1 3]);    % [x y z]: bwtraceboundary rows are x
+volumeSize = [size(O, 1), size(O, 2), size(O, 3)];
 
-selection = zeros(size(O),'uint8');
+Model.name = 'ImodModel';
+Model.max = volumeSize;
+Model.pixelSize = Options.pixSize.x;
+Model.scale = [1, Options.pixSize.y / Options.pixSize.x, Options.pixSize.z / Options.pixSize.x];
 
-Model = ImodModel();
-Model = setFilename(Model, modelFilename);
-Model = setMax(Model, [width, height, thickness]);
-Model = setPixelSize(Model, Options.pixSize.x);
-Model = setYScale(Model, Options.pixSize.y/Options.pixSize.x);
-Model = setZScale(Model, Options.pixSize.z/Options.pixSize.x);
+materialIds = unique(O);
+materialIds(materialIds == 0) = [];
+numObjects = numel(materialIds);
+Model.objects = repmat(struct('materialId', 0, 'name', '', 'color', [0 0 0], ...
+    'contours', {{}}, 'surfaces', []), [numObjects 1]);
 
-% O - is a model
-Objects = unique(O);
-Objects(Objects==0) = [];
-noObjects = numel(Objects);
-wb = [];
-if Options.showWaitbar
-    if isfield(Options, 'ParentFigure') && ~isempty(Options.ParentFigure)
-        try
-            wb = uiprogressdlg(Options.ParentFigure, 'Title', 'Saving contours to IMOD model...', ...
-                'Message', sprintf('%s\nPlease wait...', modelFilename));
-        catch; wb = []; end
+[wb, isCancelled, setProgress] = createProgress(Options, modelFilename);
+cleanup = onCleanup(@() delete(wb));
+
+numColors = size(Options.colorList, 1);
+manyMaterials = double(intmax(class(materialIds))) > 255;
+sectionsToTrace = 1:Options.zScaleFactor:volumeSize(3);
+for objectIndex = 1:numObjects
+    if isCancelled(); Model = []; return; end
+    materialId = double(materialIds(objectIndex));
+
+    if materialId > numColors
+        color = rand([1 3]);
     else
-        curInt = get(0, 'DefaulttextInterpreter');
-        set(0, 'DefaulttextInterpreter', 'none');
-        wb = waitbar(0, sprintf('%s\nPlease wait...', modelFilename), 'Name', 'Saving contours to IMOD model...', 'WindowStyle', 'modal');
-        set(findall(wb,'type','text'), 'Interpreter', 'none');
+        color = Options.colorList(materialId, :);
     end
-end
-
-noOfProvidedColor = size(Options.colorList, 1);
-maxInt = double(intmax(class(Objects)));
-for objectLoop=1:noObjects
-    object = Objects(objectLoop);
-
-    imodObject = ImodObject;
-    if objectLoop > noOfProvidedColor
-        imodObject = setColor(imodObject, rand([1 3]));
+    if all(color == 0); color = defaultImodColor(objectIndex); end
+    if manyMaterials || materialId > numel(Options.ModelMaterialNames)
+        name = num2str(materialId);
     else
-        imodObject = setColor(imodObject, Options.colorList(objectLoop, :));
+        name = Options.ModelMaterialNames{materialId};
     end
-    if maxInt > 255
-        imodObject = setName(imodObject, num2str(objectLoop));
-    else
-        imodObject = setName(imodObject, Options.ModelMaterialNames{objectLoop});
-    end
-    imodObject = setType(imodObject, 'closed');
 
-    BW = zeros(size(O),'uint8');
-    BW(O==object) = 1;
-    CC = bwconncomp(BW, 6);
+    contours = {};
+    surfaces = [];
+    components = bwconncomp(O == materialIds(objectIndex), 6);
+    for componentIndex = 1:components.NumObjects
+        if isCancelled(); Model = []; return; end
+        % the component inside its bounding box plus one pixel: bwperim and
+        % bwtraceboundary give the same result as in the full volume
+        [xIndex, yIndex, zIndex] = ind2sub(volumeSize, components.PixelIdxList{componentIndex});
+        boxStart = max([min(xIndex) min(yIndex) min(zIndex)] - 1, 1);
+        boxEnd = min([max(xIndex) max(yIndex) max(zIndex)] + 1, volumeSize);
+        boxSize = boxEnd - boxStart + 1;
+        componentMask = false(boxSize);
+        componentMask(sub2ind(boxSize, xIndex - boxStart(1) + 1, yIndex - boxStart(2) + 1, ...
+            zIndex - boxStart(3) + 1)) = true;
 
-    for subobject = 1:CC.NumObjects
-        BWtemp = zeros(size(BW),'uint8');
-        BWtemp(CC.PixelIdxList{subobject}) = 1;
-
-        for z=1:Options.zScaleFactor:thickness
-            if ~any(BWtemp(:,:,z),'all'); continue; end
-
-            img = BWtemp(:,:,z);
-            img = bwperim(img);
-
-            CC2 = bwconncomp(img,8);
-            for contourId=1:CC2.NumObjects
-                [start_pnt1(1), start_pnt1(2)] = ind2sub([width height],CC2.PixelIdxList{contourId}(1));
-                contour = bwtraceboundary(img, start_pnt1,'NE');
-                if size(contour,1) < Options.xyScaleFactor; continue; end
+        for z = sectionsToTrace(sectionsToTrace >= boxStart(3) & sectionsToTrace <= boxEnd(3))
+            sectionMask = componentMask(:, :, z - boxStart(3) + 1);
+            if ~any(sectionMask, 'all'); continue; end
+            perimeter = bwperim(sectionMask);
+            regions = bwconncomp(perimeter, 8);
+            for regionIndex = 1:regions.NumObjects
+                [startX, startY] = ind2sub(boxSize(1:2), regions.PixelIdxList{regionIndex}(1));
+                contour = bwtraceboundary(perimeter, [startX startY], 'NE');
+                if size(contour, 1) < Options.xyScaleFactor; continue; end
                 contour = contour([1:Options.xyScaleFactor:end end], :);
-                contourOut = ones(size(contour,1),1)*(z-1);
-                contourOut = [contour contourOut]';
-
-                if Options.generateSelectionSw
-                    for ind=1:size(contour,1)
-                        selection(contour(ind,1),contour(ind,2),z)=1;
-                    end
-                end
-                imodContour = ImodContour(contourOut);
-                imodContour = setSurfaceIdx(imodContour, subobject);
-                imodObject = appendContour(imodObject, imodContour);
+                contour = contour + boxStart(1:2) - 1;
+                contours{end + 1} = [contour, repmat(z - 1, [size(contour, 1) 1])]'; %#ok<AGROW>
+                surfaces(end + 1) = componentIndex; %#ok<AGROW>
             end
         end
     end
-    Model = appendObject(Model, imodObject);
-    if ~isempty(wb); if isa(wb,'matlab.ui.dialog.ProgressDialog'); wb.Value=objectLoop/noObjects; else; waitbar(objectLoop/noObjects,wb); end; end
+    Model.objects(objectIndex) = struct('materialId', materialId, 'name', name(1:min(end, 127)), ...
+        'color', color, 'contours', {contours}, 'surfaces', surfaces);
+    setProgress(objectIndex / numObjects);
 end
-write(Model, Options.modelFilename);
-selection = permute(selection, [2 1 3]);
-if ~isempty(wb)
-    if ~isa(wb, 'matlab.ui.dialog.ProgressDialog'); set(0, 'DefaulttextInterpreter', curInt); end
-    delete(wb);
+if isCancelled(); Model = []; return; end
+
+writeImodModel(modelFilename, Model);
 end
+
+function [wb, isCancelled, setProgress] = createProgress(Options, modelFilename)
+% CREATEPROGRESS - Cancelable progress bar: uiprogressdlg with a parent, waitbar without.
+wb = [];
+isCancelled = @() false;
+setProgress = @(~) [];
+if ~Options.showWaitbar; return; end
+message = sprintf('%s\nPlease wait...', modelFilename);
+if isfield(Options, 'ParentFigure') && ~isempty(Options.ParentFigure)
+    wb = uiprogressdlg(Options.ParentFigure, 'Title', 'Saving contours to IMOD model...', ...
+        'Message', message, 'Cancelable', 'on', 'Interpreter', 'none');
+    isCancelled = @() wb.CancelRequested;
+    setProgress = @(value) set(wb, 'Value', value);
+else
+    wb = waitbar(0, message, 'Name', 'Saving contours to IMOD model...', ...
+        'CreateCancelBtn', @(src, ~) setappdata(ancestor(src, 'figure'), 'canceling', true));
+    set(findall(wb, 'type', 'text'), 'Interpreter', 'none');
+    setappdata(wb, 'canceling', false);
+    isCancelled = @() getappdata(wb, 'canceling');
+    setProgress = @(value) waitbar(value, wb);
+end
+end
+
+function writeImodModel(filename, Model)
+% WRITEIMODMODEL - Write the Model struct as an IMOD binary model (V1.2, big endian).
+%
+% Chunk layout and the fixed header / object / material values follow
+% MatTomo's ImodModel, ImodObject and ImodContour writers (PEET), so the
+% file is byte-identical to the one MIB 2.x wrote through MatTomo:
+% model header 232 bytes; per object OBJT (176 bytes), its CONT chunks
+% (20 bytes + 12 per point) and an all-zero IMAT chunk; IEOF last.
+fileId = fopen(filename, 'w', 'ieee-be');
+if fileId < 0
+    error('io:IMOD:openFailed', 'Cannot open %s for writing.', filename);
+end
+try
+    writeValues(fileId, 'IMODV1.2', 'uchar');
+    writeValues(fileId, paddedName(Model.name), 'uchar');
+    writeValues(fileId, [Model.max numel(Model.objects)], 'int32');
+    writeValues(fileId, 0, 'uint32');                       % flags
+    writeValues(fileId, [1 0 0 255], 'int32');              % drawMode mouseMode blackLevel whiteLevel
+    writeValues(fileId, [0 0 0 Model.scale], 'float32');    % offsets, scales
+    writeValues(fileId, [0 0 0 3 0], 'int32');              % object contour point res thresh
+    writeValues(fileId, Model.pixelSize, 'float32');
+    writeValues(fileId, [0 0 0 0 0], 'int32');              % units csum alpha beta gamma
+
+    for objectIndex = 1:numel(Model.objects)
+        object = Model.objects(objectIndex);
+        writeValues(fileId, 'OBJT', 'uchar');
+        writeValues(fileId, paddedName(object.name), 'uchar');
+        writeValues(fileId, [numel(object.contours) 0 0 1], 'int32');   % nContours flags(closed) axis drawMode
+        writeValues(fileId, object.color, 'float32');
+        writeValues(fileId, 0, 'int32');                                % pdrawsize
+        writeValues(fileId, [1 3 1 1 0 0 0 0], 'uchar');                % symbol ... transparency
+        writeValues(fileId, [0 0], 'int32');                            % nMeshes nSurfaces
+        for contourIndex = 1:numel(object.contours)
+            points = object.contours{contourIndex};
+            writeValues(fileId, 'CONT', 'uchar');
+            writeValues(fileId, [size(points, 2) 0 0 object.surfaces(contourIndex)], 'int32');
+            writeValues(fileId, points, 'float32');
+        end
+        writeValues(fileId, 'IMAT', 'uchar');
+        writeValues(fileId, 16, 'int32');
+        writeValues(fileId, zeros(1, 8), 'uchar');
+        writeValues(fileId, 0, 'int32');
+        writeValues(fileId, zeros(1, 4), 'uchar');
+    end
+    writeValues(fileId, 'IEOF', 'uchar');
+catch err
+    fclose(fileId);
+    delete(filename);
+    rethrow(err);
+end
+fclose(fileId);
+end
+
+function name = paddedName(name)
+% PADDEDNAME - Name as the 128-character field of the model and object headers.
+name = [name zeros(1, 128 - numel(name))];
+end
+
+function writeValues(fileId, values, precision)
+% WRITEVALUES - fwrite that errors when not every value was written (disk full).
+count = fwrite(fileId, values, precision);
+if count ~= numel(values)
+    error('io:IMOD:writeFailed', 'Only %d of %d values were written; is the disk full?', count, numel(values));
+end
+end
+
+function color = defaultImodColor(objectIndex)
+% DEFAULTIMODCOLOR - Colour MatTomo gave a black object: IMOD's default object colour list.
+colors = [0 1 0; 0 1 1; 1 0 1; 1 1 0; 0 0 1; 1 0 0; 0 1 0.5; 0.2 0.2 0.8; 0.8 0.2 0.2; ...
+    0.9 0.6 0.4; 0.6 0.4 0.9; 0.1 0.6 0.4; 0.6 0.1 0.4; 0.2 0.6 0.8; 1 0.5 0; 0.4 0.6 0.1; ...
+    0.1 0.1 0.6; 0.9 0.9 0.4; 0.9 0.4 0.6; 0.4 0.9 0.9; 0.6 0.2 0.2; 0.2 0.8 0.6; 0.4 0.6 0.9; ...
+    0.1 0.6 0.1; 0.8 0.5 0.2; 1 0 0.5; 0 0.5 1; 0.6 0.2 0.8; 0.5 1 0; 0.1 0.4 0.6; 0.6 0.4 0.1; ...
+    0.8 0.2 0.6; 0.4 0.1 0.6; 0.2 0.8 0.2; 0.9 0.4 0.9];
+color = colors(rem(objectIndex - 1, size(colors, 1)) + 1, :);
 end

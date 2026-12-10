@@ -37,9 +37,10 @@ classdef MibVirtualImage < core.MibImage
         %
         % - ``.readerId`` - ``[1 x depth]`` index into ``obj.Virtual.filenames`` for each slice
         % - ``.objectType`` - ``{1 x nReaders}`` cell of reader type strings:
-        %   ``'bioformats'``, ``'matlab.hdf5'``, ``'hdf5_image'``
+        %   ``'bioformats'``, ``'matlab.hdf5'``, ``'hdf5_image'``, ``'mrc'``
         % - ``.seriesName`` - ``{1 x nReaders}`` series name / HDF5 dataset path per reader;
-        %   for ``'bioformats'`` this is a 1-based numeric series index
+        %   for ``'bioformats'`` this is a 1-based numeric series index, for ``'mrc'``
+        %   the intensity conversion struct of the file (see io.MrcFile)
         % - ``.slicesPerFile`` - ``[1 x nReaders]`` number of z-slices contributed by each file
         % - ``.filenames`` - ``{1 x nReaders}`` full file paths
         bioFormatsMemoizerMemoDir = ''

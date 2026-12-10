@@ -262,9 +262,9 @@ function mdocInfo = readContainerGeometry(mdocInfo)
 % matches its image, which is worth a warning but not a refusal.
 
 try
-    mrcFile = MRCImage(mdocInfo.imagePath, 0);   % header only, no pixels
-    header  = getHeader(mrcFile);
-    close(mrcFile);
+    mrcFile = io.MrcFile(mdocInfo.imagePath);   % header only, no pixels
+    header  = mrcFile.Header;
+    delete(mrcFile);
 catch readError
     error('utils:stitch:buildLayoutMdoc:badContainer', ...
         'Could not read the MRC header of %s\n%s', mdocInfo.imagePath, readError.message);

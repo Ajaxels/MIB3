@@ -1,14 +1,21 @@
 classdef ImodLoader < io.loaders.BaseImageLoader
-% IMODLOADER - Loader for IMOD MRC/REC files (.mrc, .rec, .st, .pre, .ali), based on.
+% IMODLOADER - Loader for MRC files (.mrc, .rec, .st, .ali, .preali), Standard and Virtual mode.
 %
 % io.loaders.BaseImageLoader base class
 %
-% This loader handles IMOD format files using the MRCImage class.
-% It supports:
-% - MRC/REC format (electron microscopy)
-% - Tomogram stacks (.st, .preali, .ali)
-% - Automatic conversion from signed/float to unsigned integers
-% - Dimension permutation and vertical flipping
+% Reads MRC2014 / IMOD files with the native :class:`io.MrcFile` reader:
+%
+% - all MRC modes MIB can show: unsigned/signed bytes (0), int16 (1), float32 (2),
+%   uint16 (6), float16 (12), RGB (16) and 4-bit (101); complex modes are refused;
+% - signed and floating point data are converted to unsigned integers with one
+%   mapping per file (:meth:`io.MrcFile.defaultConversion`);
+% - Standard mode reads only the custom section (``zMin..zMax``, ``yMin..yMax``,
+%   ``xMin..xMax``, ``xyStep``) and converts slab by slab, so the peak memory is
+%   the output plus one slab;
+% - Virtual mode (``options.datasetMode = 'Virtual'``, set by
+%   :meth:`io.LoaderFactory.create`) reads no pixels: it returns the file paths
+%   and a ``Virtual`` struct, and :class:`io.loaders.MrcVirtualLoader` reads
+%   regions on demand.
 
     methods
         function obj = ImodLoader(options)
@@ -26,9 +33,8 @@ classdef ImodLoader < io.loaders.BaseImageLoader
             %     - ``mibPath`` - [char] path to MIB directory
             %     - ``customSections`` - [logical] load custom sections only; default: ``false``
             %     - ``customSectionsSettings`` - [struct] custom section parameters
-            %     - ``imgStretch`` - [logical] stretch uint32 images to uint16; default: ``false``
             %     - ``silentMode`` - [logical] do not ask user questions; default: ``false``
-            %     - ``verbose`` - [logical] show timing information; default: ``false``
+            %     - ``datasetMode`` - [char] ``'Standard'`` (default), ``'Virtual'`` or ``'Model'``
             %     - ``Font`` - [struct] font settings for dialogs
             %     - ``ParentFigure`` - handle of the main MIB window (parent for uiprogressdlg)
             %
@@ -53,18 +59,24 @@ classdef ImodLoader < io.loaders.BaseImageLoader
         end
 
         function [imginfo, files] = loadMetadata(obj, filenames, options)
-            % LOADMETADATA - Load metadata for IMOD MRC/REC files.
+            % LOADMETADATA - Read the headers of MRC files.
             %
             % Syntax:
             %   .. code-block:: matlab
             %
             %      [imginfo, files] = obj.loadMetadata(filenames, options)
             %
-            % This method uses MRCImage to read file headers and determine
-            % dimensions and data types.
+            % Opens each file with :class:`io.MrcFile` (header only, 1 KB), and
+            % fixes the intensity conversion of each file from its header.
+            %
+            % - Pixel size is ``CELLA / MX`` (Angstrom -> um); a file with no
+            %   usable cell keeps MIB's default pixel size.
+            % - The header fields (MatTomo names, see :class:`io.MrcFile`) are
+            %   copied into ``imginfo``; the labels go into ``ImageDescription``
+            %   after the ``BoundingBox``.
             %
             % Input Arguments:
-            %   - **filenames** - cell array with filenames of IMOD files
+            %   - **filenames** - cell array with filenames of MRC files
             %   - **options** - *(optional)* struct with fields:
             %
             %     - ``waitbar`` - [logical] show or not the waitbar; default: ``false``
@@ -72,32 +84,18 @@ classdef ImodLoader < io.loaders.BaseImageLoader
             %     - ``Font`` - [struct] font settings for dialogs
             %
             % Output Arguments:
-            %   - **imginfo** - dictionary with image metadata containing fields:
+            %   - **imginfo** - dictionary with image metadata (``Height``, ``Width``,
+            %     ``Colors``, ``Depth``, ``Time``, ``imgClass``, ``ColorType``,
+            %     ``ImageDescription``, ``pixSize`` and the header fields)
+            %   - **files** - structure array with file information; ``.mrcConversion``
+            %     holds the intensity conversion of each file
             %
-            %     - ``Height`` - image height in pixels
-            %     - ``Width`` - image width in pixels
-            %     - ``Colors`` - number of color channels
-            %     - ``Depth`` - number of z-slices
-            %     - ``Time`` - number of time points
-            %     - ``imgClass`` - image class (``uint8``, ``uint16``, etc.)
-            %     - ``ColorType`` - ``'grayscale'``, ``'truecolor'``, or ``'indexed'``
-            %     - ``ImageDescription`` - description with BoundingBox info
-            %     - ``Format`` - HDF5 format type (``'matlab.hdf5'`` or ``'bdv.hdf5'``)
-            %     - ``Levels`` - number of pyramid levels (for BDV only)
-            %     - ``ReturnedLevel`` - selected pyramid level (for BDV only)
-            %     - ``pixSize`` - struct with pixel sizes: ``.x``, ``.y``, ``.z``, ``.t``,
-            %       ``.units``, ``.tunits``
-            %     - other format-specific metadata fields
-            %
-            %   - **files** - structure array with file information
-            %
-            % **Example 1** - load metadata from IMOD file:
+            % **Example 1** - load metadata from an MRC file:
             %
             %   .. code-block:: matlab
             %
             %      loader = io.loaders.ImodLoader();
-            %      filenames = {'dataset.mrc'};
-            %      [imginfo, files] = loader.loadMetadata(filenames, options);
+            %      [imginfo, files] = loader.loadMetadata({'dataset.mrc'}, struct());
             %
 
             % Merge constructor options with runtime options
@@ -111,6 +109,7 @@ classdef ImodLoader < io.loaders.BaseImageLoader
             % Initialize default options
             if ~isfield(options, 'waitbar'); options.waitbar = false; end
             if ~isfield(options, 'customSections'); options.customSections = false; end
+            if ~isfield(options, 'ParentFigure'); options.ParentFigure = obj.ParentFigure; end
 
             noFiles = numel(filenames);
 
@@ -118,13 +117,14 @@ classdef ImodLoader < io.loaders.BaseImageLoader
             pwb = [];
             if options.waitbar && ~isempty(obj.ParentFigure)
                 pwb = core.PoolWaitbar(noFiles, ...
-                    sprintf('Loading IMOD metadata\n(press Cancel when metadata is the same for all files)'), ...
+                    sprintf('Loading MRC metadata\n(press Cancel when metadata is the same for all files)'), ...
                     obj.ParentFigure, 'Metadata import', true);
             end
 
             % Pre-allocate files structure
             files(noFiles) = struct('filename', [], 'objecttype', [], 'extension', [], ...
-                'height', [], 'width', [], 'color', [], 'time', [], 'noLayers', [], 'imgClass', []);
+                'height', [], 'width', [], 'color', [], 'time', [], 'noLayers', [], 'imgClass', [], ...
+                'mrcConversion', []);
 
             % Process each file
             for fnIndex = 1:noFiles
@@ -145,102 +145,79 @@ classdef ImodLoader < io.loaders.BaseImageLoader
                     [files.filename] = filenames{:};
                     [~, ~, ext] = fileparts(filenames(fnIndex:noFiles));
                     [files(fnIndex:noFiles).extension] = ext{:};
-                    fnIndex = noFiles; %#ok<NASGU>
-                    continue;
+                    break;
                 end
 
-                % Extract file parts
                 [~, ~, ext] = fileparts(filenames{fnIndex});
-                ext = lower(ext);
-
-                files(fnIndex).extension = ext;
-                files(fnIndex).filename = cell2mat(filenames(fnIndex));
+                files(fnIndex).extension = lower(ext);
+                files(fnIndex).filename = filenames{fnIndex};
                 files(fnIndex).objecttype = 'mrc_image';
 
-                % Read MRC header using MRCImage
                 try
-                    mrcFile = MRCImage(files(fnIndex).filename, 0);  % create pointer to a file volume
-                    info = getHeader(mrcFile);     % get header
+                    mrcFile = io.MrcFile(files(fnIndex).filename);
+                    header = mrcFile.Header;
+                    conversion = mrcFile.defaultConversion();
 
-                    % Get dimensions
-                    files(fnIndex).width = info.nX;
-                    files(fnIndex).height = info.nY;
-                    files(fnIndex).noLayers = info.nZ;
-                    files(fnIndex).color = 1; % MRC is always grayscale
+                    files(fnIndex).width = header.nX;
+                    files(fnIndex).height = header.nY;
+                    files(fnIndex).noLayers = header.nZ;
+                    files(fnIndex).color = mrcFile.Colors;
                     files(fnIndex).time = 1;
-
-                    % reshape the labels into ImageDescription
-                    pixSize.x = info.cellDimensionX/info.nX/10000;
-                    pixSize.y = info.cellDimensionY/info.nY/10000;
-                    pixSize.z = info.cellDimensionZ/info.nZ/10000;
-                    pixSize.units = 'um';
-                    xyzZero(1) = info.xOrigin/10000;
-                    xyzZero(2) = info.yOrigin/10000;
-                    xyzZero(3) = info.zOrigin/10000;
-                    dx = (info.nX-1)*pixSize.x;
-                    dy = (info.nY-1)*pixSize.y;
-                    dz = (info.nZ-1)*pixSize.z;
-                    labelOut = sprintf('BoundingBox %.6f %.6f %.6f %.6f %.6f %.6f \t',...
-                        xyzZero(1), xyzZero(1)+dx, ...
-                        xyzZero(2), xyzZero(2)+dy, ...
-                        xyzZero(3), xyzZero(3)+dz);
-
-                    for labelId = 1:size(info.labels,1)
-                        if ~isempty(strtrim(info.labels(labelId,:)))
-                            labelOut = sprintf('%s|%s', labelOut, regexprep(info.labels(labelId,:), '\s+', ' '));
-                        end
-                    end
-                    info.ImageDescription = labelOut;
-                    info = rmfield(info, 'labels');
-
-                    % Determine data type from MRC mode
-                    % MRC modes:
-                    % 0 = uint8 (signed byte in spec, but MATLAB uses unsigned)
-                    % 1 = int16
-                    % 2 = float32
-                    % 3 = complex int16
-                    % 4 = complex float32
-                    % 6 = uint16
-                    % 16 = RGB (3 bytes per pixel)
-
-                    % MIB works only with unsigned integer classes, thus the signed
-                    % and floating point modes are converted during loading (see
-                    % loadImages) and the target class is defined here from the
-                    % dynamic range of densities stored in the file header
-                    mrcMode = info.mode;
-                    switch mrcMode
-                        case 0
-                            files(fnIndex).imgClass = 'uint8';
-                        case 6
-                            files(fnIndex).imgClass = 'uint16';
-                        otherwise   % int16, float32 and the complex/RGB modes
-                            [minDensity, maxDensity] = getMinAndMaxDensity(mrcFile);
-                            files(fnIndex).imgClass = io.loaders.ImodLoader.densityRangeToClass(minDensity, maxDensity);
-                    end
-
-                    % Close file
-                    close(mrcFile);
-
+                    files(fnIndex).mrcConversion = conversion;
+                    files(fnIndex).imgClass = conversion.outputClass;
+                    delete(mrcFile);
                 catch err
                     if ~isempty(pwb); pwb.deletePoolWaitbar(); end
                     utils.dlgs.showErrorDialog(options.ParentFigure, ...
-                        sprintf('Error reading IMOD file:\n%s', err.message), 'IMOD Error', 'Error in io.loaders.ImodLoader');
+                        sprintf('Error reading MRC file:\n%s', err.message), 'MRC Error', 'Error in io.loaders.ImodLoader');
                     imginfo = dictionary();
                     return;
                 end
 
-                % Metadata for first file
+                % Metadata from the first file
                 if fnIndex == 1
-                    imginfo{'imgClass'} = files(fnIndex).imgClass;
-                    imginfo{'ColorType'} = 'grayscale'; % MRC is always grayscale
-                    fields = sort(fieldnames(info));
+                    % pixel spacing = cell length / sampling intervals (MRC2014), Angstrom -> um
+                    cellSize = [header.cellDimensionX header.cellDimensionY header.cellDimensionZ];
+                    sampling = [header.mX header.mY header.mZ];
+                    dimensions = [header.nX header.nY header.nZ];
+                    sampling(sampling <= 0) = dimensions(sampling <= 0);
+                    spacing = cellSize ./ sampling / 10000;
+                    if all(isfinite(spacing)) && all(spacing > 0)
+                        pixSize.x = spacing(1);
+                        pixSize.y = spacing(2);
+                        pixSize.z = spacing(3);
+                        pixSize.units = 'um';
+                    end
+                    % origin = coordinate of the first voxel, as UCSF Chimera and IMOD 4.11+
+                    % (imodFlags bit 2) store it; older IMOD headers hold the opposite sign
+                    xyzZero = [header.xOrigin header.yOrigin header.zOrigin] / 10000;
+                    if header.imodStamp == io.MrcFile.IMOD_STAMP && ~bitand(header.imodFlags, 4)
+                        xyzZero = -xyzZero;
+                    end
+                    extent = ([header.nX header.nY header.nZ] - 1) .* [pixSize.x pixSize.y pixSize.z];
+                    labelOut = sprintf('BoundingBox %.6f %.6f %.6f %.6f %.6f %.6f \t', ...
+                        xyzZero(1), xyzZero(1) + extent(1), ...
+                        xyzZero(2), xyzZero(2) + extent(2), ...
+                        xyzZero(3), xyzZero(3) + extent(3));
+                    for labelId = 1:numel(header.labels)
+                        if ~isempty(strtrim(header.labels{labelId}))
+                            labelOut = sprintf('%s|%s', labelOut, regexprep(header.labels{labelId}, '\s+', ' '));
+                        end
+                    end
 
-                    for ind = 1:numel(fields)
-                        imginfo{fields{ind}} = info.(fields{ind});
+                    headerFields = sort(setdiff(fieldnames(header), {'labels'}));
+                    for fieldIndex = 1:numel(headerFields)
+                        imginfo{headerFields{fieldIndex}} = header.(headerFields{fieldIndex});
+                    end
+                    imginfo{'ImageDescription'} = labelOut;
+                    imginfo{'imgClass'} = files(fnIndex).imgClass;
+                    if files(fnIndex).color == 3
+                        imginfo{'ColorType'} = 'truecolor';
+                    else
+                        imginfo{'ColorType'} = 'grayscale';
                     end
                 end
 
-                % Update waitbar
                 if ~isempty(pwb); pwb.increment(); end
             end
 
@@ -271,36 +248,49 @@ classdef ImodLoader < io.loaders.BaseImageLoader
         end
 
         function [img, imginfo] = loadImages(obj, files, imginfo, options)
-            % LOADIMAGES - Load image data from IMOD MRC/REC files.
+            % LOADIMAGES - Read MRC data (Standard) or set up a Virtual dataset.
             %
             % Syntax:
             %   .. code-block:: matlab
             %
             %      [img, imginfo] = obj.loadImages(files, imginfo, options)
             %
-            % This method uses ``MRCImage.getVolume()`` to load actual data.
-            % It handles:
+            % **Standard / Model mode** reads each file with :meth:`io.MrcFile.read`:
+            % only the custom section when one is set in ``files`` (``xMin``,
+            % ``xMax``, ``yMin``, ``yMax``, ``zMin``, ``zMax``, ``xyStep``), slab
+            % by slab, converted with ``files(i).mrcConversion``. A float file
+            % without usable header statistics is scanned once over the requested
+            % sections first. Files whose conversion gives a narrower class are
+            % cast into the widest class of the series. The waitbar counts
+            % sections and Cancel returns ``img = []``.
             %
-            % - Conversion from signed/float to unsigned integers
-            % - Dimension permutation (X,Y,Z → Y,X,Z)
-            % - Vertical flipping (MRC convention)
+            % **Virtual mode** (``datasetMode = 'Virtual'``) reads no pixels and
+            % returns the file paths; see the Output Arguments.
             %
             % Input Arguments:
             %   - **files** - structure array from loadMetadata
             %   - **imginfo** - dictionary from loadMetadata
-            %   - **options** - *(optional)* struct for image loading
+            %   - **options** - *(optional)* struct with fields:
+            %
+            %     - ``waitbar`` - [logical] show the waitbar; default: ``true``
+            %     - ``silentMode`` - [logical] do not ask before converting signed data; default: ``false``
+            %     - ``datasetMode`` - [char] ``'Virtual'`` for the Virtual setup
             %
             % Output Arguments:
-            %   - **img** - loaded image dataset
-            %   - **imginfo** - updated dictionary
+            %   - **img** - Standard: ``[H W Z C 1]`` array; Virtual: ``[nFiles x 1]``
+            %     cell of file paths; ``[]`` when cancelled or failed
+            %   - **imginfo** - updated dictionary; in Virtual mode ``imginfo{"Virtual"}``
+            %     holds ``.objectType`` (``'mrc'``), ``.seriesName`` (the resolved
+            %     conversion struct of each file), ``.slicesPerFile``, ``.filenames``,
+            %     ``.transMatrix`` and ``.readerId``
             %
-            % **Example 1** - load images from IMOD MRC file:
+            % **Example 1** - load an MRC stack:
             %
             %   .. code-block:: matlab
             %
             %      loader = io.loaders.ImodLoader();
-            %      [imginfo, files] = loader.loadMetadata({'dataset.mrc'}, options);
-            %      [img, imginfo] = loader.loadImages(files, imginfo, options);
+            %      [imginfo, files] = loader.loadMetadata({'dataset.mrc'}, struct());
+            %      [img, imginfo] = loader.loadImages(files, imginfo, struct('waitbar', false));
             %
 
             % Merge constructor options with runtime options
@@ -309,8 +299,28 @@ classdef ImodLoader < io.loaders.BaseImageLoader
 
             % Initialize default options
             if ~isfield(options, 'waitbar'); options.waitbar = true; end
-            if ~isfield(options, 'imgStretch'); options.imgStretch = true; end
             if ~isfield(options, 'silentMode'); options.silentMode = false; end
+            if ~isfield(options, 'ParentFigure'); options.ParentFigure = obj.ParentFigure; end
+
+            isVirtual = isfield(options, 'datasetMode') && strcmp(options.datasetMode, 'Virtual');
+
+            % floating point files: one conversion for the whole series, chosen
+            % in the "Conversion to integer format" dialog before any pixel is read
+            [files, displayRange, cancelled] = obj.chooseFloatConversion(files, options, isVirtual);
+            if cancelled
+                img = [];
+                return;
+            end
+
+            % output class: the widest class of the series
+            classOrder = {'uint8', 'uint16', 'uint32'};
+            [~, classIndex] = ismember({files.imgClass}, classOrder);
+            imgClass = classOrder{max(classIndex)};
+
+            if isVirtual
+                [img, imginfo] = obj.setupVirtual(files, imginfo, imgClass, displayRange);
+                return;
+            end
 
             % Calculate dimensions
             height = max([files.height]);
@@ -318,167 +328,251 @@ classdef ImodLoader < io.loaders.BaseImageLoader
             color = max([files.color]);
             time = max([files.time]);
 
-            % Calculate total number of slices
             if isfield(files, 'zMin')
                 maxZ = sum([files.zMax] - [files.zMin] + 1);
             else
                 maxZ = sum([files.noLayers]);
             end
-
             if maxZ == 0
                 img = [];
                 return;
             end
 
-            % Prepare image class; MIB operates with unsigned integers only, the
-            % signed and floating point classes are converted during loading
-            imgClass = files(1).imgClass;
-            if ~ismember(imgClass, {'uint8', 'uint16', 'uint32'}); imgClass = 'uint16'; end
-
-            % Pre-allocate image array: [Y, X, Z, C, T]
-            img = zeros(height, width, maxZ, color, time, imgClass);
-
-            % Calculate waitbar update frequency
-            pixPerSlice = size(img, 1) * size(img, 2);
-            waitbarUpdateFrequency = max(1, round(4096^2 / pixPerSlice));
-
-            layerId = 1;
-            noFiles = numel(files);
-
-            % Initialize waitbar
-            pwb = [];
-            if options.waitbar && ~isempty(obj.ParentFigure)
-                pwb = core.PoolWaitbar(maxZ, 'Please wait...', obj.ParentFigure, 'Loading IMOD images...', true);
-                if ~isempty(pwb); pwb.setIncrement(waitbarUpdateFrequency); end
+            % signed densities are shifted to unsigned integers (floats were
+            % already confirmed in the conversion dialog)
+            isShifted = arrayfun(@(file) strcmp(file.mrcConversion.method, 'offset') && ...
+                file.mrcConversion.offset < 0, files);
+            if any(isShifted) && ~options.silentMode && ~isempty(options.ParentFigure)
+                selection = uiconfirm(options.ParentFigure, ...
+                    'The dataset will be converted to unsigned integer class.', ...
+                    'Convert image', ...
+                    'Options', {'OK', 'Cancel'}, 'Icon', 'warning', 'DefaultOption', 1, 'CancelOption', 2);
+                if strcmp(selection, 'Cancel')
+                    img = [];
+                    return;
+                end
             end
 
-            for fnIndex = 1:noFiles
-                % Check for cancel button
+            % Pre-allocate image array: [Y, X, Z, C, T]; a single file is
+            % returned as read, without a second full-size array and a copy
+            if isscalar(files)
+                img = [];
+            else
+                img = zeros(height, width, maxZ, color, time, imgClass);
+            end
+
+            pwb = [];
+            if options.waitbar && ~isempty(obj.ParentFigure)
+                pwb = core.PoolWaitbar(maxZ, 'Please wait...', obj.ParentFigure, 'Loading MRC images...', true);
+            end
+            cancelFcn = [];
+            if ~isempty(pwb); cancelFcn = @() pwb.getCancelState(); end
+
+            layerId = 1;
+            for fnIndex = 1:numel(files)
+                file = files(fnIndex);
                 if ~isempty(pwb) && pwb.getCancelState()
                     pwb.deletePoolWaitbar();
                     img = [];
                     return;
                 end
 
-                maxY = min(height, files(fnIndex).height);
-                maxX = min(width, files(fnIndex).width);
-                maxC = min(color, files(fnIndex).color);
+                if isfield(file, 'zMin') && ~isempty(file.zMin)
+                    zRange = [file.zMin file.zMax];
+                    yRange = [file.yMin file.yMax];
+                    xRange = [file.xMin file.xMax];
+                    xyStep = file.xyStep;
+                else
+                    zRange = [NaN NaN];
+                    yRange = [NaN NaN];
+                    xRange = [NaN NaN];
+                    xyStep = 1;
+                end
 
-                % Load MRC data
+                progressFcn = [];
+                if ~isempty(pwb)
+                    firstLayer = layerId;
+                    progressFcn = @(sectionsDone, ~) pwb.setCurrentIteration(firstLayer - 1 + sectionsDone);
+                end
+
                 try
-                    mrcFile = MRCImage(files(fnIndex).filename, 0);
-                    mrcimage = getVolume(mrcFile);
-
-                    % Flip vertically (MRC convention)
-                    mrcimage = flip(mrcimage, 2);
-
-                    % Check if conversion is needed (single/int16 -> unsigned)
-                    if ~strcmp(class(mrcimage), imgClass)
-                        [minDensity, maxDensity] = getMinAndMaxDensity(mrcFile);
-
-                        if minDensity < 0 && ~options.silentMode
-                            selection = uiconfirm(options.ParentFigure, ...
-                                'The dataset will be converted to unsigned integer class.', ...
-                                'Convert image', ...
-                                'Icon', 'warning', 'DefaultOption', 1);
-                            if strcmp(selection, 'Cancel')
-                                if ~isempty(pwb); pwb.deletePoolWaitbar(); end
-                                img = [];
-                                return;
-                            end
-                            options.silentMode = true; % Don't ask again
-                        end
-
-                        densityRange = double(maxDensity) - double(minDensity);
-
-                        % shift the densities to the positive range; the shift is
-                        % also required when the values do not fit into imgClass
-                        if minDensity < 0 || maxDensity > double(intmax(imgClass))
-                            mrcimage = single(mrcimage) - single(minDensity);
-                        end
-
-                        % squeeze the extra wide ranges into uint32, the resulting
-                        % dataset is later stretched to uint16 by finalizeImageLoading
-                        if densityRange > 4294967295
-                            mrcimage = single(mrcimage) / single(densityRange) * 4294967295;
-                        end
-
-                        mrcimage = cast(mrcimage, imgClass);
-                    end
-
-                    % Permute dimensions: [X, Y, Z] -> [Y, X, Z]
-                    mrcimage = permute(mrcimage, [2 1 3]);
-
-                    % Assign data
-                    img(1:maxY, 1:maxX, layerId:layerId+files(fnIndex).noLayers-1, 1:maxC, 1) = ...
-                        mrcimage(1:maxY, 1:maxX, 1:files(fnIndex).noLayers, 1:maxC);
-
-                    close(mrcFile);
+                    mrcFile = io.MrcFile(file.filename);
+                    mrcImage = mrcFile.read(ZRange=zRange, YRange=yRange, XRange=xRange, XYStep=xyStep, ...
+                        Conversion=file.mrcConversion, CancelFcn=cancelFcn, ProgressFcn=progressFcn);
+                    delete(mrcFile);
                 catch err
                     if ~isempty(pwb); pwb.deletePoolWaitbar(); end
                     utils.dlgs.showErrorDialog(options.ParentFigure, ...
-                        sprintf('Error loading IMOD file:\n%s', err.message), 'IMOD Error', 'Error in io.loaders.ImodLoader');
+                        sprintf('Error loading MRC file:\n%s', err.message), 'MRC Error', 'Error in io.loaders.ImodLoader');
+                    img = [];
+                    return;
+                end
+                if isempty(mrcImage)    % cancelled inside the read
+                    if ~isempty(pwb); pwb.deletePoolWaitbar(); end
                     img = [];
                     return;
                 end
 
-                % Update waitbar
-                if ~isempty(pwb) && mod(layerId, waitbarUpdateFrequency) == 0
-                    pwb.increment();
+                [fileHeight, fileWidth, fileDepth, fileColors] = size(mrcImage);
+                if isscalar(files)
+                    img = cast(mrcImage, imgClass);
+                else
+                    img(1:fileHeight, 1:fileWidth, layerId:layerId + fileDepth - 1, 1:fileColors, 1) = mrcImage;
                 end
-
-                layerId = layerId + files(fnIndex).noLayers;
+                layerId = layerId + fileDepth;
             end
 
             if ~isempty(pwb); pwb.deletePoolWaitbar(); end
 
-            % Finalize
             imginfo{'Height'} = height;
             imginfo{'Width'} = width;
             imginfo{'Depth'} = maxZ;
             imginfo{'Time'} = time;
+            imginfo{'imgClass'} = imgClass;
+            if strcmp(imgClass, 'uint32')
+                % counts above 65535 kept as they are: display range from the
+                % data, and no second "Conversion to 16bit format" dialog
+                imginfo = obj.finalizeIntegerConversion(imginfo, 'uint32', displayRange);
+                options.imgStretch = false;
+            end
 
             [img, imginfo] = obj.finalizeImageLoading(img, imginfo, options);
         end
     end
 
-    methods (Static)
-        function imgClass = densityRangeToClass(minDensity, maxDensity)
-            % DENSITYRANGETOCLASS - Pick an unsigned integer class fitting the density range.
+    methods (Access = private)
+        function [files, displayRange, cancelled] = chooseFloatConversion(obj, files, options, sampleSections)
+            % CHOOSEFLOATCONVERSION - One float -> integer conversion for all float files of the series.
             %
             % Syntax:
             %   .. code-block:: matlab
             %
-            %      imgClass = io.loaders.ImodLoader.densityRangeToClass(minDensity, maxDensity)
+            %      [files, displayRange, cancelled] = obj.chooseFloatConversion(files, options, sampleSections)
             %
-            % MRC files may store signed integer (mode 1) or floating point (mode 2)
-            % densities, while MIB operates with unsigned integers. This method
-            % selects the narrowest unsigned class that can accommodate the dynamic
-            % range of the densities; wider ranges are rescaled into uint32 during
-            % loading and further stretched to uint16 by ``finalizeImageLoading``.
+            % Float files (modes 2 and 12) are those whose ``mrcConversion``
+            % from :meth:`loadMetadata` is ``'drop'`` or ``'stretch'``. Their
+            % density ranges are combined: from the header, or, for a file
+            % without usable statistics, measured with
+            % :meth:`io.MrcFile.scanRange` over the requested sections
+            % (Standard) or up to 16 evenly spaced sections
+            % (``sampleSections = true``, Virtual - values outside the sampled
+            % range saturate). The combined range goes to
+            % :meth:`io.loaders.BaseImageLoader.askFloatConversion`, which
+            % shows the same dialog as for other floating point formats; it is
+            % skipped without a parent window, with ``options.silentMode`` or
+            % with ``options.imgStretch = false``, and the default rule applies.
+            % The chosen conversion replaces ``.mrcConversion`` and ``.imgClass``
+            % of every float file, so the files of a series match.
             %
             % Input Arguments:
-            %   - **minDensity** - [numeric] minimal density value stored in the file
-            %   - **maxDensity** - [numeric] maximal density value stored in the file
+            %   - **files** - structure array from :meth:`loadMetadata`
+            %   - **options** - [struct] loading options (``silentMode``, ``imgStretch``)
+            %   - **sampleSections** - [logical] scan a sample of sections only
             %
             % Output Arguments:
-            %   - **imgClass** - [char] ``'uint8'``, ``'uint16'`` or ``'uint32'``
+            %   - **files** - updated ``.mrcConversion`` and ``.imgClass``
+            %   - **displayRange** - [1x2 double] ``[min max]`` display range when
+            %     the counts are kept in ``uint32``, otherwise ``[]``
+            %   - **cancelled** - [logical] the user cancelled the dialog
             %
-            % **Example 1** - class for a float32 tomogram:
-            %
-            %   .. code-block:: matlab
-            %
-            %      imgClass = io.loaders.ImodLoader.densityRangeToClass(224940, 463090);   % -> 'uint32'
-            %
+            cancelled = false;
+            displayRange = [];
+            isFloat = arrayfun(@(file) ismember(file.mrcConversion.method, {'drop', 'stretch'}), files);
+            if ~any(isFloat); return; end
 
-            densityRange = double(maxDensity) - double(minDensity);
-            if densityRange <= 255
-                imgClass = 'uint8';
-            elseif densityRange <= 65535
-                imgClass = 'uint16';
-            else
-                imgClass = 'uint32';
+            minValue = Inf;
+            maxValue = -Inf;
+            floatClass = 'single';
+            for fileIndex = reshape(find(isFloat), 1, [])
+                file = files(fileIndex);
+                mrcFile = io.MrcFile(file.filename);
+                [fileMin, fileMax, isValid] = mrcFile.headerRange();
+                if ~isValid
+                    numSections = mrcFile.Header.nZ;
+                    if sampleSections
+                        sections = unique(round(linspace(1, numSections, min(numSections, 16))));
+                    elseif isfield(file, 'zMin') && ~isempty(file.zMin)
+                        sections = file.zMin:file.zMax;
+                    else
+                        sections = 1:numSections;
+                    end
+                    [fileMin, fileMax] = mrcFile.scanRange(sections);
+                end
+                if mrcFile.Header.mode == 12; floatClass = 'half'; end
+                delete(mrcFile);
+                minValue = min(minValue, fileMin);
+                maxValue = max(maxValue, fileMax);
             end
+            if ~isfinite(minValue) || ~isfinite(maxValue)
+                minValue = 0;
+                maxValue = 1;
+            end
+
+            askOptions = options;
+            if isempty(obj.ParentFigure); askOptions.silentMode = true; end
+            [modeIndex, stretchMin, stretchMax] = obj.askFloatConversion(floatClass, minValue, maxValue, askOptions);
+            if isempty(modeIndex)
+                cancelled = true;
+                return;
+            end
+
+            if modeIndex == 1
+                conversion = io.MrcFile.floatConversion(minValue, maxValue, 'drop');
+                if strcmp(conversion.outputClass, 'uint32')
+                    displayRange = [fix(max(0, minValue)), fix(maxValue)];
+                end
+            else
+                conversion = io.MrcFile.floatConversion(stretchMin, stretchMax, 'stretch');
+            end
+            [files(isFloat).mrcConversion] = deal(conversion);
+            [files(isFloat).imgClass] = deal(conversion.outputClass);
+        end
+
+        function [img, imginfo] = setupVirtual(obj, files, imginfo, imgClass, displayRange)
+            % SETUPVIRTUAL - Virtual mode: return paths and the Virtual struct, read no pixels.
+            %
+            % The float conversion is already resolved by :meth:`chooseFloatConversion`;
+            % a conversion still flagged ``needsScan`` is resolved here on up to 16
+            % evenly spaced sections, so that opening a large stack stays fast.
+            % ``imgClass`` is the widest class of the series; for ``uint32`` the
+            % display range is set to ``displayRange``.
+            nFiles = numel(files);
+            img = cell([nFiles 1]);
+
+            Virtual.objectType    = repmat({'mrc'}, [nFiles 1]);
+            Virtual.seriesName    = cell([nFiles 1]);
+            Virtual.slicesPerFile = zeros([nFiles 1]);
+            Virtual.filenames     = cell([nFiles 1]);
+            Virtual.transMatrix   = cell([nFiles 1]);
+
+            for fileIndex = 1:nFiles
+                conversion = files(fileIndex).mrcConversion;
+                if conversion.needsScan
+                    mrcFile = io.MrcFile(files(fileIndex).filename);
+                    numSections = mrcFile.Header.nZ;
+                    sampleSections = unique(round(linspace(1, numSections, min(numSections, 16))));
+                    conversion = mrcFile.resolveConversion(conversion, sampleSections);
+                    delete(mrcFile);
+                end
+                img{fileIndex}                   = files(fileIndex).filename;
+                Virtual.filenames{fileIndex}     = files(fileIndex).filename;
+                Virtual.seriesName{fileIndex}    = conversion;
+                Virtual.slicesPerFile(fileIndex) = files(fileIndex).noLayers;
+            end
+
+            % maps each global section index to its source file index, [totalZ x 1]
+            Virtual.readerId = reshape(repelem(1:nFiles, Virtual.slicesPerFile), [], 1);
+
+            imginfo{"Height"} = max([files.height]);
+            imginfo{"Width"}  = max([files.width]);
+            imginfo{"Depth"}  = sum([files.noLayers]);
+            imginfo{"Colors"} = max([files.color]);
+            imginfo{"Time"}   = 1;
+            imginfo{"imgClass"} = imgClass;
+            if strcmp(imgClass, 'uint32')
+                imginfo = obj.finalizeIntegerConversion(imginfo, 'uint32', displayRange);
+            end
+            imginfo{"Virtual"} = Virtual;
         end
     end
 end

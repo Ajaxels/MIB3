@@ -6,9 +6,9 @@ function closeVirtualDataset(obj)
 %
 %       obj.closeVirtualDataset()
 %
-% Closes any BioFormatsVirtualLoader readers held in obj.loaders, then
-% clears the loaders cache.  Also handles the legacy case where BioFormats
-% Memoizer handles were stored directly in obj.data{}.
+% Closes any BioFormatsVirtualLoader readers and MrcVirtualLoader file handles
+% held in obj.loaders, then clears the loaders cache.  Also handles the legacy
+% case where BioFormats Memoizer handles were stored directly in obj.data{}.
 %
 % Input Arguments:
 %
@@ -18,7 +18,8 @@ function closeVirtualDataset(obj)
 
 % --- close cached loader objects ------------------------------------------
 for i = 1:numel(obj.loaders)
-    if ~isempty(obj.loaders{i}) && isa(obj.loaders{i}, 'io.loaders.BioFormatsVirtualLoader')
+    if ~isempty(obj.loaders{i}) && (isa(obj.loaders{i}, 'io.loaders.BioFormatsVirtualLoader') || ...
+            isa(obj.loaders{i}, 'io.loaders.MrcVirtualLoader'))
         obj.loaders{i}.close();
     end
 end

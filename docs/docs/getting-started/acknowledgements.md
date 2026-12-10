@@ -60,7 +60,7 @@ Microscopy Image Browser adapts, partially or completely, code from the followin
 - [**IMGAUSSIAN**](http://www.mathworks.com/matlabcentral/fileexchange/25397-imgaussian) by Dirk-Jan Kroon (University of Twente), implementation 2009, is used in the 3D Gaussian filter
 - [**Local normalization**](http://www.mathworks.com/matlabcentral/fileexchange/8303-local-normalization) by Guanglei Xiong (xgl99@mails.tsinghua.edu.cn) at Tsinghua University, Beijing, China, 2005 (used in MIB 0.x and 1.x)
 - [**MATGEOM**](https://github.com/mattools/matGeom/), a MATLAB geometry toolbox for 2D/3D geometric computing, written by David Legland (INRA, France, 2013), is used in some functions
-- [**MATTOMO**](http://bio3d.colorado.edu/PEET/index.html) is a part of PEET (Particle Estimation for Electron Tomography) package, developed at Boulder Laboratory for 3-D Electron Microscopy of Cells, is used for export of models to IMOD format
+- [**MATTOMO**](http://bio3d.colorado.edu/PEET/index.html) is a part of PEET (Particle Estimation for Electron Tomography) package, developed at Boulder Laboratory for 3-D Electron Microscopy of Cells, was used for reading and writing of MRC files and for export of models to IMOD format until MIB 2026.12
 - [**MAXFLOW/MINCUT algorithm, v2.22**](http://pub.ist.ac.at/~vnk/software.html) written by Yuri Boykov (University of Western Ontario) and Vladimir Kolmogorov (Microsoft Research, Cambridge) is used in the Graphcut tool
 - [**MAXFLOW/MINCUT MATLAB wrapper**](http://www.mathworks.com/matlabcentral/fileexchange/21310-maxflow) written by Michael Rubinstein (Google) is used in the Graphcut tool
 - [**MkDocs**](https://www.mkdocs.org) is acknowledged for documentation generation for MIB 2.91

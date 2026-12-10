@@ -365,12 +365,12 @@ switch BatchOpt.Mode{1}
 
         if strcmp(BatchOpt.Mode{1}, 'Load part of dataset')
             %% 'Load part of dataset' -------------
-            options.customSections = 1;     % to load part of the dataset, for AM, TIF only
+            options.customSections = 1;     % to load part of the dataset, for AM, TIF and MRC only
             % check for correct extensions
             [~,~,extList] = fileparts(BatchOpt.Filenames);
-            if sum(~ismember(lower(unique(extList)), {'.tif', '.tiff', '.am'})) > 0 && ~options.UseBioFormats
+            if sum(~ismember(lower(unique(extList)), {'.tif', '.tiff', '.am', '.mrc', '.rec', '.st', '.ali', '.preali'})) > 0 && ~options.UseBioFormats
                 ErrorDlgOpt.winTitle = 'Wrong format!';
-                ErrorDlgOpt.err = 'It is only possible to load part of the dataset for AM and TIF formats!';
+                ErrorDlgOpt.err = 'It is only possible to load part of the dataset for AM, TIF and MRC formats!';
                 eventdata = core.ToggleEventData(ErrorDlgOpt);
                 notify(obj, 'ShowErrorDialog', eventdata);
 

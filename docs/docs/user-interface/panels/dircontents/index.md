@@ -71,8 +71,8 @@ selected datasets
     finds. When a container holds several image groups (an image plus its labels, several
     channels, ...), a dialog lists them so you can choose which one to open.
 
-- **Load part of the dataset (AM, TIF, BioFormats)**: load a specific part of a larger dataset, defining start/end points, z-step, and XY binning
-(available for Amira Mesh, TIF, and BioFormats-readable datasets) [:fontawesome-brands-youtube:{.red-color} demo](https://youtu.be/sae--XHIjwc).
+- **Load part of dataset (AM, TIF, MRC, BioFormats)**: load a specific part of a larger dataset, defining start/end points, z-step, and XY binning
+(available for Amira Mesh, TIF, MRC, and BioFormats-readable datasets) [:fontawesome-brands-youtube:{.red-color} demo](https://youtu.be/sae--XHIjwc).
 - **Load each N-th dataset**: assemble every N-th file into a 3D stack.
 - **Insert into the open dataset**: insert selected files into the currently open dataset.
 - **Combine as color channels**: combine selected datasets into a single 2D slice, each assigned to 

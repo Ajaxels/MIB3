@@ -10,6 +10,7 @@ function loader = getOrCreateLoader(obj, fileIdx)
 % The loader type is determined by obj.Virtual.objectType{fileIdx}:
 % 'matlab.hdf5' / 'hdf5_image' io.loaders.HDF5VirtualLoader
 % 'bioformats' io.loaders.BioFormatsVirtualLoader
+% 'mrc' io.loaders.MrcVirtualLoader
 % 'zarr3' io.loaders.Zarr3VirtualLoader
 % 'zarr2' io.loaders.Zarr2VirtualLoader
 %
@@ -49,6 +50,11 @@ switch objectType
             filename, ...
             obj.Virtual.seriesName{fileIdx} - 1, ...
             obj.bioFormatsMemoizerMemoDir);
+
+    case 'mrc'
+        % MRC file read natively; seriesName holds the intensity conversion
+        % fixed when the dataset was opened (io.loaders.ImodLoader)
+        loader = io.loaders.MrcVirtualLoader(filename, obj.Virtual.seriesName{fileIdx});
 
     case 'zarr3'
         % Zarr v3 OME-Zarr - root path is in obj.filePaths{1}, axis order from pyramid

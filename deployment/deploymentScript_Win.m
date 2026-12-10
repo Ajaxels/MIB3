@@ -5,7 +5,7 @@
 % - Deep Learning Toolbox Converter for ONNX Model Format
 % - Deep Learning Toolbox Converter for TensorFlow Models
 
-VERSION = "2026.10";   % <-- UPDATE THE VERSION!
+VERSION = "2026.11";   % <-- UPDATE THE VERSION!
 PROJECT_ROOT = "c:\Matlab\MIB3\";  % <-- UPDATE THE PATH
 OS_ID = 'win';  % win, mac, linux
 SHOW_TERMINAL = true;

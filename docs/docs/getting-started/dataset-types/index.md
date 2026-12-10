@@ -63,7 +63,7 @@ The entire dataset is loaded into RAM. This is the default and the most capable 
 
 ## Virtual
 
-Pixels are read from disk **on demand** (e.g. an OME-Zarr v3 pyramid, HDF5, or a BioFormats-backed file),
+Pixels are read from disk **on demand** (e.g. an OME-Zarr v3 pyramid, HDF5, an MRC stack, or a BioFormats-backed file),
 so only the currently viewed region is held in memory.
 
 <div class="h4-like">Benefits</div>

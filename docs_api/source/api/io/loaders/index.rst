@@ -31,6 +31,7 @@ Virtual loaders
    BioFormatsVirtualSetupLoader
    HDF5VirtualLoader
    HDF5VirtualSetupLoader
+   MrcVirtualLoader
    Zarr2VirtualLoader
    Zarr2VirtualSetupLoader
    Zarr3VirtualLoader

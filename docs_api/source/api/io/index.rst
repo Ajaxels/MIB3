@@ -35,6 +35,21 @@ Factory functions
 
 .. autofunction:: mibImage2mrc
 
+MRC reader and writer
+---------------------
+
+``MrcFile`` reads MRC2014 / IMOD files natively: the header, and any sub-volume
+of the data, slab by slab, in MIB orientation and converted to an unsigned
+class. It serves :class:`io.loaders.ImodLoader` (Standard and Virtual mode),
+:class:`io.loaders.MrcVirtualLoader` and the stitching tile reader. The static
+:meth:`io.MrcFile.write` writes MRC files, slab by slab; :func:`io.mibImage2mrc`
+and :class:`io.savers.MrcSaver` use it.
+
+.. autoclass:: MrcFile
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 Remote stores
 -------------
 

@@ -1,5 +1,5 @@
 function dataset = getDataVirt(obj, type, orient, colChannel, options)
-% GETDATAVIRT - Read a virtual dataset (BioFormats or HDF5) from disk on demand.
+% GETDATAVIRT - Read a virtual dataset (BioFormats, HDF5 or MRC) from disk on demand.
 %
 % Syntax:
 %   .. code-block:: matlab
@@ -125,9 +125,10 @@ if strcmp(type, 'image')
 
     switch obj.Virtual.objectType{readerId(1)}
 
-        case {'matlab.hdf5', 'hdf5_image'}
+        case {'matlab.hdf5', 'hdf5_image', 'mrc'}
             % Group consecutive slices that belong to the same source file
-            % and read each group as a single h5read call.
+            % and read each group with one readRegion call (h5read for HDF5,
+            % io.MrcFile.read for MRC; both loaders share the signature).
             [uniqueFileIds, uniquePos, ~] = unique(readerId, 'stable');
             uniquePos(end+1) = nZ + 1;   % sentinel for range calculation
 

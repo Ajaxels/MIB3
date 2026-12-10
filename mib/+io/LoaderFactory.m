@@ -128,8 +128,12 @@ classdef LoaderFactory
                     loader = io.loaders.MibImgLoader(options);
 
                 case "imod"
-                    % IMOD MRC format (.mrc, .rec, .st, .preali)
-                    loader = io.loaders.ImodLoader(options);
+                    % MRC format (.mrc, .rec, .st, .ali, .preali), native reader.
+                    % The dataset mode decides between reading pixels (Standard/Model)
+                    % and the Virtual setup (paths + Virtual struct, no pixels).
+                    opts = options;
+                    opts.datasetMode = char(loaderInfo.mode);
+                    loader = io.loaders.ImodLoader(opts);
 
                 case "nrrd"
                     % NRRD format (Nearly Raw Raster Data)
@@ -237,8 +241,8 @@ classdef LoaderFactory
             idx = idx + 1;
 
             loaderList(idx).loaderId = 'imod';
-            loaderList(idx).description = 'IMOD MRC format';
-            loaderList(idx).extensions = {'mrc', 'rec', 'st', 'preali'};
+            loaderList(idx).description = 'MRC format (IMOD, SerialEM), standard and virtual mode';
+            loaderList(idx).extensions = {'mrc', 'rec', 'st', 'ali', 'preali'};
             idx = idx + 1;
 
             loaderList(idx).loaderId = 'nrrd';

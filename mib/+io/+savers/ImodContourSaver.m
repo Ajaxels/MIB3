@@ -11,8 +11,9 @@ classdef ImodContourSaver < io.savers.BaseSaver
 % segmentation results from MIB3 are reviewed, refined, or processed
 % further using IMOD's 3dmod application.
 %
-% The saver delegates to the legacy helper mibExportModelToImodModel(),
-% which is ported from MIB2.
+% The saver delegates to io.IMOD.mibExportModelToImodModel, which traces
+% the contours and writes the .mod file natively (MatTomo was used until
+% MIB 2026.12).
 %
 % DATA DIMENSIONS
 % Input  data   : [H, W, D, C, T]  (MIB3 native order)
@@ -29,7 +30,6 @@ classdef ImodContourSaver < io.savers.BaseSaver
 % savingOptions.colorList          - [M x 3] material RGB colours (0..1)
 % savingOptions.ModelMaterialNames - cell array of material name strings
 % savingOptions.showWaitbar        - logical
-% savingOptions.generateSelectionSw - logical, default false in silent mode
 %
 % USAGE EXAMPLES
 %
@@ -139,13 +139,13 @@ classdef ImodContourSaver < io.savers.BaseSaver
             %     - ``layerType`` - expected ``'labels'``; warning if not
             %     - ``xyScaleFactor`` - [double] XY contour scale factor; default: ``5`` in silent mode
             %     - ``zScaleFactor`` - [double] Z scale factor; default: ``1``
-            %     - ``generateSelectionSw`` - [logical] generate selection object; default: ``false`` in silent mode
             %     - ``showWaitbar`` - logical; default: ``true``
             %     - ``silent`` - logical, suppress dialogs; default: ``false``
             %     - ``overwrite`` - logical; default: ``true``
             %
             % Output Arguments:
-            %   - **fnOut** - [char] path of saved ``.mod`` file, ``[]`` on failure
+            %   - **fnOut** - [char] path of saved ``.mod`` file, ``[]`` when the
+            %     dialog or the export was cancelled (no file is left behind)
             %
             % **Example** - see class-level documentation above.
             %
@@ -159,17 +159,15 @@ classdef ImodContourSaver < io.savers.BaseSaver
             if ~isfield(options, 'layerType');            options.layerType            = 'labels'; end
             if ~isfield(options, 'xyScaleFactor');        options.xyScaleFactor        = 5;      end
             if ~isfield(options, 'zScaleFactor');         options.zScaleFactor         = 1;      end
-            if ~isfield(options, 'generateSelectionSw');  options.generateSelectionSw  = false;  end
 
             % --- interactive dialog (skipped in silent/batch mode) ---
             if ~options.silent
-                prompts  = {'Take each Nth point in contours (> 0):', 'Show detected points in the selection layer'};
-                defAns   = {num2str(options.xyScaleFactor), options.generateSelectionSw};
+                prompts  = {'Take each Nth point in contours (> 0):'};
+                defAns   = {num2str(options.xyScaleFactor)};
                 dlgTitle = 'Export to IMOD';
                 answer = utils.dlgs.inputUniversalDlg(obj.ParentFigure, '', prompts, defAns, dlgTitle);
                 if isempty(answer); return; end
-                options.xyScaleFactor       = str2double(answer{1});
-                options.generateSelectionSw = answer{2};
+                options.xyScaleFactor = str2double(answer{1});
             end
 
             % Warn if caller has incorrectly specified an image layer
@@ -195,7 +193,6 @@ classdef ImodContourSaver < io.savers.BaseSaver
             savingOptions.overwrite           = options.overwrite;
             savingOptions.xyScaleFactor       = options.xyScaleFactor;
             savingOptions.zScaleFactor        = options.zScaleFactor;
-            savingOptions.generateSelectionSw = options.generateSelectionSw;
             savingOptions.ParentFigure        = obj.ParentFigure;
 
             if isfield(metadata, 'pixSize') && ~isempty(metadata.pixSize)
@@ -217,20 +214,9 @@ classdef ImodContourSaver < io.savers.BaseSaver
                 savingOptions.ModelMaterialNames = {'Material 1'};
             end
 
-            % --- call legacy mibExportModelToImodModel ---
-            % TODO: port mibExportModelToImodModel from
-            %   MIB2_RENAMED_FOR_MIB3/ImportExportTools/IMOD/mibExportModelToImodModel.m
-            %   to mib/+io/+IMOD/mibExportModelToImodModel.m
-            try
-                io.IMOD.mibExportModelToImodModel(model_hwd, savingOptions);
-            catch ME
-                error('ImodContourSaver:missingHelper', ...
-                    ['mibExportModelToImodModel() is not yet available.\n' ...
-                     'Please port it from:\n' ...
-                     '  MIB2_RENAMED_FOR_MIB3/ImportExportTools/IMOD/mibExportModelToImodModel.m\n' ...
-                     'to:\n' ...
-                     '  mib/+io/+IMOD/mibExportModelToImodModel.m\n\n' ...
-                     'Original error: %s'], ME.message);
+            % --- write; a cancelled export leaves no file and returns [] ---
+            if isempty(io.IMOD.mibExportModelToImodModel(model_hwd, savingOptions))
+                return;
             end
 
             fnOut = modelFilename;

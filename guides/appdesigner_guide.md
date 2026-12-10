@@ -232,3 +232,4 @@ Use `scroll(uitableHandle, 'row', rowIndex)` (R2021a+) for programmatic scrollin
 - [ ] Event names PascalCase (`UpdateGuiWidgets`, `UpdateImgInfo`, `NewDataset`)
 - [ ] `obj.view` (lowercase) throughout — never `obj.View`
 - [ ] `global mibPath` / `global Font` replaced with model properties
+- [ ] `views.<Name>;` added to the `if false` block of `mib/mib3.m` (see the rule in the root `CLAUDE.md`)

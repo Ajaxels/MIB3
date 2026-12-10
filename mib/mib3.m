@@ -83,7 +83,6 @@ else
     addpath(fullfile(func_dir, 'external', 'HistThresh'));
     addpath(fullfile(func_dir, 'external', 'matGeom', 'geom2d'));
     addpath(fullfile(func_dir, 'external', 'matGeom', 'geom3d'));
-    addpath(fullfile(func_dir, 'external', 'MatTomo'));
     addpath(fullfile(func_dir, 'external', 'nrrd'));
     addpath(fullfile(func_dir, 'external', 'RegionGrowing'));
     addpath(fullfile(func_dir, 'external', 'RandomForest'));
@@ -103,10 +102,13 @@ end
 if false
     % Forces MATLAB Compiler to include dynamically-referenced views.
     % This function is NEVER called at runtime.
+    % Every new +views/*.mlapp must be added here (alphabetical), or the
+    % standalone build silently lacks it; tests/Mib3DeploymentReferencesTest.m checks this.
     views.AboutGUI %#ok<*UNRCH>
     views.ActionLogGUI;
     views.AlignmentGUI;
     views.AmiraImportGUI;
+    views.AnimationEditorGUI;
     views.AnnotationsGUI;
     views.BatchProcessingGUI;
     views.BoundingBoxGUI;
