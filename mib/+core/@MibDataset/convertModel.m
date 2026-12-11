@@ -94,6 +94,8 @@ existingFilename       = obj.labels.filename;
 existingLabelsVariable = obj.labels.labelsVariable;
 % Instance models only (see core.MibLabels.objects3D); a 63-type layer has no such property
 existingObjects3D      = isprop(obj.labels, 'objects3D') && obj.labels.objects3D;
+% object classes (core.ObjectClasses) keep their meaning between instance types only
+existingObjectClasses  = obj.labels.objectClasses;
 
 %% Indexed-object detection (types 2.4, 2.8, 3.6, 3.26)
 if newType < 4
@@ -249,6 +251,7 @@ if newType == 63 || newType == 16383
             obj.labels.materialNames  = existingMaterialNames;
             obj.labels.materialColors = existingMaterialColors;
             obj.labels.objects3D      = existingObjects3D;
+            obj.labels.objectClasses  = existingObjectClasses;
         end
         obj.labels.materialsCount = maxIndex;
         obj.selectedMaterial = 3;
@@ -292,6 +295,9 @@ obj.labels.maxMaterials = newType;
 % A material is numbered through the volume, so materials upgraded to an
 % instance type are 3D objects; between instance types the numbering is kept
 obj.labels.objects3D = currentType < 256 || existingObjects3D;
+if currentType > 255 && newType > 255
+    obj.labels.objectClasses = existingObjectClasses;   % the indices keep their meaning
+end
 obj.labels.filename       = existingFilename;
 obj.labels.labelsVariable = existingLabelsVariable;
 obj.maskExist = 1;

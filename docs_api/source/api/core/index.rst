@@ -38,6 +38,7 @@ the layers separate and reaches 65535 or more::
    MibBigDataLabels
    MibBigDataLabelsZarr2
    MibBigDataLabelsIndex
+   ObjectClasses
 
 Overlays and annotations
 ------------------------

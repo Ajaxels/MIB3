@@ -229,6 +229,7 @@ switch BatchOpt.LayerType{1}
         obj.I{destGlobalId}.labels.materialNames  = sourceLabels.materialNames;
         obj.I{destGlobalId}.labels.materialColors = sourceLabels.materialColors;
         obj.I{destGlobalId}.labels.objects3D      = sourceLabels.objects3D;
+        obj.I{destGlobalId}.labels.objectClasses  = sourceLabels.objectClasses;
 end
 
 fprintf('MIB: the %s layer was exported from container %d to container %d\n', ...

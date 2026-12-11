@@ -106,6 +106,34 @@ classdef MibBigDataLabelsUint32Test < matlab.unittest.TestCase
             testCase.verifyEqual(reopened.readPackedLevel(1, [1 600], [1 640], [1 3]), packed);
         end
 
+        function storeKeepsObjectClasses(testCase)
+            % object classes ride in the mibMaterials attribute as JSON; a single
+            % range comes back from jsondecode as a column and must still load
+            [mibModel, scratch] = testCase.buildBigDataDataset();
+            storePath = fullfile(scratch, 'Labels_32.zarr3');
+            labels = core.MibBigDataLabels([], core.MibImage.initializeImgInfo());
+            labels.setLayout('uint32');
+            labels.createStore([600 640 3], storePath, mibModel.I{1}.image.pyramid);
+            testCase.addTeardown(@() MibBigDataLabelsUint32Test.closeQuietly(labels));
+
+            labels.objectClasses = core.ObjectClasses().assign(70000, 80000, 'Cell type A');
+            labels.writeMaterialMetadata();
+            labels.closeStore();
+            reopened = core.MibBigDataLabels([], core.MibImage.initializeImgInfo());
+            reopened.openStore(storePath);
+            testCase.addTeardown(@() MibBigDataLabelsUint32Test.closeQuietly(reopened));
+            testCase.verifyEqual(reopened.objectClasses.ranges, [70000 80000 1]);
+            testCase.verifyEqual(reopened.objectClasses.names, {'Cell type A'});
+
+            reopened.objectClasses = reopened.objectClasses.assign(75000, 75000, 'Cell type B');
+            reopened.writeMaterialMetadata();
+            reopened.closeStore();
+            again = core.MibBigDataLabels([], core.MibImage.initializeImgInfo());
+            again.openStore(storePath);
+            testCase.addTeardown(@() MibBigDataLabelsUint32Test.closeQuietly(again));
+            testCase.verifyEqual(again.objectClasses.classNameOf([70000 75000]), {'Cell type A', 'Cell type B'});
+        end
+
         function coarseStrokesKeepHighIndex(testCase)
             % a labels stroke drawn at level 2 is rebuilt at level 1 on read with its
             % 30-bit index (smoothed upsample); a selection stroke at level 2 over it
@@ -306,6 +334,114 @@ classdef MibBigDataLabelsUint32Test < matlab.unittest.TestCase
             testCase.verifyEqual(target.maxIndexUsed, 63);
             testCase.verifyNumElements(target.materialNames, 63, 'materials 1..63 are listed');
             testCase.verifyEqual(target.materialNames{63}, '63');
+        end
+
+        function indicesUnderMaskFindsTouchingObjects(testCase)
+            % object 70000 partly under the mask, 99 touching it with one voxel,
+            % 5 away from it; the mask also covers background
+            [mibModel, scratch] = testCase.buildBigDataDataset();
+            labels = core.MibBigDataLabels([], core.MibImage.initializeImgInfo());
+            labels.setLayout('uint32');
+            labels.createStore([600 640 3], fullfile(scratch, 'Labels_32.zarr3'), mibModel.I{1}.image.pyramid);
+            testCase.addTeardown(@() MibBigDataLabelsUint32Test.closeQuietly(labels));
+            maskBit = uint32(2^30);
+            packed = zeros(600, 640, 3, 'uint32');
+            packed(101:140, 101:140, 2) = 70000;
+            packed(301:320, 301:320, 1) = 99;
+            packed(501:520, 21:40, 3) = 5;
+            packed(121:200, 121:200, 2) = packed(121:200, 121:200, 2) + maskBit;
+            packed(320, 320, 1) = packed(320, 320, 1) + maskBit;
+            labels.setData63(packed, 'everything', 3, [], struct('pyramidLevel', 1));
+
+            [indices, cancelled] = labels.indicesUnderLayer('mask');
+            testCase.verifyFalse(cancelled);
+            testCase.verifyEqual(indices, [99; 70000]);
+
+            [indices, cancelled] = labels.indicesUnderLayer('mask', @(~) true);
+            testCase.verifyTrue(cancelled);
+            testCase.verifyEmpty(indices, 'a cancelled scan returns nothing');
+            testCase.verifyEmpty(labels.indicesUnderLayer('selection'), 'there is no selection');
+        end
+
+        function indicesUnderSelectionIgnoresTheMask(testCase)
+            % the selection bit and the selection plane of matLevel are read, not the mask
+            [mibModel, scratch] = testCase.buildBigDataDataset();
+            labels = core.MibBigDataLabels([], core.MibImage.initializeImgInfo());
+            labels.setLayout('uint32');
+            labels.createStore([600 640 3], fullfile(scratch, 'Labels_32.zarr3'), mibModel.I{1}.image.pyramid);
+            testCase.addTeardown(@() MibBigDataLabelsUint32Test.closeQuietly(labels));
+            packed = zeros(600, 640, 3, 'uint32');
+            packed(101:140, 101:140, 2) = 70000;
+            packed(301:320, 301:320, 1) = 99;
+            labels.setData63(packed, 'everything', 3, [], struct('pyramidLevel', 1));
+            selectionStroke = zeros(600, 640, 1, 'uint8');
+            selectionStroke(130:150, 130:150) = 1;              % touches 70000 only
+            labels.setData63(selectionStroke, 'selection', 3, [], struct('pyramidLevel', 1, 'z', [2 2]));
+            maskStroke = zeros(600, 640, 1, 'uint8');
+            maskStroke(301:305, 301:305) = 1;                  % touches 99 only
+            labels.setData63(maskStroke, 'mask', 3, [], struct('pyramidLevel', 1, 'z', [1 1]));
+
+            testCase.verifyEqual(labels.indicesUnderLayer('selection'), 70000);
+            testCase.verifyEqual(labels.indicesUnderLayer('mask'), 99);
+            testCase.verifyError(@() labels.indicesUnderLayer('labels'), 'MibBigDataLabels:indicesUnderLayer:layer');
+        end
+
+        function indicesUnderMaskDrawnZoomedOut(testCase)
+            % labels at full resolution, the mask painted at level 2 over object 300:
+            % the mask is enlarged to level 1 and finds the object
+            [mibModel, scratch] = testCase.buildBigDataDataset();
+            labels = core.MibBigDataLabels([], core.MibImage.initializeImgInfo());
+            labels.setLayout('uint32');
+            labels.createStore([600 640 3], fullfile(scratch, 'Labels_32.zarr3'), mibModel.I{1}.image.pyramid);
+            testCase.addTeardown(@() MibBigDataLabelsUint32Test.closeQuietly(labels));
+            packed = zeros(600, 640, 3, 'uint32');
+            packed(41:60, 41:60, 1) = 300;
+            packed(201:220, 201:220, 1) = 400;
+            labels.setData63(packed, 'everything', 3, [], struct('pyramidLevel', 1));
+            maskStroke = zeros(40, 40, 1, 'uint8');
+            maskStroke(21:30, 21:30) = 1;                  % level-2 pixels 21:30 = full-res 41:60
+            labels.setData63(maskStroke, 'mask', 3, [], struct('magFactor', 2, 'y', [1 80], 'x', [1 80], 'z', [1 1]));
+            testCase.assertTrue(any(labels.matLevel(:, :, 1, 2) > 1, 'all'), 'the fixture needs a mask at level 2');
+
+            testCase.verifyEqual(labels.indicesUnderLayer('mask'), 300);
+        end
+
+        function convertByClassesTo63(testCase)
+            % To materials on BigData: object index -> class id, in a new 63 store
+            [mibModel, scratch] = testCase.buildBigDataDataset();
+            source = core.MibBigDataLabels([], core.MibImage.initializeImgInfo());
+            source.setLayout('uint32');
+            source.createStore([600 640 3], fullfile(scratch, 'Labels_32.zarr3'), mibModel.I{1}.image.pyramid);
+            packed = zeros(600, 640, 3, 'uint32');
+            packed(240:270, 20:60, :) = 70000;                         % class B
+            packed(400:420, 100:120, 1) = uint32(2^30) + 300;          % class A, under the mask
+            packed(500:520, 500:520, 3) = 5;                           % no class
+            source.setData63(packed, 'everything', 3, [], struct('pyramidLevel', 1));
+            classes = core.ObjectClasses().assign(300, 300, 'A').assign(60000, 80000, 'B');
+            source.objectClasses = classes;
+            source.materialNames = {'1'; '2'};
+            source.materialColors = rand(65535, 3);
+            mibModel.I{1}.labels = source;
+            mibModel.I{1}.modelExist = true;
+            testCase.addTeardown(@() MibBigDataLabelsUint32Test.closeQuietly(mibModel.I{1}.labels));
+            before = MibBigDataLabelsUint32Test.readAllLevels(source);
+
+            converted = mibModel.convertModel(63, struct('ModelStorePath', fullfile(scratch, 'Labels_classes.zarr3'), ...
+                'showWaitbar', false, 'mibBatchTooltip', struct()), struct('objectClasses', classes));
+            testCase.assertTrue(converted);
+            target = mibModel.I{1}.labels;
+            testCase.assertEqual(target.maxMaterials, 63);
+            after = MibBigDataLabelsUint32Test.readAllLevels(target);
+            for level = 1:numel(before)
+                objectIndices = double(bitand(before{level}, uint32(2^30 - 1)));
+                classIds = zeros(size(objectIndices));
+                classIds(objectIndices > 0) = classes.classIdOf(objectIndices(objectIndices > 0));
+                expected = uint8(classIds) + uint8(bitget(before{level}, 31)) * uint8(64);
+                testCase.verifyEqual(after{level}, expected, sprintf('level %d holds the class ids', level));
+            end
+            testCase.verifyEqual(target.materialNames, {'A'; 'B'});
+            testCase.verifyEqual(target.materialsCount, 2);
+            testCase.verifyEqual(target.materialColors(1:2, :), classes.toStruct().colors);
         end
 
         function cropToStandardGivesSeparateLayers(testCase)

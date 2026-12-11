@@ -107,6 +107,12 @@ do different operations.
     - **Distinct colors, 20 colors** — a palette of 20 perceptually distinct colors, useful when many materials are present.
     - **Random colors** — generates a fully random color for each material.
     - **Swap colors** — swaps the colors of two materials (prompts for the two indices).
+    - **Object class colors** - models with more than 255 materials: colors each object with the color of
+      its [object class](../../ribbon/model/object-classes.md), either *Same color per class* or
+      *Varied per object* (each object gets its own shade of the class color). Objects without a class
+      keep their colors.
+
+    In a model with object classes, all color schemes color the classes instead of the single objects.
     
     <div class="clear-float"></div>
 
@@ -193,6 +199,8 @@ the [Image View panel](../../image-document/index.md).
 - **Rename (F2)** rename the selected material, use ++f2++ key shortcut. For models with 
 more than 255 materials the table offers only two material slots and the name of each slot is 
 the index of the material shown in it; renaming such a slot switches it to another material index.
+The same dialog sets the object class of that index, see
+[Object classes](../../ribbon/model/object-classes.md).
 - **Set color** change the color of the selected material (*same as <mouse class="left"></mouse> on the color box in the first column of the table*)
 - **Quantify material...** calculate properties for objects of the selected material. 
 See [Ribbon → Model → Model/Mask quantify](../../ribbon/mask/mask-stats.md).
@@ -213,6 +221,8 @@ See [Ribbon → Model → Model/Mask quantify](../../ribbon/mask/mask-stats.md).
      - **Import material** import selected materials (names, colours, and voxels) from a saved model file; appended as new materials and matched to the closest pyramid level for [BigData](../datasets/index.md) models.
      - **Export material** export to MATLAB workspace or Imaris.
      - **Save material to file** save the selected material to a file.
+     - **Object classes...** name groups of objects of a model with more than 255 materials; see
+       [Object classes](../../ribbon/model/object-classes.md).
      - **Remove material** remove selected material(s).
   
 - **Material to Selection**: copy the selected materials to the Selection layer.

@@ -32,7 +32,7 @@ This dialog provides access to quantify properties for shapes and intensities of
 
 Use the combo boxes to select the object source and the dataset extent:
 
-- **Object source** (<span class="widget widget-dropdown">Material</span>): choose *Mask*, *Exterior*, or any model material. For models with more than 255 materials a *Model* option is also listed, quantifying all materials at once.
+- **Object source** (<span class="widget widget-dropdown">Material</span>): choose *Mask*, *Exterior*, or any model material. For models with more than 255 materials a *Model* option is also listed, quantifying all materials at once, and one *Class: ...* option per [object class](../model/object-classes.md), quantifying the objects of that class.
 - **Dataset extent** (<span class="widget widget-dropdown">DatasetType</span>): *2D, Slice* (current slice), *3D, Stack* (current Z-stack), or *4D, Dataset* (whole volume).
 - **Level** (<span class="widget widget-dropdown">Level</span>, BigData datasets only): the resolution level to measure, from *s0* (full resolution) to the coarsest level. A coarser level is faster and needs less memory.
 

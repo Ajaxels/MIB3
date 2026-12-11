@@ -124,6 +124,8 @@ classdef MibSegmentation
             obj.handles.colorWheelContextSchemeDist.MenuSelectedFcn = @obj.colorWheel_ContextMenu;
             obj.handles.colorWheelContextSchemeRandom.MenuSelectedFcn = @obj.colorWheel_ContextMenu;
             obj.handles.colorWheelContextSchemeSwap.MenuSelectedFcn = @obj.colorWheel_ContextMenu;
+            obj.handles.colorWheelContextSchemeClasses.MenuSelectedFcn = @obj.colorWheel_ContextMenu;
+            obj.handles.colorWheelContextSchemeClassesVaried.MenuSelectedFcn = @obj.colorWheel_ContextMenu;
             % Qualitative section
             obj.handles.colorWheelContextSchemeQMC.MenuSelectedFcn = @obj.colorWheel_ContextMenu;
             % Diverging section
@@ -159,6 +161,7 @@ classdef MibSegmentation
             obj.handles.materialsTableContextMatReorder.MenuSelectedFcn = @obj.materialsTable_ContextMenu;
             obj.handles.materialsTableContextMatExport.MenuSelectedFcn = @obj.materialsTable_ContextMenu;
             obj.handles.materialsTableContextMatSave.MenuSelectedFcn = @obj.materialsTable_ContextMenu;
+            obj.handles.materialsTableContextMatObjectClasses.MenuSelectedFcn = @obj.materialsTable_ContextMenu;
             obj.handles.materialsTableContextMatRemove.MenuSelectedFcn = @obj.materialsTable_ContextMenu;
             % Material to Selection...
             obj.handles.materialsTableContextM2SN2D.MenuSelectedFcn = @(~,~)obj.materialsTable_moveLayers('labels', 'selection', '2D, Slice', 'replace');

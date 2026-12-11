@@ -1891,8 +1891,7 @@ end
 function colors = localMaterialColors(colors, materialColors, objectNumbers, objectMaterials, varyColors)
 % Give every object the color of the material it came from, varied per object
 % when varyColors is true (see "Material color variation" in
-% convertModelFromAnnotations; the same formula as seedMaterialColors of the
-% Membrane instances plugin). The display picks the color of index k from row
+% convertModelFromAnnotations; utils.varyObjectColors). The display picks the color of index k from row
 % mod(k - 1, 65535) + 1, so that row is set; a material without a color row keeps
 % the generated color.
 if size(materialColors, 2) ~= 3; return; end
@@ -1903,15 +1902,8 @@ if max([rows; 0]) > size(colors, 1)
     colors(end+1:max(rows), :) = rand(max(rows) - size(colors, 1), 3);
 end
 objectColors = materialColors(objectMaterials(hasColor), :);
-if varyColors && ~isempty(objectColors)
-    hsvColors = rgb2hsv(objectColors);
-    saturationOffset = mod(0.5 + objectNumbers * 0.7548776662466927, 1);   % R2 sequence, 0-1
-    valueOffset = mod(0.5 + objectNumbers * 0.5698402909980532, 1);
-    isColored = hsvColors(:, 2) >= 0.05;                                      % grays keep their saturation
-    saturation = hsvColors(:, 2) + 0.30 * (2 * saturationOffset - 1);
-    hsvColors(isColored, 2) = min(1, max(0.2, saturation(isColored)));
-    hsvColors(:, 3) = min(1, max(0.35, hsvColors(:, 3) + 0.25 * (2 * valueOffset - 1)));
-    objectColors = hsv2rgb(hsvColors);
+if varyColors
+    objectColors = utils.varyObjectColors(objectColors, objectNumbers);
 end
 colors(rows, :) = objectColors;
 end

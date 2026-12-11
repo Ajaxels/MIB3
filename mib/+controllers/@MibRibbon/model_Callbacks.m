@@ -195,6 +195,8 @@ switch mode
         obj.mibModel.materialsActions('Export material');
     case 'Save material to file'      % obj.handles.ribbonModel.matSave
         obj.mibModel.materialsActions('Save material to file');
+    case 'Object classes'      % obj.handles.ribbonModel.matObjectClasses
+        obj.mibController.startController('controllers.ObjectClassesEditor');
     case 'Remove materials'      % obj.handles.ribbonModel.matRemove
         obj.mibModel.materialsActions('Remove material');
     

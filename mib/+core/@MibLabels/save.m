@@ -229,6 +229,7 @@ metadata.materialColors = obj.materialColors;
 metadata.labelsVariable = strrep(obj.labelsVariable, '-', '_');
 metadata.layerType      = options.layerType;
 metadata.objects3D      = obj.objects3D;
+metadata.objectClasses  = obj.objectClasses.toStruct();   % instance models only; see core.ObjectClasses
 
 if isfield(options,'boundingBox')
     metadata.boundingBox = options.boundingBox;
@@ -269,6 +270,7 @@ options.FilenamePrefix = 'Labels_';
 
 % --- trim metadata to a single material when requested (both paths) ---
 if ~isempty(selMaterial)
+    metadata = rmfield(metadata, 'objectClasses');   % a single object exported as 0/1 has no classes
     nMat = numel(metadata.materialNames);
     if selMaterial >= 1 && selMaterial <= nMat
         metadata.materialNames  = metadata.materialNames(selMaterial);

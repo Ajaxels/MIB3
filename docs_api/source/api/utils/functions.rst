@@ -88,3 +88,5 @@ Standalone utility functions
 .. autofunction:: updateGUIFromBatchOpt_Shared
 
 .. autofunction:: updatePixSizeAndResolution
+
+.. autofunction:: varyObjectColors

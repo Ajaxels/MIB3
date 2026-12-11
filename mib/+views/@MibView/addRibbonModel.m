@@ -239,6 +239,14 @@ popupList.add(widgetHandles.matSave);
 separator = PopupListSeparator();
 popupList.add(separator);
 
+% % Object classes of an instance model (more than 255 materials)
+widgetHandles.matObjectClasses =  ListItem('Object classes', Icon(fullfile(iconPath, 'model_materials_objects_24px.png')));
+popupList.add(widgetHandles.matObjectClasses);
+
+% separator
+separator = PopupListSeparator();
+popupList.add(separator);
+
 % % Remove materials
 widgetHandles.matRemove =  ListItem('Remove materials', Icon(fullfile(iconPath, 'model_materials_remove_24px.png')));
 popupList.add(widgetHandles.matRemove);

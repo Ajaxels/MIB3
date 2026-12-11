@@ -10,7 +10,8 @@ function updateWidgets(obj)
 % dataset changes.  
 %
 % Repopulates:
-%   - Material dropdown - Mask, Exterior, and all model materials
+%   - Material dropdown - Mask, Exterior, and all model materials; for an
+%     instance model numbered in 3D also "Class: <name>" per object class
 %   - ColorChannel1/ColorChannel2 dropdowns
 %   - DatasetType, ObjectShape, DetectionType, Property, Connectivity, Units dropdowns
 %   - Multiple checkbox and MultipleProperty string
@@ -51,6 +52,12 @@ if dataset.modelExist
         else
             targetList = [{'Model'}; targetList; materials];
         end
+        % instance model with object classes: one entry per class, measured as
+        % the whole model and kept to the objects of the class
+        % (quantification_Callback, MaterialIndex 'Class: <name>')
+        if dataset.labels.objects3D && dataset.labels.objectClasses.hasClasses()
+            targetList = [targetList; strcat({'Class: '}, dataset.labels.objectClasses.names(:))];
+        end
     end
 end
 obj.view.handles.Material.Items = targetList;
@@ -62,8 +69,11 @@ else
     obj.view.handles.Material.Value = targetList{1};
 end
 
-% If results exist for this dataset, try to restore material selection from runId
-if ~isempty(obj.runId) && obj.runId(1) == id
+% If results exist for this dataset, try to restore material selection from runId;
+% a run of an object class is stored as -2 (the whole model), so a class entry
+% that is still in the list stays selected
+keepClassEntry = startsWith(prevMaterialValue, 'Class: ') && ismember(prevMaterialValue, targetList);
+if ~isempty(obj.runId) && obj.runId(1) == id && ~keepClassEntry
     if dataset.labels.maxMaterials <= 255
         targetIdx = max([1, obj.runId(2) + 2]);
     else

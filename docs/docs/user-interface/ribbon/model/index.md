@@ -78,6 +78,9 @@ Detects objects in all materials and generates a new model where each object has
     currently in use and switches the working material to the next free one. It does not
     create anything until you paint, so pressing it twice in a row offers the same index.
 
+    Objects can get a class name, such as a cell type, shown after the index in the table:
+    see [Object classes](object-classes.md).
+
 <div class="h4-like">Stitch 2D instances to 3D</div>
 
 Links a stack of **independently segmented 2D instances** into consistent 3D objects. Unlike the
@@ -339,6 +342,8 @@ The **Materials** dropdown contains:
 - **Import material**: Import selected materials (names, colours, and voxels) from a saved model file into the current model. You choose which materials to import; they are appended as new materials and their voxels overwrite the current ones where they overlap. For disk-backed [BigData](../../panels/datasets/index.md) models the source is matched to the closest pyramid level and resized to fit.
 - **Export material**: Export the selected material to MATLAB or Imaris.
 - **Save material to file**: Save the selected material to a file.
+- **Object classes**: Name groups of objects of a model with more than 255 materials; see
+  [Object classes](object-classes.md).
 - **Remove materials**: Remove selected material(s) from the model.
 
 <div class="clear-float"></div>

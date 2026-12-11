@@ -8,7 +8,9 @@ function undo(obj, newIndex)
 %
 % Restores a previously stored dataset state from the Backup history.
 % Works with all layer types: image, selection, mask, model, everything,
-% modelLayers, annotations, lines3d, measurements, and mibDataset.
+% modelLayers, annotations, lines3d, measurements, mibDataset and objectClasses
+% (the object classes and colour table of an instance model, restored only
+% while the model has the type it had when the entry was taken).
 %
 % Entries holding a pixel snapshot of a segmentation layer carry the model type
 % they were captured at (``storeOptions.modelType``). When the live labels layer
@@ -91,7 +93,7 @@ id = storeOptions.id;
 % locked labels: an entry that can change materials is refused before anything
 % is read or replaced, so the history stays as it is; selection and mask
 % entries of BigData keep their own type (see backup) and still go through
-if ismember(type, {'model', 'labels', 'everything', 'modelLayers'}) && ...
+if ismember(type, {'model', 'labels', 'everything', 'modelLayers', 'objectClasses'}) && ...
         strcmp(obj.I{id}.getLockedState('labels'), 'locked')
     obj.showLockedNotice(id, 'labels');
     return;
@@ -245,6 +247,12 @@ else
                 obj.Backup.replaceItem(newDataIndex, type, {copy(obj.I{id}.lines3D)}, NaN, storeOptions);
             case 'measurements'
                 obj.Backup.replaceItem(newDataIndex, type, {obj.I{id}.measure.Data}, NaN, storeOptions);
+            case 'objectClasses'
+                % the redo entry describes the model as it is now, also its type
+                redoOptions = storeOptions;
+                redoOptions.modelType = obj.I{id}.labels.maxMaterials;
+                obj.Backup.replaceItem(newDataIndex, type, {struct('objectClasses', obj.I{id}.labels.objectClasses, ...
+                    'materialColors', obj.I{id}.labels.materialColors)}, NaN, redoOptions);
             otherwise
                 dataStore = cell([size(storeOptions.x, 1), 1]);
                 getDataOptions.roiId = -1;  % x/y hold one ROI bounding box per row
@@ -378,6 +386,17 @@ else        % 2D case
             case 'measurements'
                 eventdata = core.ToggleEventData('measurements');
                 obj.I{id}.measure.Data = data{cellId};
+            case 'objectClasses'
+                % skipped when the model type changed since (an entry of the
+                % instance model must not recolour a 255-material model)
+                labels = obj.I{id}.labels;
+                if isfield(storeOptions, 'modelType') && storeOptions.modelType == labels.maxMaterials
+                    labels.objectClasses = data{cellId}.objectClasses;
+                    labels.materialColors = data{cellId}.materialColors;
+                    if isa(labels, 'core.MibBigDataLabels'); labels.writeMaterialMetadata(); end
+                end
+                % materials table and the Object classes editor
+                notify(obj, 'UpdateGuiWidgets', core.ToggleEventData({'checkboxes'}));
         end
     end
 end

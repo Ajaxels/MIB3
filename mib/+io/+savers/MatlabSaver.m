@@ -308,6 +308,10 @@ classdef MatlabSaver < io.savers.BaseSaver
             % - ``modelObjects3D`` - logical, instance models (``modelType`` above
             %   255) only, from ``metadata.objects3D``: objects numbered through
             %   the volume (true) or per slice (false). Absent from older files
+            % - ``modelObjectClasses`` - struct ``names`` / ``ranges``, instance
+            %   models only, from ``metadata.objectClasses``
+            %   (``core.ObjectClasses.toStruct``); written only when it holds a
+            %   range. Absent from older files
             % - ``labelText``, ``labelValue``, ``labelPosition`` - if ``.annotations`` present
             %
             % Input Arguments:
@@ -337,6 +341,10 @@ classdef MatlabSaver < io.savers.BaseSaver
             vars.modelType              = obj.getModelType(metadata);
             if vars.modelType > 255 && isfield(metadata, 'objects3D')
                 vars.modelObjects3D     = logical(metadata.objects3D);
+            end
+            if vars.modelType > 255 && isfield(metadata, 'objectClasses') && ...
+                    ~isempty(metadata.objectClasses.ranges)
+                vars.modelObjectClasses = metadata.objectClasses;
             end
 
             if ~isempty(wb); wb.Value = 0.4; end

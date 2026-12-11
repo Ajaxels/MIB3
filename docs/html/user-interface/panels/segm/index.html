@@ -2395,6 +2395,8 @@
       
         
       
+        
+      
     
     
     
@@ -2484,6 +2486,33 @@
     
   
   Instance editor
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ribbon/model/object-classes.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Object classes
 
     
   </span>
@@ -5944,7 +5973,12 @@ do different operations.</p>
 <li><strong>Distinct colors, 20 colors</strong> — a palette of 20 perceptually distinct colors, useful when many materials are present.</li>
 <li><strong>Random colors</strong> — generates a fully random color for each material.</li>
 <li><strong>Swap colors</strong> — swaps the colors of two materials (prompts for the two indices).</li>
+<li><strong>Object class colors</strong> - models with more than 255 materials: colors each object with the color of
+  its <a href="../../ribbon/model/object-classes.html">object class</a>, either <em>Same color per class</em> or
+  <em>Varied per object</em> (each object gets its own shade of the class color). Objects without a class
+  keep their colors.</li>
 </ul>
+<p>In a model with object classes, all color schemes color the classes instead of the single objects.</p>
 <p><div class="clear-float"></div></p>
 <p><strong>Qualitative</strong> — suitable for categorical data with no implied order:</p>
 <ul>
@@ -6024,7 +6058,9 @@ context menu <strong>Unlink material from Add to</strong>.</li>
 the <a href="../../image-document/index.html">Image View panel</a>.</li>
 <li><strong>Rename (F2)</strong> rename the selected material, use <span class="keys"><kbd class="key-f2">F2</kbd></span> key shortcut. For models with 
 more than 255 materials the table offers only two material slots and the name of each slot is 
-the index of the material shown in it; renaming such a slot switches it to another material index.</li>
+the index of the material shown in it; renaming such a slot switches it to another material index.
+The same dialog sets the object class of that index, see
+<a href="../../ribbon/model/object-classes.html">Object classes</a>.</li>
 <li><strong>Set color</strong> change the color of the selected material (<em>same as <mouse class="left"></mouse> on the color box in the first column of the table</em>)</li>
 <li><strong>Quantify material...</strong> calculate properties for objects of the selected material. 
 See <a href="../../ribbon/mask/mask-stats.html">Ribbon → Model → Model/Mask quantify</a>.</li>
@@ -6046,6 +6082,8 @@ See <a href="../../ribbon/mask/mask-stats.html">Ribbon → Model → Model/Mask 
 <li><strong>Import material</strong> import selected materials (names, colours, and voxels) from a saved model file; appended as new materials and matched to the closest pyramid level for <a href="../datasets/index.html">BigData</a> models.</li>
 <li><strong>Export material</strong> export to MATLAB workspace or Imaris.</li>
 <li><strong>Save material to file</strong> save the selected material to a file.</li>
+<li><strong>Object classes...</strong> name groups of objects of a model with more than 255 materials; see
+   <a href="../../ribbon/model/object-classes.html">Object classes</a>.</li>
 <li><strong>Remove material</strong> remove selected material(s).</li>
 </ul>
 </details>

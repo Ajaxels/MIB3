@@ -149,6 +149,44 @@ classdef BackupUndoTest < matlab.unittest.TestCase
                 'the skipped snapshot is the whole volume, not a slice');
         end
 
+        % -----------------------------------------------------------------
+        % backup('objectClasses') - class table + colour table, no voxels
+        % -----------------------------------------------------------------
+
+        function objectClassesUndoRestoresClassesAndColors(testCase)
+            mibModel = mibtest.helpers.buildSyntheticModel('modelType', 'labels65535');
+            labels = mibModel.I{1}.labels;
+            labels.objectClasses = core.ObjectClasses().assign(1, 10, 'A');
+            colorsBefore = labels.materialColors;
+            classesBefore = labels.objectClasses;
+
+            mibModel.backup('objectClasses', 0, struct('id', 1));
+            labels.objectClasses = classesBefore.assign(20, 30, 'B');
+            labels.materialColors(20:30, :) = 0;
+
+            mibModel.undo();
+            testCase.verifyEqual(labels.objectClasses.toStruct(), classesBefore.toStruct());
+            testCase.verifyEqual(labels.materialColors, colorsBefore);
+
+            mibModel.undo();    % redo
+            testCase.verifyEqual(labels.objectClasses.classNameOf(25), {'B'});
+            testCase.verifyEqual(labels.materialColors(20:30, :), zeros(11, 3));
+        end
+
+        function objectClassesUndoSkippedAfterATypeChange(testCase)
+            % an entry of the instance model must not write its 65535-row colour
+            % table onto the model it was converted to
+            mibModel = mibtest.helpers.buildSyntheticModel('modelType', 'labels65535');
+            mibModel.I{1}.labels.objectClasses = core.ObjectClasses().assign(1, 10, 'A');
+            mibModel.backup('objectClasses', 0, struct('id', 1));
+            mibModel.I{1}.convertModel(255);
+            colorsAfterConvert = mibModel.I{1}.labels.materialColors;
+
+            mibModel.undo();
+            testCase.verifyEqual(mibModel.I{1}.labels.maxMaterials, 255);
+            testCase.verifyEqual(mibModel.I{1}.labels.materialColors, colorsAfterConvert);
+        end
+
         function croppingABigDataDatasetReadsOnlyTheRegion(testCase)
             % The crop itself was never the problem - it asks for exactly the
             % requested box - so this pins that the region read survives the

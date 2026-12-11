@@ -138,6 +138,7 @@ if false
     views.MibDeepGUI;
     views.MorphOpsGUI;
     views.MorphOpsImagesGUI;
+    views.ObjectClassesEditorGUI;
     views.ObjectSeparatorGUI;
     views.PreferencesGUI;
     views.QuantificationGUI;

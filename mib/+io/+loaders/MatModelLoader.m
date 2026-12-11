@@ -246,6 +246,11 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
                         imginfo{"modelObjects3D"} = logical(res.modelObjects3D);
                     end
 
+                    % Instance models: object classes (core.ObjectClasses.toStruct)
+                    if isfield(res, 'modelObjectClasses')
+                        imginfo{"modelObjectClasses"} = res.modelObjectClasses;
+                    end
+
                     % Bounding box
                     if isfield(res, 'BoundingBox')
                         imginfo{"BoundingBox"} = res.BoundingBox;

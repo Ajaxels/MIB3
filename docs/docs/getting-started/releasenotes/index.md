@@ -86,6 +86,14 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
     - **BigData instance model**: new 16383- and 1073741823-material models for BigData datasets,
       one index per object; a BigData model can be converted to another of these types, into a new
       model store. The Instance editor works with models that use very high object numbers
+    - **Object classes**: the objects of a model with more than 255 materials can get class names,
+      such as a cell type: one object at a time with ++f2++, a range of indices, or all objects under
+      the selection or mask. The materials table and the status bar show the class after the index.
+      Objects are colored by their class, optionally with a different shade for each object.
+      Quantification can measure the objects of one class, and the exported results have a column
+      with the class of each object. The classes can be converted to a model with one material per
+      class, and are saved with the model.
+      See [Object classes](../../user-interface/ribbon/model/object-classes.md)
     - **Close model**: new entry of the buffer context menu in the Datasets panel; closes the model and
       keeps the dataset open, ++ctrl+z++ brings the model back
     - **Chunk dataset**: a downsampled pyramid level of a BigData or OME-Zarr dataset can be chunked;

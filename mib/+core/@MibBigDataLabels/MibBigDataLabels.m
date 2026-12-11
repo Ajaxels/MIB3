@@ -160,6 +160,7 @@ classdef MibBigDataLabels < core.MibLabels63
         status = moveSelection(obj, destination, action, options)       % Shift+A/S/R on the tiles holding selection
         clearSelectionTiles(obj, fullZ)                                  % c/Shift+C on the tiles holding selection
         status = eraseEverywhere(obj, layerGroup, materialIndex, progressFcn) % remove a material or the mask from the whole volume
+        [indices, cancelled] = indicesUnderLayer(obj, layerName, progressFcn)        % object indices touching the mask or the selection (object classes from a layer)
 
         function obj = MibBigDataLabels(img, meta)
             % MIBBIGDATALABELS - Construct an empty disk-backed label container.
@@ -519,6 +520,11 @@ classdef MibBigDataLabels < core.MibLabels63
                 if isfield(attrs, 'mibMaterials') && isfield(attrs.mibMaterials, 'objects3D')
                     obj.objects3D = logical(attrs.mibMaterials.objects3D);
                 end
+                obj.objectClasses = core.ObjectClasses();
+                if isfield(attrs, 'mibMaterials') && isfield(attrs.mibMaterials, 'objectClasses')
+                    % decoded JSON; the constructor copes with its flattened shapes
+                    obj.objectClasses = core.ObjectClasses(attrs.mibMaterials.objectClasses);
+                end
                 if numel(obj.materialNames) < 2; obj.materialNames = {'1'; '2'}; end
                 if size(obj.materialColors, 1) < 65535; obj.materialColors = rand(65535, 3); end
             end
@@ -568,6 +574,9 @@ classdef MibBigDataLabels < core.MibLabels63
                 end
                 mm.maxIndexUsed = obj.maxIndexUsed;
                 mm.objects3D    = obj.objects3D;
+                if obj.maxMaterials > 255
+                    mm.objectClasses = obj.objectClasses.toStruct();   % read back by openStore
+                end
                 attrs.mibMaterials = mm;
                 grp.setAttributes(attrs);
             catch

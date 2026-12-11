@@ -1171,6 +1171,7 @@ end
 % Work out everything that will be written before touching the dataset, so a
 % problem is reported without half an edit having been applied.
 writes = struct('pixelIdxList', {}, 'value', {});
+splitParents = zeros(0, 2);   % [newIndex parentIndex] of the pieces a split creates
 
 bridged = false;
 
@@ -1193,7 +1194,7 @@ switch action
         end
 
     case {'SplitComponents', 'SplitBySelection', 'CutAtSlice'}
-        [writes, touchedIds, problem] = localPlanSplit(obj, id, action, objectIds, index, ...
+        [writes, touchedIds, problem, splitParents] = localPlanSplit(obj, id, action, objectIds, index, ...
             timePoint, sliceNumber, use3D, BatchOpt);
         if ~isempty(problem); localComplain(obj, problem, 'Instance editor'); return; end
 
@@ -1224,8 +1225,29 @@ end
 % repairs the index over it instead of invalidating the whole thing.
 refresh = struct('timePoint', timePoint, 'objectIds', unique(touchedIds), 'bbox', box);
 if ~use3D; refresh.sliceDelta = true; end
+
+% The pieces of a split get the object class of the object they were cut
+% from (core.ObjectClasses; models numbered through the volume only). An
+% unclassified parent gives an explicit "no class", which keeps a piece whose
+% new index falls inside a named range out of that range.
+classesBefore = dataset.labels.objectClasses;
+classesAfter = classesBefore;
+if ~isempty(splitParents) && dataset.labels.objects3D && classesBefore.hasClasses()
+    parentClasses = classesBefore.classNameOf(splitParents(:, 2));
+    for pieceId = 1:size(splitParents, 1)
+        classesAfter = classesAfter.assign(splitParents(pieceId, 1), splitParents(pieceId, 1), parentClasses{pieceId});
+    end
+end
+classesChanged = ~isequal(classesAfter, classesBefore);
+
 if ~batchModeSwitch
-    obj.backup('labels', 1, localUndoRepairOptions(obj.I{id}, box, id, refresh));
+    backupOptions = localUndoRepairOptions(obj.I{id}, box, id, refresh);
+    if classesChanged
+        % Ctrl+Z puts the classes back together with the voxels
+        backupOptions.LinkedVariable.objectClasses = sprintf('obj.I{%d}.labels.objectClasses', id);
+        backupOptions.LinkedData.objectClasses = classesBefore;
+    end
+    obj.backup('labels', 1, backupOptions);
 end
 if ~use3D
     % In 2D the objects are rescanned as a difference over the slice, not over
@@ -1235,6 +1257,10 @@ if ~use3D
 end
 for w = 1:numel(writes)
     localWriteLabels(obj, id, writes(w).pixelIdxList, writes(w).value);
+end
+if classesChanged
+    dataset.labels.objectClasses = classesAfter;
+    if isa(dataset.labels, 'core.MibBigDataLabels'); dataset.labels.writeMaterialMetadata(); end
 end
 
 %% Repair the index over the same region
@@ -1289,12 +1315,17 @@ pixels =localCropToFull(obj, id, box, find(sub == objectId), timePoint);
 end
 
 % =====================================================================
-function [writes, touchedIds, problem] = localPlanSplit(obj, id, action, objectIds, index, timePoint, sliceNumber, use3D, BatchOpt)
+function [writes, touchedIds, problem, splitParents] = localPlanSplit(obj, id, action, objectIds, index, timePoint, sliceNumber, use3D, BatchOpt)
 % Plan the three splitting actions. They differ only in how the object is cut;
 % the allocation of new indices is common.
+%
+% Output Arguments:
+%   - **splitParents** - [K x 2] ``[newIndex parentIndex]`` per new piece, for the
+%     object classes: a piece is the same kind of object as the one it was cut from
 writes = struct('pixelIdxList', {}, 'value', {});
 touchedIds = objectIds;
 problem = '';
+splitParents = zeros(0, 2);
 connectivity = localConnectivity(BatchOpt);
 
 % A split cannot reuse an index it is about to free, so allocation walks a
@@ -1363,6 +1394,7 @@ for objectId = objectIds
             'value', newIds(k)); %#ok<AGROW>
     end
     touchedIds = [touchedIds, newIds]; %#ok<AGROW>
+    splitParents = [splitParents; newIds(:), repmat(objectId, numel(newIds), 1)]; %#ok<AGROW>
 
     % Reserve what was just handed out so the next object cannot be given the
     % same values. localAllocateIndices reads .ids only, so the other fields
@@ -1519,7 +1551,12 @@ if BatchOpt.showWaitbar
 end
 
 if ~batchModeSwitch && ~isBigData
-    obj.backup('labels', 1, struct('id', id));
+    % Compact renumbers the objects and their classes move with them
+    % (core.ObjectClasses); the undo entry carries the classes as LinkedData so
+    % that Ctrl+Z puts them back together with the old numbers
+    obj.backup('labels', 1, struct('id', id, ...
+        'LinkedVariable', struct('objectClasses', sprintf('obj.I{%d}.labels.objectClasses', id)), ...
+        'LinkedData', struct('objectClasses', dataset.labels.objectClasses)));
 end
 
 switch action
@@ -1563,6 +1600,13 @@ switch action
             % was refused before getting here
             compactStats.perSlice = false;
             compactStats.notReached = localCompactBigData(obj, id, timePoint, wb);
+            % row k of the index was object compactStats.oldIds(k) and is now
+            % object ids(k) - k when complete, partly unmoved after Cancel; the
+            % classes follow and are stored with the model, as nothing on
+            % BigData can be undone
+            dataset.labels.objectClasses = dataset.labels.objectClasses.remap( ...
+                compactStats.oldIds, dataset.instanceIndex.ids);
+            dataset.labels.writeMaterialMetadata();
         elseif BatchOpt.Mode3D
             dataset.labels.squeezeMaterialLabels(wb);
         else
@@ -1615,6 +1659,11 @@ switch action
 
             obj.setData3D(volume, 'labels', timePoint, 3, [], readOptions);
             dataset.labels.materialsCount = double(max(volume, [], 'all'));
+            % one index now means a different object on each slice, which no
+            % class table can describe
+            if compactStats.slicesChanged > 0
+                dataset.labels.objectClasses = core.ObjectClasses();
+            end
         end
 end
 

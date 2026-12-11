@@ -110,6 +110,23 @@ classdef InstanceObjects3DTest < matlab.unittest.TestCase
             testCase.verifyFalse(freshModel.I{1}.labels.objects3D, '2D must survive the round trip');
         end
 
+        function thePackedLayoutWritesTheSettingToo(testCase)
+            % a 16383 model (core.MibLabels63, uint16 layout) saves through its own save.m
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            outFile = fullfile(tmpDir.Folder, 'Labels_16383.model');
+
+            mibModel = mibtest.helpers.buildSyntheticModel('modelType', 'labels16383', 'dims', [16 24 4]);
+            mibModel.I{1}.labels.objects3D = false;
+            mibModel.saveImage('labels', outFile, struct('showWaitbar', false));
+            stored = load(outFile, '-mat', 'modelObjects3D');
+            testCase.verifyEqual(stored.modelObjects3D, false);
+
+            freshModel = mibtest.helpers.buildSyntheticModel('modelType', 'labels16383', 'dims', [16 24 4]);
+            freshModel.I{1}.labels.objects3D = true;
+            freshModel.loadModel([], struct('Filenames', {{outFile}}, 'showWaitbar', false, 'id', 1));
+            testCase.verifyFalse(freshModel.I{1}.labels.objects3D, '2D must survive the round trip');
+        end
+
         function aFileWithoutTheSettingOpensAs3DWhenNobodyCanBeAsked(testCase)
             % A batch load has no one to ask, and 3D is the answer that can
             % never hand out an index already used elsewhere in the volume.

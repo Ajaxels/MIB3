@@ -130,6 +130,7 @@ nav = [
         "user-interface/ribbon/model/index.md",
         { "Stitch 2D instances to 3D" = "user-interface/ribbon/model/instance-stitching.md" },
         { "Instance editor" = "user-interface/ribbon/model/model-instance-editor.md" },
+        { "Object classes" = "user-interface/ribbon/model/object-classes.md" },
         { "Quantification" = "user-interface/ribbon/mask/mask-stats.md" },
       ]},
       { "Mask" = [

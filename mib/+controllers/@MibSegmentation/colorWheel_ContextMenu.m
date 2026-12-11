@@ -22,6 +22,15 @@ function colorWheel_ContextMenu(obj, menuEntry, selectedData)
 %   - ``'colorWheelContextSchemeDist'`` - distinct colors (20 colors)
 %   - ``'colorWheelContextSchemeRandom'`` - random color generation
 %   - ``'colorWheelContextSchemeSwap'`` - swap current colors
+%   - ``'colorWheelContextSchemeClasses'`` - instance model with object
+%     classes: the colour-table row of every classified object index gets the
+%     colour of its class (``core.ObjectClasses.paintColorTable``, up to
+%     ``labels.materialsCount``); unclassified objects keep their colours.
+%   - ``'colorWheelContextSchemeClassesVaried'`` - as above, but each object
+%     gets its own shade of the class colour (``utils.varyObjectColors``).
+%     Both entries are in the "Object class colors" submenu.
+%     A one-off recolouring: later class edits do not repaint, and
+%     "Random colors" replaces it
 %   - ``'colorWheelContextSchemeQMC'`` - qualitative, Monte Carlo Half-Baked (3-12 colors)
 %   - ``'colorWheelContextSchemeDDD'`` - diverging, Deep Bronze → Deep Teal (3-11 colors)
 %   - ``'colorWheelContextSchemeDRK'`` - diverging, Ripe Plum → Kaitoke Green (3-11 colors)
@@ -87,6 +96,27 @@ switch menuEntry.Tag
         colors = obj.mibModel.I{id}.labels.materialColors;
         colors([mat1, mat2], :) = colors([mat2, mat1], :);
         obj.mibModel.I{id}.labels.materialColors = colors;
+        eventdata = core.ToggleEventData({'ribbonModel', 'checkboxes'});
+        notify(obj.mibModel, 'UpdateGuiWidgets', eventdata);
+        notify(obj.mibModel, 'ShowImage');
+
+    case {'colorWheelContextSchemeClasses', 'colorWheelContextSchemeClassesVaried'}
+        % instance model: every object gets the colour of its object class, or
+        % its own shade of it; objects without a class keep their colours
+        id = obj.mibModel.getActiveId();
+        labels = obj.mibModel.I{id}.labels;
+        if ~obj.mibModel.I{id}.modelExist || labels.maxMaterials < 256 || ~labels.objects3D || ...
+                ~labels.objectClasses.hasClasses()
+            utils.dlgs.showErrorDialog(obj.mibModel.getProgressBarParent(), ...
+                sprintf(['The model has no object classes.\n\nObject classes exist in models with more than 255 materials ' ...
+                'with 3D ticked; press F2 and then Classes... to define them']), 'Object class colors');
+            return;
+        end
+        objectClasses = labels.objectClasses;
+        objectClasses.varyColors = strcmp(menuEntry.Tag, 'colorWheelContextSchemeClassesVaried');
+        labels.objectClasses = objectClasses;    % remembered: a colour change in the editor repaints in this style
+        labels.materialColors = objectClasses.paintColorTable(labels.materialColors, labels.materialsCount);
+        if isa(labels, 'core.MibBigDataLabels'); labels.writeMaterialMetadata(); end
         eventdata = core.ToggleEventData({'ribbonModel', 'checkboxes'});
         notify(obj.mibModel, 'UpdateGuiWidgets', eventdata);
         notify(obj.mibModel, 'ShowImage');

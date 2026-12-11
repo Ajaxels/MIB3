@@ -16,6 +16,14 @@ function exportButton_Callback(obj, batchModeSwitch)
 %   - MATLAB struct (``*.mat``) - full or minimalistic (no PixelIdxList/BoundingBox)
 %   - Export to MATLAB workspace via assignin
 %
+% Object classes: when the whole instance model or one of its classes was measured (MaterialIndex
+% ``'-2'`` or ``'Class: <name>'``, more than 255 materials, ``labels.objects3D``) and the model has
+% object classes, each object's class (``labels.objectClasses.classNameOf`` of
+% its ObjectId, which is then the model index) is written as a ``Class``
+% column after ``TimePnt`` (Excel, CSV) or as an ``ObjectClass`` field (MAT,
+% workspace); ``''`` for an object without a class. A single measured index
+% gets its class in the material line of the header instead.
+%
 % Input Arguments:
 %   - **batchModeSwitch** - *(optional)* logical; 1 = headless batch mode, skips dialogs; default 0
 %
@@ -114,12 +122,22 @@ else
         if dataset.labels.maxMaterials < 256 && ~isnan(matIdx) && ...
                 matIdx >= 1 && matIdx <= numel(dataset.labels.materialNames)
             OPTIONS.material_id = sprintf('%s (%s)', obj.BatchOpt.MaterialIndex, dataset.labels.materialNames{matIdx});
+        elseif dataset.labels.maxMaterials > 255 && dataset.labels.objects3D && ~isnan(matIdx)
+            OPTIONS.material_id = dataset.labels.objectClasses.displayName(matIdx);   % '1235 (Cell type A)'
         else
             OPTIONS.material_id = obj.BatchOpt.MaterialIndex;
         end
     else
         OPTIONS.material_id = 'Full model';
     end
+end
+
+% Object class of each object: measuring the full instance model gives
+% ObjectId = the model index of the object, which has a class
+objectClassNames = {};
+if (strcmp(obj.BatchOpt.MaterialIndex, '-2') || startsWith(obj.BatchOpt.MaterialIndex, 'Class: ')) && dataset.labels.maxMaterials > 255 && ...
+        dataset.labels.objects3D && dataset.labels.objectClasses.hasClasses() && ~isempty(obj.STATS)
+    objectClassNames = reshape(dataset.labels.objectClasses.classNameOf([obj.STATS.ObjectId]), [], 1);
 end
 
 if strcmp(OPTIONS.frame, '2D, Slice')
@@ -157,6 +175,7 @@ if strcmp(obj.BatchOpt.ExportResultsTo{1}, 'Export to MATLAB')
         varName = matlab.lang.makeValidName(varName);
     end
     STATSOUT = obj.STATS;
+    if ~isempty(objectClassNames); [STATSOUT.ObjectClass] = objectClassNames{:}; end
     STATSOUT(1).OPTIONS = OPTIONS;
     assignin('base', varName, STATSOUT);
     fprintf('"%s" structure with results was created in the MATLAB workspace\n', varName);
@@ -191,6 +210,7 @@ elseif ismember(obj.BatchOpt.ExportResultsTo{1}, obj.BatchOpt.ExportResultsTo{2}
     STATS = obj.STATS; %#ok<PROPLC>
 
     if filterIndex == 3 || filterIndex == 4    % MAT file
+        if ~isempty(objectClassNames); [STATS.ObjectClass] = objectClassNames{:}; end
         centroidsMatrix = num2cell(cat(1, STATS.Centroid)); %#ok<PROPLC>
         zVectorArray = cell2mat(centroidsMatrix(:,3));
         [STATS.Filename] = deal(sliceNames(round(zVectorArray))); %#ok<PROPLC>
@@ -256,6 +276,12 @@ elseif ismember(obj.BatchOpt.ExportResultsTo{1}, obj.BatchOpt.ExportResultsTo{2}
         s(start+1:start+noObj, 3) = sliceNames(round(zVectorArray));
         s(start+1:start+noObj, 4:6) = centroidsMatrix;
         s(start+1:start+noObj, 7) = num2cell(cat(1, STATS.TimePnt));
+        lastFixedColumn = 7;
+        if ~isempty(objectClassNames)
+            s(8, 8) = {'Class'};
+            s(start+1:start+noObj, 8) = objectClassNames;
+            lastFixedColumn = 8;
+        end
 
         STATS = rmfield(STATS, {'Centroid','PixelIdxList','TimePnt','BoundingBox'}); %#ok<PROPLC>
         fieldNames = fieldnames(STATS);
@@ -264,9 +290,9 @@ elseif ismember(obj.BatchOpt.ExportResultsTo{1}, obj.BatchOpt.ExportResultsTo{2}
         if ~isempty(correlationId)
             fieldNamesForTitles{correlationId} = sprintf('Correlation %s/%s', OPTIONS.colorChannel1, OPTIONS.colorChannel2);
         end
-        s(8, 8:7+numel(fieldNames)) = fieldNamesForTitles';
+        s(8, lastFixedColumn+1:lastFixedColumn+numel(fieldNames)) = fieldNamesForTitles';
         for fIdx = 1:numel(fieldNames)
-            s(start+1:start+noObj, 7+fIdx) = num2cell(cat(1, STATS.(fieldNames{fIdx})));
+            s(start+1:start+noObj, lastFixedColumn+fIdx) = num2cell(cat(1, STATS.(fieldNames{fIdx})));
         end
 
         if filterIndex == 1

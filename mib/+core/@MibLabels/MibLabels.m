@@ -30,6 +30,11 @@ classdef MibLabels < core.MibImage
         % MibDataset.addMaterial looks for the next free index and what
         % MibModel.removeMaterial renumbers. Saved with the model as
         % modelObjects3D; a model loaded without it asks the user
+        objectClasses = core.ObjectClasses()
+        % instance models (65535/4294967295) numbered through the volume only:
+        % object class names by index ranges (core.ObjectClasses), shown next
+        % to the index in the segmentation table. Saved with the model as
+        % modelObjectClasses; empty for every other model
     end
 
     methods

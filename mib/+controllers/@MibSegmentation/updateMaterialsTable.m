@@ -10,6 +10,12 @@ function updateMaterialsTable(obj, position)
 % Applies material colors as backgrounds, sets font colors based on selection state,
 % manages visibility checkboxes, and formats special rows (Mask, Exterior).
 %
+% For instance models (65535+ materials) the two material slots show the
+% index held in ``labels.materialNames`` and, for a model numbered through the
+% volume (``labels.objects3D``), its object class from
+% ``labels.objectClasses`` (``core.ObjectClasses.displayName``), e.g.
+% ``1235 (Cell type A)``. The cell text is display only and is never parsed.
+%
 % Input Arguments:
 %   - **position** - *(optional)* [empty | numeric | Inf] scroll position control (default: ``[]``):
 %
@@ -84,7 +90,8 @@ obj.handles.objects3D.Value = isInstanceModel && dataset.labels.objects3D;
 % Determine max colors; no column is editable in place - typing into a cell would
 % start inline editing and swallow the single-key segmentation shortcuts ('a', 's', ...).
 % Materials are renamed via the context menu / F2 (models.MibModel.renameMaterial),
-% which for 65535+ models rewrites the material index stored in the selected slot.
+% which for 65535+ models rewrites the material index stored in the selected slot
+% and edits its object class (labels.objectClasses).
 if dataset.labels.maxMaterials < 256  % 63 and 255 type models
     maxColor = numel(dataset.labels.materialNames);
 else  % 65535 and 4294967295 type models: only two material slots
@@ -132,14 +139,24 @@ else
     tableData{2, 2} = 'Exterior';
     tableData{2, 3} = false;
     
+    % Material slots: the index each slot holds, followed by its object class
+    % ("1235 (Cell type A)", core.ObjectClasses) when the model numbers its
+    % objects through the volume; a per-slice numbering has no classes.
+    % Display only: materialNames keeps the bare index the rest of MIB parses
+    slotNames = dataset.labels.materialNames(1:2);
+    if dataset.labels.objects3D
+        slotNames = cellfun(@(slotName) dataset.labels.objectClasses.displayName(slotName), ...
+            slotNames, 'UniformOutput', false);
+    end
+
     % Material 1
     tableData{3, 1} = '';
-    tableData{3, 2} = dataset.labels.materialNames{1};
+    tableData{3, 2} = slotNames{1};
     tableData{3, 3} = false;
-    
+
     % Material 2
     tableData{4, 1} = '';
-    tableData{4, 2} = dataset.labels.materialNames{2};
+    tableData{4, 2} = slotNames{2};
     tableData{4, 3} = false;
 end
 

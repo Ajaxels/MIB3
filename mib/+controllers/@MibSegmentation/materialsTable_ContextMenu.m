@@ -70,6 +70,8 @@ switch menuEntry.Tag
         obj.mibModel.materialsActions('Export material');
     case 'materialsTableContextMatSave'
         obj.mibModel.materialsActions('Save material to file');
+    case 'materialsTableContextMatObjectClasses'
+        obj.mibController.startController('controllers.ObjectClassesEditor');
     case 'materialsTableContextMatRemove'
         obj.mibModel.materialsActions('Remove material');
 

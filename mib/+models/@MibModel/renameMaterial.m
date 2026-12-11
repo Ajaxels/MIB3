@@ -15,6 +15,31 @@ function renameMaterial(obj, BatchOptIn)
 % MaterialIndex addresses the slot (1 or 2) and MaterialName must be a number
 % between 1 and the model capacity.
 %
+% Object classes (interactive only, large models numbered through the volume,
+% ``labels.objects3D``): the dialog also shows the object class of the index
+% held by the slot (``labels.objectClasses``, ``core.ObjectClasses``) and where
+% it comes from, and a dropdown "Apply the class to" built for that index:
+%
+%   - ``this object only (N)`` - a range of one; it applies to the index as
+%     entered in the dialog, so changing the index and the class together
+%     classifies the new index
+%   - ``range A-B`` - one entry per multi-index range containing N, narrowest
+%     first; the entered index must stay inside the range
+%   - ``all objects of class "X"`` - renames the class everywhere (an existing
+%     name merges the two classes; empty removes the class)
+%
+% The class is applied only when its text was edited, so changing only the
+% index never copies the old object's class to the new one. Empty text means
+% "no class" for the chosen object or range. A refused class (crossing ranges,
+% index outside the range) shows an error and changes nothing, the index
+% included. There is no BatchOpt field for object classes.
+%
+% The dialog's Help button, labelled "Classes...", opens
+% controllers.ObjectClassesEditor for all ranges and classes. The dialog stays
+% open meanwhile; on OK the class change is applied to the classes as they are
+% then, so edits made in the editor are kept (the scope list was built at open
+% time and is not refreshed).
+%
 % Input Arguments:
 %   - **BatchOptIn** - *(optional)* a structure for batch processing mode; when
 %     NaN, returns a structure with default options via "SyncBatch" event
@@ -161,7 +186,64 @@ if materialIndex < 0; materialIndex = 1; end
 BatchOpt.MaterialIndex = num2str(materialIndex);
 
 %% Interactive prompt for new name
-if nargin < 2
+% Instance models numbered through the volume also edit the object class of
+% the slot's index (core.ObjectClasses); interactive only, there is no
+% BatchOpt field for it
+editClasses = nargin < 2 && modelType > 255 && obj.I{id}.labels.objects3D;
+classChanged = false;
+if editClasses
+    objectClasses = obj.I{id}.labels.objectClasses;
+    slotObjectIndex = str2double(obj.I{id}.labels.materialNames{materialIndex});
+    currentClass = objectClasses.classNameOf(slotObjectIndex);
+    currentClass = currentClass{1};
+
+    % Scope of a class change, offered for the index shown at open time:
+    % this object, each range that contains it (narrowest first), or the
+    % class itself wherever it is used
+    enclosing = objectClasses.enclosingRanges(slotObjectIndex);
+    multiIndexRanges = enclosing(enclosing(:, 1) < enclosing(:, 2), :);
+    scopeLabels = {sprintf('this object only (%d)', slotObjectIndex)};
+    scopeRanges = zeros(1, 2);   % row per scope label; [0 0] = this object
+    for rangeId = 1:size(multiIndexRanges, 1)
+        scopeLabels{end+1} = sprintf('range %d-%d', multiIndexRanges(rangeId, 1), multiIndexRanges(rangeId, 2)); %#ok<AGROW>
+        scopeRanges(end+1, :) = multiIndexRanges(rangeId, 1:2); %#ok<AGROW>
+    end
+    if ~isempty(currentClass)
+        scopeLabels{end+1} = sprintf('all objects of class "%s"', currentClass);
+        scopeRanges(end+1, :) = [-1 -1];   % rename the class
+    end
+
+    % where the current class comes from
+    if isempty(currentClass)
+        header = sprintf('Object %d has no object class', slotObjectIndex);
+    elseif enclosing(1, 1) == enclosing(1, 2)
+        header = sprintf('Object %d: class "%s", set for this object', slotObjectIndex, currentClass);
+    else
+        header = sprintf('Object %d: class "%s", from range %d-%d', ...
+            slotObjectIndex, currentClass, enclosing(1, 1), enclosing(1, 2));
+    end
+
+    prompts = {sprintf('Material index for slot %d (1-%d):', materialIndex, modelType); ...
+        'Object class (empty = no class):'; 'Apply the class to:'};
+    defAns = {obj.I{id}.labels.materialNames{materialIndex}; currentClass; [scopeLabels, {1}]};
+    dlgOpt = struct('WindowWidth', 480, 'Focus', 1, 'HeaderLines', 1);
+    if ~isempty(obj.mibController)
+        % the Help button opens the editor of all ranges and classes; it is a
+        % separate window, this dialog stays open (development/plans/
+        % plan_material65535_names.md, D5: the final place is still open)
+        dlgOpt.HelpBtnText = 'Classes...';
+        dlgOpt.HelpUrl = @() obj.mibController.startController('controllers.ObjectClassesEditor');
+    end
+    [answer, selectedIndices] = utils.dlgs.inputUniversalDlg(obj.getProgressBarParent(), header, ...
+        prompts, defAns, 'Rename material', dlgOpt);
+    if isempty(answer); return; end
+    BatchOpt.MaterialName = strtrim(answer{1});
+    newClass = strtrim(answer{2});
+    classScope = scopeRanges(selectedIndices(3), :);
+    % applied only when the text was edited: changing just the index must not
+    % copy the old object's class onto the new one
+    classChanged = ~strcmp(newClass, currentClass);
+elseif nargin < 2
     if modelType > 255
         prompts = {sprintf('New material index for slot %d\n(only numbers, 1-%d):', materialIndex, modelType)};
         defAns = {obj.I{id}.labels.materialNames{materialIndex}};
@@ -193,10 +275,49 @@ if modelType > 255 && materialIndex ~= 0
     BatchOpt.MaterialName = num2str(newMaterialIndex);
 end
 
+%% Object class of the slot's index (interactive, instance models numbered through the volume)
+% Checked before anything is written, so a refused class leaves the index unchanged too
+if classChanged
+    % read again: the editor opened with "Classes..." may have changed them
+    % while this dialog was open
+    objectClasses = obj.I{id}.labels.objectClasses;
+    newObjectIndex = str2double(BatchOpt.MaterialName);
+    try
+        if all(classScope == 0)        % this object; the index as entered, which may be new
+            objectClasses = objectClasses.assign(newObjectIndex, newObjectIndex, newClass);
+        elseif all(classScope == -1)   % the class wherever it is used
+            objectClasses = objectClasses.renameClass(currentClass, newClass);
+        else                           % a range containing the object shown at open time
+            if newObjectIndex < classScope(1) || newObjectIndex > classScope(2)
+                error('MibModel:renameMaterial:outsideRange', ...
+                    'Index %d is outside of range %d-%d.\nApply the class to "this object only", or keep an index inside the range', ...
+                    newObjectIndex, classScope(1), classScope(2));
+            end
+            objectClasses = objectClasses.assign(classScope(1), classScope(2), newClass);
+        end
+    catch err
+        ErrorDlgOpt.winTitle = 'Object class';
+        ErrorDlgOpt.optionalPrefix = 'Error in MibModel.renameMaterial';
+        ErrorDlgOpt.err = err.message;
+        ErrorDlgOpt.WindowHeight = 170;
+        eventdata = core.ToggleEventData(ErrorDlgOpt);
+        notify(obj, 'ShowErrorDialog', eventdata);
+        return;
+    end
+    obj.backup('objectClasses', 0, struct('id', id));   % Ctrl+Z restores the classes and colours
+    labels = obj.I{id}.labels;
+    previousClasses = labels.objectClasses;
+    labels.objectClasses = objectClasses;
+    % the colours follow the classes, as in the Object classes editor
+    labels.materialColors = objectClasses.repaintChanges(labels.materialColors, previousClasses, labels.materialsCount);
+    if isa(labels, 'core.MibBigDataLabels'); labels.writeMaterialMetadata(); end
+    notify(obj, 'ShowImage');
+end
+
 %% Delegate to MibLabels
 obj.I{id}.labels.renameMaterial(materialIndex, BatchOpt.MaterialName);
 
-% BigData: persist the updated material names into the disk-backed store
+% BigData: persist the updated material names and object classes into the disk-backed store
 if isa(obj.I{id}.labels, 'core.MibBigDataLabels')
     obj.I{id}.labels.writeMaterialMetadata();
 end

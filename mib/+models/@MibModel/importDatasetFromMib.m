@@ -252,6 +252,7 @@ switch BatchOpt.LayerType{1}
         obj.I{destId}.labels.materialNames  = sourceLabels.materialNames;
         obj.I{destId}.labels.materialColors = sourceLabels.materialColors;
         obj.I{destId}.labels.objects3D      = sourceLabels.objects3D;
+        obj.I{destId}.labels.objectClasses  = sourceLabels.objectClasses;
         obj.showModel = true;
 end
 

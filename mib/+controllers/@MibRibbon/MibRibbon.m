@@ -297,6 +297,7 @@ classdef MibRibbon
             obj.handles.ribbonModel.matImport.ItemPushedFcn = @obj.model_Callbacks;
             obj.handles.ribbonModel.matExport.ItemPushedFcn = @obj.model_Callbacks;
             obj.handles.ribbonModel.matSave.ItemPushedFcn = @obj.model_Callbacks;
+            obj.handles.ribbonModel.matObjectClasses.ItemPushedFcn = @obj.model_Callbacks;
             obj.handles.ribbonModel.matRemove.ItemPushedFcn = @obj.model_Callbacks;
             % List of annotations
             obj.handles.ribbonModel.annotations.ButtonPushedFcn = @obj.model_Callbacks;

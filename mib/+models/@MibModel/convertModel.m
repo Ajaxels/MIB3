@@ -55,6 +55,14 @@ function converted = convertModel(obj, ModelType, BatchOptIn, convertOptions)
 %       writes its own objects into the empty store afterwards; the explanation
 %       shown before the store path is asked says so. Ignored on Standard
 %       datasets, whose callers convert with ``core.MibDataset.convertModel``
+%     - ``.objectClasses`` - ``core.ObjectClasses``, **BigData only**, with
+%       ``ModelType`` 63 and an instance model (``controllers.ObjectClassesEditor``,
+%       *To materials*): every object index becomes the id of its class (0, i.e.
+%       Exterior, for an object without a class), so material ``k`` is class
+%       ``k``, named and coloured after it. The caller checks that there are at
+%       most 63 classes. The store gets the suffix ``_classes``, the explanation
+%       before the store path says what happens, nothing is clamped, and no
+%       ``SyncBatch`` is fired (this is not a Convert type step of a protocol)
 %
 % Output Arguments:
 %   - **converted** - logical, true when the model now has the requested type
@@ -220,12 +228,14 @@ if modelType == obj.I{BatchOpt.id}.labels.maxMaterials; converted = true; return
 
 %% BigData: to another packed type, into a new store
 if obj.I{BatchOpt.id}.datasetType(1) == 'B'
-    converted = localConvertBigData(obj, BatchOpt, modelType, batchModeSwitch, dlgOpt, ...
-        convertOptions.keepMaterials);
+    converted = localConvertBigData(obj, BatchOpt, modelType, batchModeSwitch, dlgOpt, convertOptions);
     if converted
         notify(obj, 'UpdateGuiWidgets', core.ToggleEventData({'ribbonModel', 'checkboxes'}));
         notify(obj, 'ShowImage');
-        notify(obj, 'SyncBatch', core.ToggleEventData(rmfield(BatchOpt, 'id')));
+        if ~isfield(convertOptions, 'objectClasses')
+            % a conversion by class is not a Convert type step of a protocol
+            notify(obj, 'SyncBatch', core.ToggleEventData(rmfield(BatchOpt, 'id')));
+        end
     else
         notify(obj, 'StopProtocol');
     end
@@ -291,7 +301,7 @@ converted = true;
 end
 
 % =====================================================================
-function converted = localConvertBigData(obj, BatchOpt, modelType, batchModeSwitch, dlgOpt, keepMaterials)
+function converted = localConvertBigData(obj, BatchOpt, modelType, batchModeSwitch, dlgOpt, convertOptions)
 % Convert a BigData packed store into a new store of another packed type
 % (63, 16383, 1073741823, either direction) and switch to it.
 %
@@ -307,6 +317,12 @@ function converted = localConvertBigData(obj, BatchOpt, modelType, batchModeSwit
 % The level map is still copied, so a labels tile keeps its level and now holds
 % zeros there, which is what a recomputation from that level gives too.
 %
+% With ``convertOptions.objectClasses`` (to 63 only) each object index is
+% replaced by its class id in the same pass. That is a per-voxel map as well,
+% so it commutes with the pyramid exactly like the remap; it is done per strip
+% over the indices present in it (a lookup table over all indices of a uint32
+% model would not fit in memory).
+%
 % Output Arguments:
 %   - **converted** - logical, true when the dataset now uses the new store.
 %     False on every refusal, a cancel from the user, or a Cancel during the
@@ -314,6 +330,14 @@ function converted = localConvertBigData(obj, BatchOpt, modelType, batchModeSwit
 converted = false;
 dataset = obj.I{BatchOpt.id};
 source = dataset.labels;
+keepMaterials = convertOptions.keepMaterials;
+objectClasses = [];
+if isfield(convertOptions, 'objectClasses'); objectClasses = convertOptions.objectClasses; end
+toClasses = ~isempty(objectClasses);
+if toClasses && (modelType ~= 63 || source.maxMaterials <= 255 || numel(objectClasses.names) > 63)
+    error('MibModel:convertModel:objectClasses', ...
+        'Object classes convert an instance model into a 63-material model with at most 63 classes');
+end
 
 % target layout of each packed type
 switch modelType
@@ -338,7 +362,7 @@ targetTypeText = sprintf('%d', modelType);
 targetMaxIndex = modelType;
 if modelType == 63; indexWord = 'material'; else; indexWord = 'object'; end
 clampWarning = '';
-if keepMaterials && double(source.maxIndexUsed) > targetMaxIndex
+if keepMaterials && ~toClasses && double(source.maxIndexUsed) > targetMaxIndex
     clampWarning = sprintf(['The model uses indices up to %d, but a %s model holds indices up to %d. ' ...
         'Every voxel with a higher index gets index %d, so all those objects become %s %d.'], ...
         double(source.maxIndexUsed), targetTypeText, targetMaxIndex, targetMaxIndex, indexWord, targetMaxIndex);
@@ -350,13 +374,18 @@ sourcePath = char(source.modelStorePath);
 [sourceFolder, sourceName, sourceExtension] = fileparts(sourcePath);
 targetPath = char(BatchOpt.ModelStorePath);
 if isempty(targetPath)
-    targetPath = fullfile(sourceFolder, [sourceName '_' targetTypeText sourceExtension]);
+    storeSuffix = targetTypeText;
+    if toClasses; storeSuffix = 'classes'; end
+    targetPath = fullfile(sourceFolder, [sourceName '_' storeSuffix sourceExtension]);
     if ~batchModeSwitch
         % An explanation rather than a warning: the old store is kept as it is,
         % so nothing is lost that loading it again would not bring back
         parent = obj.getProgressBarParent();
         if ~isempty(parent) && all(isvalid(parent))
-            if ~keepMaterials
+            if toClasses
+                contentsText = ['Each object class becomes one material with the name and color of the class. ' ...
+                    'Objects without a class become Exterior. The mask and selection are kept.'];
+            elseif ~keepMaterials
                 contentsText = ['Only the objects under the annotations are written, with the numbers ' ...
                     'from the annotation names. The mask and selection are kept.'];
             elseif modelType == 63
@@ -454,6 +483,13 @@ for level = 1:size(levelSizes, 1)
             if any(block(:))   % an untouched block stays at the fill value 0
                 materials = bitand(block, source.materialMask);
                 if ~keepMaterials; materials(:) = 0; end
+                if toClasses
+                    % object index -> class id, over the indices of this strip
+                    occupied = materials > 0;
+                    [presentIndices, ~, position] = unique(materials(occupied));
+                    presentClasses = cast(objectClasses.classIdOf(double(presentIndices)), 'like', materials);
+                    materials(occupied) = presentClasses(position);
+                end
                 blockHighest = double(max(materials, [], 'all'));
                 if blockHighest > targetMaxIndex
                     % a smaller target: everything above its top index becomes it
@@ -481,19 +517,29 @@ target.selectionTiles = source.selectionTiles;
 target.selectionBBoxFull = source.selectionBBoxFull;
 target.maxIndexUsed = highestIndex;       % taken over every level, so deferred ones count too
 target.materialsCount = highestIndex;
+if toClasses
+    % every class is listed, also one whose objects are not in the model
+    target.materialsCount = numel(objectClasses.names);
+end
 if source.maxMaterials > 255 && modelType > 255 && keepMaterials
     target.objects3D = source.objects3D;  % instance to instance: the numbering means what it meant
+    target.objectClasses = source.objectClasses;
 else
     target.objects3D = true;              % a material is numbered through the volume
 end
-if modelType == 63
+if toClasses
+    target.materialNames = objectClasses.names(:);
+elseif modelType == 63
     % a material model lists its materials; index k becomes material k
     target.materialNames = arrayfun(@num2str, (1:max(highestIndex, 1))', 'UniformOutput', false);
 else
     target.materialNames = {'1'; '2'};
 end
 colors = rand(65535, 3);
-if keepMaterials && size(source.materialColors, 2) == 3
+if toClasses
+    classColors = objectClasses.toStruct().colors;
+    colors(1:size(classColors, 1), :) = classColors;
+elseif keepMaterials && size(source.materialColors, 2) == 3
     % material (or object) k becomes object k, so it keeps the colour it is
     % drawn in now; the display takes the colour of index k from row
     % mod(k - 1, 65535) + 1, the same in both types

@@ -710,7 +710,11 @@ else
     btnBox.Layout.Column = 4;
     okBtn = uibutton(btnBox, 'Text', options.OkBtnText, 'ButtonPushedFcn', @(~,~) onOK());
     cancelBtn = uibutton(btnBox, 'Text', 'Cancel', 'ButtonPushedFcn', @(~,~) onCancel());
+    cancelBtn.BackgroundColor = [1.00 0.53 0.10];   % orange
+    cancelBtn.FontColor = [0 0 0];                  % black text in the dark theme too
 end
+okBtn.BackgroundColor = [0.15 0.90 0.18];           % green
+okBtn.FontColor = [0 0 0];
 
 % Key handling - WindowKeyPressFcn only; binding KeyPressFcn as well would
 % fire the handler twice when the figure itself has keyboard focus

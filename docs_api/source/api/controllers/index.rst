@@ -105,6 +105,7 @@ Dialogs for creating, editing, and analysing segmentation layers.
    MeasureTool
    MembranePixClassifier
    MorphOps
+   ObjectClassesEditor
    ObjectSeparator
    Quantification
    QuantificationProperties

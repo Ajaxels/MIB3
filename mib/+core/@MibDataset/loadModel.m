@@ -40,6 +40,9 @@ function result = loadModel(obj, filenames, options)
 %       matched the image in height, width and depth: after a crop, resize or
 %       sub-stack insertion it describes a different grid, and
 %       ``updateBoundingBox`` would rescale the image pixel size to it
+%     - ``.objectClasses`` - struct ``names`` / ``ranges`` of an instance model
+%       (``core.ObjectClasses.toStruct``), import path only; the file path reads
+%       the ``modelObjectClasses`` variable of a ``.model`` file
 %     - ``.labelText`` - annotation text cell array (or [])
 %     - ``.labelPosition`` - annotation positions (or [])
 %     - ``.labelValue`` - annotation values (or [])
@@ -96,6 +99,7 @@ if ~isfield(options, 'labelText');         options.labelText = []; end
 if ~isfield(options, 'labelPosition');     options.labelPosition = []; end
 if ~isfield(options, 'labelValue');        options.labelValue = []; end
 if ~isfield(options, 'objects3D');         options.objects3D = []; end
+if ~isfield(options, 'objectClasses');     options.objectClasses = []; end
 
 %% Get raw array and metadata
 
@@ -109,6 +113,7 @@ labelPosition    = options.labelPosition;
 labelValue       = options.labelValue;
 boundingBox      = [];
 objects3D        = options.objects3D;
+objectClasses    = options.objectClasses;
 
 if ~isempty(options.model)
     % ---- IMPORT PATH --------------------------------------------------------
@@ -195,6 +200,9 @@ else
     end
     if isKey(imginfo, 'modelObjects3D') && ~isempty(imginfo{"modelObjects3D"})
         objects3D = imginfo{"modelObjects3D"};
+    end
+    if isKey(imginfo, 'modelObjectClasses') && ~isempty(imginfo{"modelObjectClasses"})
+        objectClasses = imginfo{"modelObjectClasses"};
     end
     if isKey(imginfo, 'BoundingBox') && ~isempty(imginfo{"BoundingBox"})
         boundingBox = imginfo{"BoundingBox"};
@@ -487,6 +495,9 @@ if modelType > 255
         end
     end
     obj.labels.objects3D = logical(objects3D);
+    % object classes of the instances (core.ObjectClasses); a damaged table
+    % warns and loads empty instead of stopping the model from loading
+    obj.labels.objectClasses = core.ObjectClasses(objectClasses);
 end
 
 % Set model filename (first file or empty for import)

@@ -11,7 +11,11 @@ function backup(obj, type, switch3d, getDataOptions)
 % Input Arguments:
 %   - **type** - 'image', 'selection', 'mask', 'model' (swapped to labels), 'labels',
 %     'everything' (for MibLabels63 only), 'modelLayers', 'lines3d',
-%     'annotations', 'measurements', 'mibDataset'
+%     'annotations', 'measurements', 'mibDataset', 'objectClasses'
+%
+%     ``'objectClasses'`` stores ``labels.objectClasses`` and
+%     ``labels.materialColors`` of an instance model (no voxels). Take it before
+%     every edit of the object classes; ``switch3d`` is ignored
 %
 %     ``'modelLayers'`` stores copies of the labels, selection and mask layer
 %     **objects** instead of a pixel snapshot, so the model type is restored
@@ -172,6 +176,19 @@ if nargin < 3; switch3d = 1; end
 
 if ~isfield(getDataOptions, 'id'); getDataOptions.id = obj.getActiveId(); end
 id = getDataOptions.id;
+
+% object classes of an instance model: the class table and the colour table,
+% which follows the classes (core.ObjectClasses.repaintChanges); no voxels, so
+% the entry is small and is taken for Standard, Virtual and BigData alike. The
+% model type is stamped so undo never writes a 65535-colour table onto a model
+% converted since.
+if strcmp(type, 'objectClasses')
+    labels = obj.I{id}.labels;
+    getDataOptions.modelType = labels.maxMaterials;
+    obj.Backup.store(type, {struct('objectClasses', labels.objectClasses, ...
+        'materialColors', labels.materialColors)}, NaN, getDataOptions);
+    return;
+end
 
 % A read-only label overlay (core.MibBigDataLabelsIndex) has nothing to undo, and
 % capturing it would be actively harmful: the branch below applies only to

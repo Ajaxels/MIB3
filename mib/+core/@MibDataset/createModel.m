@@ -219,6 +219,7 @@ end
 obj.modelExist = true;
 obj.labels.labelsVariable = 'mibModel';
 obj.labels.filename = '';   % not saved yet; Save As dialog will suggest the name
+obj.labels.objectClasses = core.ObjectClasses();   % a packed layout of the same type reuses the labels object
 if isprop(obj.labels, 'maskFilename')
     obj.labels.maskFilename = obj.image.maskFilename;
 end

@@ -158,7 +158,16 @@ end
 fprintf('Quantification: selected %d objects\n', numel(object_list));
 
 if strcmp(mode, 'obj2model')
-    obj.mibModel.I{id}.labels.materialNames = strtrim(cellstr(num2str((1:numberOfObjects).')));
+    if modelType > 255
+        % instance model: the table has two material slots holding an index each
+        % (see models.MibModel.renameMaterial), not one name per object; 3D
+        % detection numbers every object through the volume, 2D restarts per slice
+        obj.mibModel.I{id}.labels.materialNames = {'1'; '2'};
+        obj.mibModel.I{id}.labels.materialsCount = numberOfObjects;
+        obj.mibModel.I{id}.labels.objects3D = ~strcmp(obj.view.handles.ObjectShape.SelectedObject.Tag, 'Shape2D');
+    else
+        obj.mibModel.I{id}.labels.materialNames = strtrim(cellstr(num2str((1:numberOfObjects).')));
+    end
     noColors = size(obj.mibModel.I{id}.labels.materialColors, 1);
     if noColors < numberOfObjects
         obj.mibModel.I{id}.labels.materialColors(noColors+1:numberOfObjects,:) = rand(numberOfObjects-noColors, 3);

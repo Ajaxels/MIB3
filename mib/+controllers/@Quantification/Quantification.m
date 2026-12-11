@@ -234,7 +234,7 @@ classdef Quantification < handle
             end
             obj.BatchOpt.mibBatchActionName = 'Quantification';
 
-            obj.BatchOpt.mibBatchTooltip.MaterialIndex = 'Index of the material: -1=Mask, 0=Exterior, 1,2,...=material index, NaN=complete model (>255 materials)';
+            obj.BatchOpt.mibBatchTooltip.MaterialIndex = 'Index of the material: -1=Mask, 0=Exterior, 1,2,...=material index, NaN=complete model (>255 materials), "Class: name"=objects of an object class (>255 materials)';
             obj.BatchOpt.mibBatchTooltip.DatasetType = 'Apply to a shown slice (2D, Slice), whole stack (3D, Stack) or complete dataset (4D, Dataset)';
             obj.BatchOpt.mibBatchTooltip.ObjectShape = 'ObjectShape of the objects to be identified';
             obj.BatchOpt.mibBatchTooltip.DetectionType = 'Calculate properties of objects or image intensity under the object areas';

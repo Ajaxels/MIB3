@@ -183,6 +183,7 @@ else
         savedLabelsFilename  = obj.labels.filename;
         savedMaterialColors  = obj.labels.materialColors;
         savedObjects3D       = obj.labels.objects3D;
+        savedObjectClasses   = obj.labels.objectClasses;
     end
 
     % Switch from virtual to memory-resident mode; returns [] on cancel
@@ -214,6 +215,7 @@ else
                 % a uint16 (16383) BigData model keeps its own layout
                 obj.labels.setLayout(class(packedBigDataModel));
                 obj.labels.objects3D = savedObjects3D;
+                obj.labels.objectClasses = savedObjectClasses;
                 obj.labels.data = packedBigDataModel;
                 obj.modelExist  = true;
                 obj.labels.materialNames  = savedMaterialNames;

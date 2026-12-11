@@ -132,7 +132,30 @@ end
 colorChannel1 = str2double(obj.BatchOpt.ColorChannel1{1}(6:end));
 colorChannel2 = str2double(obj.BatchOpt.ColorChannel2{1}(6:end));
 
-selectedMaterial = str2double(obj.BatchOpt.MaterialIndex);
+% 'Class: <name>' - the objects of one object class of an instance model: measured
+% as the whole model (-2), with the objects of other classes removed from every
+% volume or slice right after it is read (classKeep, see the local keepObjectsOfClass)
+className = '';
+classKeep = [];
+if startsWith(obj.BatchOpt.MaterialIndex, 'Class: ')
+    className = obj.BatchOpt.MaterialIndex(8:end);
+    selectedMaterial = -2;
+    classId = find(strcmp(dataset.labels.objectClasses.names, className), 1);
+    if ~dataset.modelExist || dataset.labels.maxMaterials < 256 || ~dataset.labels.objects3D || isempty(classId)
+        utils.dlgs.showErrorDialog(parentFig, ...
+            sprintf('The object class "%s" is not in the model of this dataset', className), 'Missing object class');
+        notify(obj.mibModel, 'StopProtocol');
+        return;
+    end
+    if dataset.labels.maxMaterials <= 65535
+        % lookup table over all indices: row i+1 = keep index i
+        classKeep = [false, dataset.labels.objectClasses.classIdOf(1:65535) == classId];
+    else
+        classKeep = struct('objectClasses', dataset.labels.objectClasses, 'classId', classId);
+    end
+else
+    selectedMaterial = str2double(obj.BatchOpt.MaterialIndex);
+end
 
 % --- Validate and build waitbar title ---
 if selectedMaterial ~= -1   % model / exterior
@@ -148,6 +171,7 @@ if selectedMaterial ~= -1   % model / exterior
         materialName = 'Exterior';
     elseif selectedMaterial == -2
         materialName = 'Model';
+        if ~isempty(className); materialName = sprintf('class %s', className); end
         selectedMaterial = NaN;
     else
         if dataset.labels.maxMaterials < 256
@@ -292,6 +316,7 @@ for t = t1:t2
             img = cell2mat(obj.mibModel.getData3D('mask', t, 3, [], getDataOptions));
         else
             img = cell2mat(obj.mibModel.getData3D('labels', t, 3, selectedMaterial, getDataOptions));
+            if ~isempty(classKeep); img = keepObjectsOfClass(img, classKeep); end
         end
 
         if sum(ismember(property, 'HolesArea')) > 0
@@ -550,6 +575,7 @@ for t = t1:t2
                 slice = cell2mat(obj.mibModel.getData2D('mask', readSliceNo, orientation, [], getDataOptions));
             else
                 slice = cell2mat(obj.mibModel.getData2D('labels', readSliceNo, orientation, selectedMaterial, getDataOptions));
+                if ~isempty(classKeep); slice = keepObjectsOfClass(slice, classKeep); end
             end
 
             if ~isempty(property(ismember(property, 'HolesArea')))
@@ -923,4 +949,24 @@ function tf = checkCancel(wb, isUiDlg)
 tf = false;
 if isempty(wb) || ~isUiDlg; return; end
 if isvalid(wb) && wb.CancelRequested; tf = true; end
+end
+
+function labels = keepObjectsOfClass(labels, classKeep)
+% KEEPOBJECTSOFCLASS - Set to 0 every object index that is not of the chosen object class.
+%
+% ``classKeep`` is either a logical lookup table over indices 0..65535 (row
+% ``i+1`` true = keep index ``i``; 65535 and 16383 models), or, for a
+% 4294967295 model, a struct with ``objectClasses`` and ``classId``: then the
+% class is looked up for the indices present only. The index is taken as int32
+% / double rather than the label class, so 65535 + 1 does not saturate.
+if islogical(classKeep)
+    labels(~classKeep(int32(labels) + 1)) = 0;
+else
+    occupied = labels > 0;
+    [presentIndices, ~, position] = unique(labels(occupied));
+    keepPresent = classKeep.objectClasses.classIdOf(double(presentIndices)) == classKeep.classId;
+    occupiedValues = labels(occupied);
+    occupiedValues(~keepPresent(position)) = 0;
+    labels(occupied) = occupiedValues;
+end
 end

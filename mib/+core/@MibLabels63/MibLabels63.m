@@ -28,6 +28,9 @@ classdef MibLabels63 < core.MibImage
         % instance models (uint16 layout, maxMaterials 16383) only: true when one
         % index names one object through the whole volume, false when the numbering
         % restarts on every slice. Mirrors core.MibLabels.objects3D
+        objectClasses = core.ObjectClasses()
+        % instance layouts (16383/1073741823) numbered through the volume only:
+        % object class names by index ranges. Mirrors core.MibLabels.objectClasses
     end
 
     properties (SetAccess = protected)

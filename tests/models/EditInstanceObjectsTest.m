@@ -1142,6 +1142,33 @@ classdef EditInstanceObjectsTest < matlab.unittest.TestCase
             testCase.verifySubstring(output, 'use Compact to renumber');
         end
 
+        function splitPiecesKeepTheObjectClassAndUndoRestoresIt(testCase)
+            mibModel = EditInstanceObjectsTest.buildInstanceModel();
+            mibModel.I{1}.labels.objects3D = true;
+            mibModel.I{1}.labels.objectClasses = core.ObjectClasses().assign(2, 2, 'Cell type A');
+
+            EditInstanceObjectsTest.runAction(mibModel, 'SplitComponents', '2');
+            testCase.verifyEqual(mibModel.I{1}.labels.objectClasses.classNameOf([2 3]), ...
+                {'Cell type A', 'Cell type A'}, 'the new piece 3 is the same kind of object');
+
+            mibModel.undo();
+            testCase.verifyEqual(mibModel.I{1}.labels.objectClasses.classNameOf([2 3]), ...
+                {'Cell type A', ''}, 'undo takes the class of the piece away with the piece');
+        end
+
+        function compactCarriesTheClassesAndUndoRestoresThem(testCase)
+            mibModel = EditInstanceObjectsTest.buildInstanceModel();
+            mibModel.I{1}.labels.objects3D = true;
+            mibModel.I{1}.labels.objectClasses = core.ObjectClasses().assign(5, 5, 'Nucleus');
+
+            EditInstanceObjectsTest.runAction(mibModel, 'Compact', '', struct('Mode3D', true));
+            testCase.verifyEqual(mibModel.I{1}.labels.objectClasses.classNameOf([3 5]), ...
+                {'Nucleus', ''}, 'object 5 became 3');
+
+            mibModel.undo();
+            testCase.verifyEqual(mibModel.I{1}.labels.objectClasses.classNameOf([3 5]), {'', 'Nucleus'});
+        end
+
         function compactRenumbersToContiguousIndices(testCase)
             mibModel = EditInstanceObjectsTest.buildInstanceModel();
 

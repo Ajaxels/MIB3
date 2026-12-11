@@ -248,10 +248,14 @@ uilabel(btnGrid, 'Text', '');
 % OK button
 okBtn = uibutton(btnGrid, 'Text', 'OK', 'ButtonPushedFcn', @(~,~) onOK());
 okBtn.Layout.Column = 2;
+okBtn.BackgroundColor = [0.15 0.90 0.18];       % green
+okBtn.FontColor = [0 0 0];                      % black text in the dark theme too
 
 % Cancel button
 cancelBtn = uibutton(btnGrid, 'Text', 'Cancel', 'ButtonPushedFcn', @(~,~) onCancel());
 cancelBtn.Layout.Column = 3;
+cancelBtn.BackgroundColor = [1.00 0.53 0.10];   % orange
+cancelBtn.FontColor = [0 0 0];
 
 % Key handling (Esc for Cancel, Enter for OK)
 fig.WindowKeyPressFcn = @(~, evt) onKey(evt);

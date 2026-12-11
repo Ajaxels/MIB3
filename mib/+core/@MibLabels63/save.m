@@ -171,6 +171,8 @@ if ~(ischar(labelsVar) || isstring(labelsVar)); labelsVar = ''; end   % opened m
 metadata.labelsVariable = strrep(char(labelsVar), '-', '_');
 metadata.layerType      = options.layerType;
 metadata.modelType      = obj.maxMaterials;   % 63 or 16383
+metadata.objects3D      = obj.objects3D;    % instance layouts only; MatlabSaver writes it for modelType > 255
+metadata.objectClasses  = obj.objectClasses.toStruct();   % instance layouts only; see core.ObjectClasses
 
 if isfield(options,'boundingBox')
     metadata.boundingBox = options.boundingBox;
@@ -201,6 +203,7 @@ options.FilenamePrefix = 'Labels_';
 
 % --- trim metadata to a single material when requested (both paths) ---
 if ~isempty(selMaterial)
+    metadata = rmfield(metadata, 'objectClasses');   % a single object exported as 0/1 has no classes
     nMat = numel(metadata.materialNames);
     if selMaterial >= 1 && selMaterial <= nMat
         metadata.materialNames  = metadata.materialNames(selMaterial);

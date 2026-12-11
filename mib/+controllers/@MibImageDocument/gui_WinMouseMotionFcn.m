@@ -286,8 +286,17 @@ try
             else
                 % Pad colorValues with NaN to always show 4 channels
                 colorPadded = [double(colorValues); NaN(max(0, 4-numel(colorValues)), 1)];
-                obj.mibController.cStatus.handles.pixelLabel.Text = sprintf('%d:%d (%d:%d:%d:%d) / %d', ...
+                pixelText = sprintf('%d:%d (%d:%d:%d:%d) / %d', ...
                     xStatus, yStatus, colorPadded(1), colorPadded(2), colorPadded(3), colorPadded(4), modelValues);
+                % object class of the object under the cursor (instance models numbered through the volume)
+                if dataset.modelExist && dataset.labels.maxMaterials > 255 && dataset.labels.objects3D && ...
+                        isscalar(modelValues) && modelValues > 0 && dataset.labels.objectClasses.hasClasses()
+                    className = dataset.labels.objectClasses.classNameOf(double(modelValues));
+                    if ~isempty(className{1})
+                        pixelText = sprintf('%s (%s)', pixelText, className{1});
+                    end
+                end
+                obj.mibController.cStatus.handles.pixelLabel.Text = pixelText;
             end
 
             % Update brush cursor position.

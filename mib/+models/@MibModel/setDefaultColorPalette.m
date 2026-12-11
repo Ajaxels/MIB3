@@ -19,6 +19,21 @@ function setDefaultColorPalette(obj, paletteName, colorsNo, randomSeed)
 %
 % Output Arguments:
 %
+% **Instance model with object classes**: when the active model has more
+% than 255 materials, is numbered through the volume (``labels.objects3D``)
+% and has at least one object class (``core.ObjectClasses.hasClasses``), the
+% palette colours the classes instead of the object indices: class ``k`` (row
+% ``k`` of the classes table) gets palette colour ``k``, and every classified
+% object is repainted with its class colour (``paintColorTable``, in the
+% stored ``varyColors`` style). Objects without a class keep their colours.
+% Colouring the indices one by one would only cycle a short palette (6 colours
+% for the default one) over thousands of objects. The palette is generated
+% for ``max(3, number of classes)`` colours, as the 3-N schemes start at 3,
+% so the MATLAB colormaps do not ask for a number. The change is one undo
+% step (``backup('objectClasses')``), since the class colours are part of
+% the class table; a BigData model writes it to its store.
+% ``'current2default'`` is unaffected.
+%
 % Usage:
 %   **Example 1** - select the default color scheme with 6 colors
 %
@@ -44,6 +59,14 @@ id = obj.getActiveId();
 if nargin < 4; randomSeed = []; end
 if nargin < 3; colorsNo = []; end
 if nargin < 2; paletteName = 'Default, 6 colors'; colorsNo = 6; end
+
+% an instance model with object classes: the palette colours the classes
+labels = obj.I{id}.labels;
+paintClasses = ~strcmp(paletteName, 'current2default') && obj.I{id}.modelExist && ...
+    labels.maxMaterials > 255 && labels.objects3D && labels.objectClasses.hasClasses();
+if paintClasses && isempty(colorsNo)
+    colorsNo = max(3, numel(labels.objectClasses.names));
+end
 
 % update number of colors
 if isempty(colorsNo)
@@ -89,8 +112,17 @@ if size(palette, 1) < colorsNo
     palette = [palette; palette2];
 end
 
-% update colors for the current model
-obj.I{id}.labels.materialColors = palette;
+if paintClasses
+    obj.backup('objectClasses', 0, struct('id', id));
+    objectClasses = labels.objectClasses;
+    objectClasses.colors = palette(1:numel(objectClasses.names), :);
+    labels.objectClasses = objectClasses;
+    labels.materialColors = objectClasses.paintColorTable(labels.materialColors, labels.materialsCount);
+    if isa(labels, 'core.MibBigDataLabels'); labels.writeMaterialMetadata(); end
+else
+    % update colors for the current model
+    obj.I{id}.labels.materialColors = palette;
+end
 
 eventdata = core.ToggleEventData({'ribbonModel', 'checkboxes'});
 notify(obj, 'UpdateGuiWidgets', eventdata);

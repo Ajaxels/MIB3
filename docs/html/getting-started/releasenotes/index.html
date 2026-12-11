@@ -2395,6 +2395,8 @@
       
         
       
+        
+      
     
     
     
@@ -2484,6 +2486,33 @@
     
   
   Instance editor
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../user-interface/ribbon/model/object-classes.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Object classes
 
     
   </span>
@@ -5712,6 +5741,14 @@ For the downloads visit <a href="https://mib.helsinki.fi/downloads.html">MIB web
 <li><strong>BigData instance model</strong>: new 16383- and 1073741823-material models for BigData datasets,
   one index per object; a BigData model can be converted to another of these types, into a new
   model store. The Instance editor works with models that use very high object numbers</li>
+<li><strong>Object classes</strong>: the objects of a model with more than 255 materials can get class names,
+  such as a cell type: one object at a time with <span class="keys"><kbd class="key-f2">F2</kbd></span>, a range of indices, or all objects under
+  the selection or mask. The materials table and the status bar show the class after the index.
+  Objects are colored by their class, optionally with a different shade for each object.
+  Quantification can measure the objects of one class, and the exported results have a column
+  with the class of each object. The classes can be converted to a model with one material per
+  class, and are saved with the model.
+  See <a href="../../user-interface/ribbon/model/object-classes.html">Object classes</a></li>
 <li><strong>Close model</strong>: new entry of the buffer context menu in the Datasets panel; closes the model and
   keeps the dataset open, <span class="keys"><kbd class="key-control">Ctrl</kbd><span>+</span><kbd class="key-z">Z</kbd></span> brings the model back</li>
 <li><strong>Chunk dataset</strong>: a downsampled pyramid level of a BigData or OME-Zarr dataset can be chunked;
