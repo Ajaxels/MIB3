@@ -128,7 +128,10 @@ classdef JpgSaver < io.savers.BaseSaver
             %     - ``FilenameGenerator`` - [char] filename generation mode
             %
             % Output Arguments:
-            %   - **fnOut** - cell of char with all saved paths, or single char if only one slice
+            %   - **fnOut** - cell of char with all saved paths, or single char if only one slice;
+            %     empty when JPEG cannot hold the data (more than 3 color channels, or a
+            %     multichannel image that is not uint8): nothing is written, and the user gets
+            %     a warning dialog - a command-line warning when ``options.silent`` is true
             %
             % JPEG is inherently per-slice, so ``save`` is a thin wrapper over the
             % streaming primitive ``saveStream`` (single code path).
@@ -177,15 +180,26 @@ classdef JpgSaver < io.savers.BaseSaver
 
             sz = provider.OutputSize; nD = sz(3); nC = sz(4); nT = sz(5);
 
-            % JPEG supports ≤3 channels; multichannel must be uint8
+            % JPEG supports ≤3 channels; multichannel must be uint8.
+            % Not silent: explain in a dialog what to do; silent (batch): command-line warning only
+            unsupportedText = '';
             if nC > 3
-                warning('JpgSaver:tooManyChannels', ...
-                    'JPEG supports ≤3 colour channels; got %d.', nC);
-                return;
+                warningId = 'JpgSaver:tooManyChannels';
+                unsupportedText = sprintf(['JPEG can store at most 3 color channels, this image has %d.\n\n' ...
+                    'Save it as TIF, or keep only 3 color channels before saving as JPEG.'], nC);
+            elseif nC > 1 && ~strcmp(provider.DataClass, 'uint8')
+                warningId = 'JpgSaver:wrongClass';
+                unsupportedText = sprintf(['A color JPEG can only be 8 bit, this image is %s.\n\n' ...
+                    'Save it as TIF or PNG, or convert it to 8 bit first ' ...
+                    '(Image tab -> Convert -> Mode -> 8 bit).'], provider.DataClass);
             end
-            if nC > 1 && ~strcmp(provider.DataClass, 'uint8')
-                warning('JpgSaver:wrongClass', ...
-                    'Multichannel JPEG requires uint8; got %s. Skipping.', provider.DataClass);
+            if ~isempty(unsupportedText)
+                if options.silent
+                    warning(warningId, '%s Nothing was saved.', strrep(unsupportedText, [newline newline], ' '));
+                else
+                    utils.dlgs.showErrorDialog(obj.ParentFigure, unsupportedText, 'Save as JPEG', ...
+                        'The image was not saved', '', struct('Icon', 'puffin_warning', 'mibPath', obj.mibPath));
+                end
                 return;
             end
 

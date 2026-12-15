@@ -154,4 +154,19 @@ See [Wound healing assay details](tools-wound.md).
 
 ---
 
+## Files Section
+
+### Rename files
+
+![Rename files dialog for renaming many files at once](images/multi-rename-tool.png){.on-glb align=left width="300"}
+
+Rename many files at once: build the new names from a template with the original name and a counter,
+replace text in the names, change the letter case or pad the numbers with leading zeros.
+
+See [Rename files details](tools-renamefiles.md).
+
+<div class="clear-float"></div>
+
+---
+
 *Back to [MIB](../../../index.md) | [User interface](../../index.md) | [Ribbon](../index.md)*

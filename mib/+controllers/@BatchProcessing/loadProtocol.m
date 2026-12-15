@@ -34,6 +34,16 @@ if isequal(filename,0); return; end % check for cancel
 res = load(fullfile(path, filename{1}), '-mat');
 obj.backupProtocol();   % store the current protocol
 obj.Protocol = res.Protocol;
+% protocols saved up to build 2026.11.44 start Image converter as the plugin
+% 'ImageConverter' of 'Ribbon -> Plugins'; it is now controllers.ImageConverter
+% of 'Ribbon -> Home'
+for stepId = 1:numel(obj.Protocol)
+    if strcmp(obj.Protocol(stepId).mibBatchActionName, 'Convert image files')
+        obj.Protocol(stepId).Command = strrep(obj.Protocol(stepId).Command, ...
+            '''ImageConverter''', '''controllers.ImageConverter''');
+        obj.Protocol(stepId).mibBatchSectionName = 'Ribbon -> Home';
+    end
+end
 obj.protocolListIndex = 1;
 obj.updateProtocolList();
 obj.protocolList_SelectionCallback();

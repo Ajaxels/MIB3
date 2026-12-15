@@ -125,6 +125,7 @@ if false
     views.GlobalThresholdingGUI;
     views.GraphcutGUI;
     views.ImageArithmeticsGUI;
+    views.ImageConverterGUI;
     views.ImageFiltersGUI;
     views.ImageFrameGUI;
     views.ImageSharpnessGUI;
@@ -138,6 +139,7 @@ if false
     views.MibDeepGUI;
     views.MorphOpsGUI;
     views.MorphOpsImagesGUI;
+    views.MultiRenameToolGUI;
     views.ObjectClassesEditorGUI;
     views.ObjectSeparatorGUI;
     views.PreferencesGUI;

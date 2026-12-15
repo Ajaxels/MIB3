@@ -25,8 +25,8 @@ Plugins in Microscopy Image Browser (MIB) are organized in a two-tier structure 
 <div class="clear-float"></div>
 This structure helps categorize and manage plugins efficiently:
 
-- **First Tier (Categories)**: Defines broad plugin categories, such as `File Processing` or `Organelle Analysis`. These are subfolders directly under `Plugins`.
-- **Second Tier (Plugins)**: Contains individual plugins within each category folder. For example, the image above shows the `File Processing` category with two plugins: `ImageConverter` and `MultiRenameTool`.
+- **First Tier (Categories)**: Defines broad plugin categories, such as `Intensity Analysis` or `Organelle Analysis`. These are subfolders directly under `Plugins`.
+- **Second Tier (Plugins)**: Contains individual plugins within each category folder. For example, the `Intensity Analysis` category contains the `TripleAreaIntensity` plugin.
 
 MIB automatically detects and integrates plugins when you start the application, provided they are correctly placed in this structure. 
 No additional configuration is typically needed for detection.
@@ -47,7 +47,7 @@ The plugins are automatically detected and connected by MIB.
 To remove a plugin:
 
 * Navigate to the `Plugins` folder in your MIB installation.
-* Delete the plugin’s folder (e.g., `Plugins\File Processing\ImageConverter`).
+* Delete the plugin’s folder (e.g., `Plugins\Intensity Analysis\TripleAreaIntensity`).
 * Restart MIB to update the plugin list.
 
 ---
@@ -58,8 +58,6 @@ The table below lists plugins bundled with MIB.
 
 | Plugin Category        | Plugin Name                                                                      | Description                                                                                                                                                              |
 |------------------------|----------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **File Processing**    | [**Image Converter**](file-processing/image-converter.md)                        | Batch converts images from [any MIB-supported format](https://mib.helsinki.fi/features_all_fileformats.html) (e.g., NRRD, HDF5) to AM, JPG, PNG, TIF, or XML-header formats. |
-|                        | [**Multi Rename Tool**](file-processing/multi-rename-tool.md)                    | Renames multiple files in bulk, with options to adjust digit padding (e.g., `img001` to `img1`) and perform search-and-replace operations.                               |
 | **Intensity Analysis** | [**Triple Area Intensity**](intensity-analysis/triple-area-intensity.md)         | Measures intensity across multiple adjacent regions (e.g., different materials) and corrects values using a background reference for accurate analysis.                  |
 | **Organelle Analysis** | [**Granularity**](organelle-analysis/granularity.md)                             | Analyzes model granularity, such as the ratio of sheets to tubules in endoplasmic reticulum (ER) morphology, aiding in structural studies.                              |
 |                        | [**MCcalc**](organelle-analysis/mccalc.md)                                       | Uses ray-tracing to detect and quantify contacts between organelles (e.g., mitochondria and ER), ideal for spatial relationship studies.                                |

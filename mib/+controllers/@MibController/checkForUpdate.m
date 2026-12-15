@@ -60,12 +60,13 @@ if ~isempty(linefeedPositions)
 else
     availableVersionText = strtrim(urlText);
 end
-% keep the text for display: str2double('2026.10') is 2026.1
-availableVersion = str2double(availableVersionText);
+% line 1 is numeric year.MMNN (2027.0158) so that MIB 2026.10/11 can read it
+% with str2double; the dotted form 2027.01.58 is accepted too
+availableVersion = utils.getMibVersionNumberic(['ver. ' availableVersionText ' /']);
 mibVersionNumeric = utils.getMibVersionNumberic(obj.mibModel.mibVersion);
 if availableVersion - mibVersionNumeric > 0
     answer = utils.dlgs.inputQuestDlg(obj.mibModel.getProgressBarParent(), ...
-        sprintf('A new version %s of MIB is available!\nWould you like to download/install it?\n\nYou can always do that later via Help \x2192 Check for Update.', availableVersionText), ...
+        sprintf('A new version %s of MIB is available!\nWould you like to download/install it?\n\nYou can always do that later via Help \x2192 Check for Update.', utils.formatMibVersion(availableVersion)), ...
         'New version available', 'Update now', 'Later', 'Update now');
     if strcmp(answer, 'Update now')
         obj.startController('controllers.UpdateCheck', obj);

@@ -147,8 +147,9 @@ classdef UpdateCheck < handle
                 releaseComments = '';
                 infoText = '';
             end
-            % keep the text for display: str2double('2026.10') is 2026.1
-            availableVersion = str2double(availableVersionText);
+            % line 1 is numeric year.MMNN (2027.0158) so that MIB 2026.10/11 can
+            % read it with str2double; the dotted form 2027.01.58 is accepted too
+            availableVersion = utils.getMibVersionNumberic(['ver. ' availableVersionText ' /']);
 
             obj.view.handles.recheckPeriodSpinner.Value = obj.mibModel.preferences.System.Update.RecheckPeriod;
 
@@ -167,7 +168,7 @@ classdef UpdateCheck < handle
                 obj.view.handles.informationEdit.HTMLSource = releaseComments;
             elseif availableVersion - obj.mibVersion > 0
                 informationText.Text = ...
-                    sprintf('Microscopy Image Browser\nnew version (%s) is available!', availableVersionText);
+                    sprintf('Microscopy Image Browser\nnew version (%s) is available!', utils.formatMibVersion(availableVersion));
                 informationText.BackgroundColor = palette.panelGreen;
                 obj.view.handles.informationEdit.HTMLSource = releaseComments;
             else

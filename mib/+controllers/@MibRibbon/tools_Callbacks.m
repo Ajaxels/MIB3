@@ -44,6 +44,8 @@ switch mode
         obj.mibController.startController('controllers.Stereology');
     case sprintf('Wound healing\nassey')                % obj.handles.ribbonTools.wound
         obj.mibController.startController('controllers.WoundHealing');
+    case sprintf('Rename\nfiles')                       % obj.handles.ribbonTools.renameFiles
+        obj.mibController.startController('controllers.MultiRenameTool');
 
 end
 

@@ -60,7 +60,7 @@ function manualCorrelate(obj, clickXY)
 %
 
 if isempty(obj.manual); return; end
-z = obj.manual.z;
+pair = obj.manual.pair;
 options = struct('roiSize', obj.manualSettings.roiSize, 'searchRadius', obj.manualSettings.searchRadius, ...
     'minProminence', obj.manualSettings.minProminence);
 if options.searchRadius <= 0
@@ -90,13 +90,13 @@ windowRect = [clickXY(1) + [-1 1] * halfWindow * scaleXY(1), clickXY(2) + [-1 1]
 
 % the moving slice under the window: the window mapped back through P, plus
 % two level pixels so the interpolation has neighbours at the border
-pairMatrix = obj.manual.pairs.matrix{z};
+pairMatrix = obj.manual.pairs.matrix{pair};
 corners = pairMatrix \ [refEdges([1 2 2 1]); refEdges([3 3 4 4]); ones(1, 4)];
 movingRect = [min(corners(1, :)) - 2 * scaleXY(1), max(corners(1, :)) + 2 * scaleXY(1), ...
     min(corners(2, :)) - 2 * scaleXY(2), max(corners(2, :)) + 2 * scaleXY(2)];
 [movRaw, movEdges] = manualReadRegion(obj, 'moving', movingRect, level);
 if isempty(refCrop) || isempty(movRaw)
-    obj.manual.message = 'The next slice does not reach the click - drag it closer and try again.';
+    obj.manual.message = 'The moving image does not reach the click - drag it closer and try again.';
     obj.manualRender(false);
     return;
 end
@@ -132,7 +132,7 @@ end
 
 shiftXY = [offsetYX(2), offsetYX(1)] .* scaleXY;      % level pixels -> full resolution
 transformationType = obj.BatchOpt.TransformationType{1};
-newMatrix = manualDragMatrix(transformationType, pairMatrix, clickXY, clickXY + shiftXY, obj.manual.pairs.anchors{z});
+newMatrix = manualDragMatrix(transformationType, pairMatrix, clickXY, clickXY + shiftXY, obj.manual.pairs.anchors{pair});
 if isempty(newMatrix)
     obj.manual.message = sprintf(['Match found (NCC %.2f), but the click is too close to an anchor or on the ' ...
         'line between the anchors - nothing changed. Shift+click farther away.'], score);
@@ -143,8 +143,8 @@ if strcmp(transformationType, 'translation')
     newMatrix(1:2, 3) = round(newMatrix(1:2, 3));
 end
 manualPushHistory(obj);
-obj.manual.pairs.matrix{z} = newMatrix;
-obj.manual.pairs.changed(z) = true;
+obj.manual.pairs.matrix{pair} = newMatrix;
+obj.manual.pairs.changed(pair) = true;
 obj.manual.message = sprintf('Correlated%s: point moved by [%.1f %.1f] px, NCC %.2f.', levelText, shiftXY(1), shiftXY(2), score);
 obj.manualRender(true);
 end

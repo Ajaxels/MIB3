@@ -9,9 +9,8 @@ function algorithm_Callback(obj)
 % Reads ``obj.view.handles.Algorithm.Value``, then enables only the widgets
 % relevant to that algorithm. ``HDD_Mode`` is enabled only for drift / template
 % / feature-based; AMST disables ``Subarea`` and forces ``cropped`` mode;
-% ``Automatic feature-based`` (v1) disables ``Subarea`` because it always
-% detects on the whole slice (v2 honours it); the feature-based variants
-% restrict ``TransformationType`` to a method-specific subset. The manual
+% the feature-based, landmark and manual modes restrict ``TransformationType``
+% to a method-specific subset. The manual
 % rectangle widgets (``minX/maxX/minY/maxY``, ``getSearchWindow``) are enabled
 % only while ``Subarea`` is enabled and set to ``'Manually specified'``. The
 % ``Subarea`` value itself is kept, so it is restored when switching back.
@@ -54,18 +53,13 @@ switch methodSelected
         helpText = 'Use Template matching when one stack is smaller than the other.';
         enableWidgets(h, {'ColorChannel','IntensityGradient','CorrelateWith'});
 
-    case {'Automatic feature-based', 'Automatic feature-based v2'}
+    case 'Automatic feature-based v2'
         helpText = 'Use automatic feature detection to align slices.';
         enableWidgets(h, {'TransformationType','TransformationMode','FeatureDetectorType', ...
             'previewFeaturesBtn','ColorChannel','HDD_Mode','UseParallelComputing'});
         h.HDD_Mode.Value = hddModeValue;
 
-        if strcmp(methodSelected, 'Automatic feature-based')
-            allowed = {'similarity', 'affine', 'projective'};
-            subareaEnabled = false;     % v1 always detects on the whole slice
-        else
-            allowed = {'translation', 'rigid', 'similarity', 'affine'};
-        end
+        allowed = {'translation', 'rigid', 'similarity', 'affine'};
         h.TransformationType.Items = allowed;
         h.TransformationType.Value = allowed{1};
         obj.BatchOpt.TransformationType{2} = allowed;
@@ -95,14 +89,6 @@ switch methodSelected
         h.TransformationMode.Value = 'extended';
         obj.BatchOpt.TransformationMode{1} = 'extended';
 
-    case 'Three landmark points'
-        helpText = sprintf(['Use the Brush tool to mark three corresponding spots on consecutive ' ...
-            'slices. The dataset is transformed to align the marked spots. ' ...
-            '\n\nThe Landmark mode is recommended instead.']);
-        if obj.isBigData; enableWidgets(h, {'TransformationMode'}); end
-        h.TransformationMode.Value = 'extended';
-        obj.BatchOpt.TransformationMode{1} = 'extended';
-
     case 'Landmarks, multi points'
         helpText = sprintf(['Use annotation name to mark corresponding points or selection-with-brush to mark corresponding spots on ' ...
             'consecutive slices.\nThe dataset is transformed to align the marked areas.']);
@@ -111,15 +97,19 @@ switch methodSelected
         h.TransformationType.Items = allowed;
         obj.BatchOpt.TransformationType{2} = allowed;
 
-    case 'Color channels, multi points'
-        helpText = sprintf(['Select the colour channel to move and use annotations to identify ' ...
-            'corresponding spots:\ntext = point id\nvalue = colour channel id.']);
-        enableWidgets(h, {'TransformationType','TransformationMode','ColorChannel'});
-        allowed = {'non reflective similarity', 'similarity', 'affine', 'projective'};
+    case 'Color channels, manual'
+        helpText = sprintf(['Align the other colour channels to the channel selected in Reference, ' ...
+            'with the mouse in the image view. One transformation per channel is applied to all slices. ' ...
+            'Press Continue to start, align the channels, press Continue again to apply.']);
+        enableWidgets(h, {'TransformationType','ColorChannel','previewFeaturesBtn'});
+        allowed = {'translation', 'rigid', 'similarity', 'affine'};
         h.TransformationType.Items = allowed;
+        if ~ismember(h.TransformationType.Value, allowed); h.TransformationType.Value = allowed{1}; end
         obj.BatchOpt.TransformationType{2} = allowed;
-        h.TransformationMode.Value = 'cropped';
+        obj.BatchOpt.TransformationType{1} = h.TransformationType.Value;
+        h.TransformationMode.Value = 'cropped';      % the channels stay on the canvas of the dataset
         obj.BatchOpt.TransformationMode{1} = 'cropped';
+        subareaEnabled = false;
 
     case 'Manual'
         helpText = sprintf(['Align each slice to the previous one with the mouse in the image view. ' ...
@@ -135,7 +125,7 @@ end
 
 % previewFeaturesBtn opens the settings of the Manual mode, with the settings icon
 if isfield(h, 'previewFeaturesBtn') && ~isempty(obj.previewButtonDefaults)
-    if strcmp(methodSelected, 'Manual')
+    if manualIsAlgorithm(methodSelected)
         h.previewFeaturesBtn.Icon = fullfile(obj.mibModel.mibPath, 'assets', 'icons', 'settings_16px.png');
         h.previewFeaturesBtn.Tooltip = 'Settings of the manual alignment: correlation area and overlay colours';
     else
@@ -144,14 +134,23 @@ if isfield(h, 'previewFeaturesBtn') && ~isempty(obj.previewButtonDefaults)
     end
 end
 
+% In "Color channels, manual" the Color channel dropdown picks the reference channel
+if isfield(h, 'ColorChannelLabel') && ~isempty(obj.colorChannelLabelDefault)
+    if strcmp(methodSelected, 'Color channels, manual')
+        h.ColorChannelLabel.Text = 'Reference';
+    else
+        h.ColorChannelLabel.Text = obj.colorChannelLabelDefault;
+    end
+end
+
 % The BigData analysis level is not used by Manual: it shows and correlates at
 % the pyramid level on screen
 if isfield(h, 'BigData_PyramidLevel')
-    h.BigData_PyramidLevel.Enable = ~strcmp(methodSelected, 'Manual');
+    h.BigData_PyramidLevel.Enable = ~manualIsAlgorithm(methodSelected);
 end
 
-% A Manual session runs only while Manual is the selected algorithm
-if ~strcmp(methodSelected, 'Manual') && ~isempty(obj.manual)
+% A Manual session runs only while the algorithm that started it is selected
+if ~isempty(obj.manual) && ~strcmp(methodSelected, obj.manual.algorithm)
     obj.manualStop('The manual alignment session was ended because another algorithm was selected; nothing was applied.');
 end
 

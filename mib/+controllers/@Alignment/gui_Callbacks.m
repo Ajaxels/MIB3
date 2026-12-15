@@ -1,4 +1,4 @@
-function gui_Callbacks(obj, source, event) %#ok<INUSD>
+function gui_Callbacks(obj, source, event)
 % GUI_CALLBACKS - Dispatcher for every Alignment widget callback.
 %
 % Syntax:
@@ -13,7 +13,8 @@ function gui_Callbacks(obj, source, event) %#ok<INUSD>
 % Input Arguments:
 %   - **obj** - :class:`controllers.Alignment` instance.
 %   - **source** - widget handle that fired the event.
-%   - **event** - event data (unused).
+%   - **event** - event data; for ``Algorithm`` its ``PreviousValue`` is put
+%     back when the divider item (``obj.algorithmSeparator``) is picked.
 
 if obj.mibModel.preferences.System.DeveloperMode
     fprintf('controllers.Alignment.gui_Callbacks/%s: triggered\n', source.Tag);
@@ -32,6 +33,10 @@ switch source.Tag
         utils.openHelpPage(helpFilPath, 'http://mib.helsinki.fi/help/main3/user-interface/ribbon/dataset/dataset-alignment.html');
 
     case 'Algorithm'
+        if strcmp(source.Value, obj.algorithmSeparator)     % the divider of the list is not an algorithm
+            source.Value = event.PreviousValue;
+            return;
+        end
         obj.algorithm_Callback();
         obj.updateBatchOptFromGUI(source);
     case 'BackgroundColor'
@@ -62,7 +67,7 @@ switch source.Tag
         obj.updateBatchOptFromGUI(source);
 
     case 'previewFeaturesBtn'
-        if strcmp(obj.BatchOpt.Algorithm{1}, 'Manual')
+        if manualIsAlgorithm(obj.BatchOpt.Algorithm{1})
             obj.manualSettingsDlg();    % the button is the settings button of the Manual mode
         else
             obj.previewFeaturesBtn_Callback();

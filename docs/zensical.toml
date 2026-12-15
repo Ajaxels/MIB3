@@ -60,6 +60,7 @@ nav = [
     { "Image layers" = "getting-started/image-layers.md" },
     { "Dataset types" = "getting-started/dataset-types/index.md" },
     { "Configuration files" = "getting-started/configuration/index.md" },
+    { "Troubleshooting" = "getting-started/troubleshooting/index.md" },
   ]},
   { "Resources" = [
     { "Features" = "https://mib.helsinki.fi/features_all.html" },
@@ -93,6 +94,7 @@ nav = [
           { "Animation editor" = "user-interface/ribbon/home/home-mib3Dviewer-animation.md" },
         ]},
         { "Batch processing" = "user-interface/ribbon/home/home-batchprocessing.md" },
+        { "Image converter" = "user-interface/ribbon/home/home-imageconverter.md" },
         { "Dataset chunking" = "user-interface/ribbon/home/home-choppedimages.md" },
         { "Image shuffling" = "user-interface/ribbon/home/home-renameandshuffle.md" },
         { "Preferences" = "user-interface/ribbon/home/home-preferences.md" },
@@ -150,6 +152,7 @@ nav = [
         { "Membrane detector" = "user-interface/ribbon/tools/tools-randforest.md" },
         { "Stereology" = "user-interface/ribbon/tools/tools-stereology.md" },
 { "Wound healing assay" = "user-interface/ribbon/tools/tools-wound.md" },
+        { "Rename files" = "user-interface/ribbon/tools/tools-renamefiles.md" },
       ]},
       { "Plugins" = ["user-interface/ribbon/plugins/index.md"] },
       { "Help" = ["user-interface/ribbon/help/index.md"] },
@@ -200,11 +203,6 @@ nav = [
   ]},
   { "Plugins" = [
     "plugins/index.md",
-    { "File processing" = [
-      "plugins/file-processing/index.md",
-      { "Image converter" = "plugins/file-processing/image-converter.md" },
-      { "Multi rename tool" = "plugins/file-processing/multi-rename-tool.md" },
-    ]},
     { "Intensity analysis" = [
       "plugins/intensity-analysis/index.md",
       { "Triple area intensity" = "plugins/intensity-analysis/triple-area-intensity.md" },

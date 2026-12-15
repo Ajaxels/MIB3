@@ -95,6 +95,7 @@ classdef MibRibbon
             obj.handles.ribbonHome.fuse.ItemPushedFcn = @obj.home_Callbacks;
             obj.handles.ribbonHome.shuffle.ItemPushedFcn = @obj.home_Callbacks;
             obj.handles.ribbonHome.reshuffle.ItemPushedFcn = @obj.home_Callbacks;
+            obj.handles.ribbonHome.imageConverter.ButtonPushedFcn = @obj.home_Callbacks;
 
             %% Add Callbacks for the HOME ribbon -> Preferences
             obj.handles.ribbonHome.loadLayout.ButtonPushedFcn = @obj.home_Callbacks;
@@ -439,6 +440,8 @@ classdef MibRibbon
             obj.handles.ribbonTools.stereology.ButtonPushedFcn = @obj.tools_Callbacks;
             % Wound healing assay
             obj.handles.ribbonTools.wound.ButtonPushedFcn = @obj.tools_Callbacks;
+            %% Add Callbacks for the TOOLS ribbon -> Files section
+            obj.handles.ribbonTools.renameFiles.ButtonPushedFcn = @obj.tools_Callbacks;
 
 
         end

@@ -37,9 +37,8 @@ elseif isstruct(obj.shiftsX) && isfield(obj.shiftsX, 'cumulativeTforms')
     plotKind  = 'tforms';
     payload   = struct('tforms', {obj.shiftsX.cumulativeTforms});
 elseif iscell(obj.shiftsX)
-    kindLabel = 'feature-based / landmark transforms';
-    compatAlg = {'Automatic feature-based', 'Landmarks, multi points', ...
-                 'Color channels, multi points'};
+    kindLabel = 'landmark transforms';
+    compatAlg = {'Landmarks, multi points'};     % also the format of the old Automatic feature-based (v1)
     nFrames   = numel(obj.shiftsX);
     plotKind  = 'tforms';
     payload   = struct('tforms', {obj.shiftsX});

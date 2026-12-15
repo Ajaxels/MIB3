@@ -55,6 +55,25 @@ function manualApply(obj, parameters)
 % points* with *Load shifts*) needs the per-slice ``imref2d`` canvases of the
 % in-memory path, which the BigData path does not produce.
 %
+% **Colour channels** (``obj.manual.kind = 'channels'``, *Color channels,
+% manual*). Nothing is chained: the transform ``P`` of each aligned channel
+% maps that channel onto the reference channel and is applied to the channel
+% on every slice and every time point, on the original canvas
+% (``TransformationMode`` is ignored, always cropped). Channels left at the
+% identity are not touched, nor are the reference channel, the model, mask,
+% selection and annotations, which belong to the reference geometry. A
+% whole-pixel shift is warped with ``nearest`` (exact copy), anything else
+% with ``cubic``; the uncovered border gets ``backgroundColor`` (``'mean'`` =
+% mean of slice 1 of that channel, shown time point). All warps are computed first
+% while the session still runs and written only when every one is done, so
+% Cancel in the progress bar leaves the dataset unchanged and the session
+% running - at the cost of holding one warped copy of
+% the aligned channels in memory. One ``backup('mibDataset', 1)`` before the
+% write gives one Ctrl+Z step. A degenerate transform (scaled to almost
+% nothing) keeps the session running and says which channel. The transforms
+% are written to the action log, not to ``shiftsX``: the *Load shifts*
+% replay expects per-slice transforms.
+%
 % Input Arguments:
 %   - **parameters** - struct built by :meth:`continueBtn_Callback`; reads
 %     ``TransformationMode``, ``backgroundColor``, ``colorCh``
@@ -67,6 +86,10 @@ parentFig = obj.view.gui;
 if ~any(session.pairs.changed)
     obj.manual.message = 'No pair has been aligned yet - nothing to apply.';
     obj.manualRender(false);
+    return;
+end
+if strcmp(session.kind, 'channels')
+    applyChannels(obj, session, parameters, parentFig);
     return;
 end
 
@@ -258,7 +281,8 @@ if isTranslation
 end
 
 % --- write; the session has to end first: the swap of the buffer fires NewDataset
-savedSession = struct('pairs', session.pairs, 'history', session.history);
+savedSession = struct('pairs', session.pairs, 'history', session.history, ...
+    'viewPort', obj.mibModel.I{session.id}.image.viewPort);     % overlay contrast, restored by manualStop
 obj.manualStop();
 % level-0 transforms to the workspace now - NewDataset at the end of the write
 % empties obj.shiftsX (see exportShiftsToWorkspace)
@@ -286,8 +310,107 @@ obj.Manual_Alignment(parameters);
 if isempty(obj.manual); return; end
 obj.manual.pairs = savedSession.pairs;
 obj.manual.history = savedSession.history;
+obj.mibModel.I{obj.manual.id}.image.viewPort = savedSession.viewPort;    % the dataset's own copy is in obj.manual.savedViewPort
 obj.manual.message = 'The alignment was not applied; the session continues with all pairs kept.';
 obj.manualRender(true);
+end
+
+% =========================================================================
+function applyChannels(obj, session, parameters, parentFig)
+% One transform per aligned colour channel, applied to every slice and time
+% point of that channel in place; see the docblock of manualApply.
+pairIndices = find(session.pairs.changed);
+for pairIndex = pairIndices(:).'
+    pairMatrix = session.pairs.matrix{pairIndex};
+    if abs(det(pairMatrix(1:2, 1:2))) < 1e-3
+        utils.dlgs.showErrorDialog(parentFig, sprintf(['The transform of channel %d is degenerate ' ...
+            '(scaled to almost nothing). Fix it and press Continue again.'], ...
+            session.movingChannels(pairIndex)), 'Manual alignment');
+        return;
+    end
+end
+id = session.id;
+dataset = obj.mibModel.I{id};
+[height, width, depth, ~, timePoints] = dataset.getDatasetDimensions('image', 3, struct('blockModeSwitch', 0));
+getDataOptions = struct('blockModeSwitch', 0, 'id', id);
+outputView = imref2d([height, width]);
+numberOfSteps = numel(pairIndices) * timePoints;
+
+pwb = [];
+if obj.BatchOpt.showWaitbar
+    pwb = core.PoolWaitbar(numberOfSteps, 'Aligning colour channels...', parentFig, 'Alignment', true);
+end
+cleanupWb = onCleanup(@() safeDeleteWaitbar(pwb));
+
+% --- warp everything first, while the session still runs: a cancel leaves the
+% dataset untouched and the session with all its channels
+cancelMessage = 'Cancelled - nothing was applied; the session continues.';
+warpedStacks = cell(numel(pairIndices), timePoints);
+logText = cell(1, numel(pairIndices));
+for listIndex = 1:numel(pairIndices)
+    pairIndex = pairIndices(listIndex);
+    channel = session.movingChannels(pairIndex);
+    pairMatrix = session.pairs.matrix{pairIndex};
+    isWholeShift = isequal(pairMatrix(1:2, 1:2), eye(2)) && ...
+        all(abs(pairMatrix(1:2, 3) - round(pairMatrix(1:2, 3))) < 1e-9);
+    if isWholeShift
+        interpolation = 'nearest';
+    else
+        interpolation = 'cubic';
+    end
+    if isnumeric(parameters.backgroundColor)
+        backgroundValue = double(parameters.backgroundColor);
+    elseif strcmp(parameters.backgroundColor, 'white')
+        backgroundValue = double(dataset.image.maxInt);
+    elseif strcmp(parameters.backgroundColor, 'mean')
+        firstSlice = cell2mat(obj.mibModel.getData2D('image', 1, 3, channel, ...
+            struct('blockModeSwitch', 0, 'id', id)));
+        backgroundValue = mean(double(firstSlice(:)));
+    else    % black
+        backgroundValue = 0;
+    end
+    for timePoint = 1:timePoints
+        if ~isempty(pwb)
+            if pwb.getCancelState()
+                obj.manual.message = cancelMessage;
+                obj.manualRender(false);
+                return;
+            end
+            pwb.increment();
+        end
+        stack = cell2mat(obj.mibModel.getData3D('image', timePoint, 3, channel, getDataOptions));
+        stack = reshape(stack, height, width, depth);     % [h, w, z, 1]; imwarp warps each plane
+        warpedStacks{listIndex, timePoint} = imwarp(stack, affine2d(pairMatrix.'), interpolation, ...
+            'OutputView', outputView, 'FillValues', backgroundValue);
+    end
+    logText{listIndex} = sprintf('ch%d [%s]', channel, strjoin(compose('%.4g', pairMatrix(1:2, :).'), ' '));
+end
+if ~isempty(pwb) && pwb.getCancelState()
+    obj.manual.message = cancelMessage;
+    obj.manualRender(false);
+    return;
+end
+
+% --- write: the session ends first (NewDataset below), one undo step for the
+% whole alignment
+obj.manualStop();
+obj.mibModel.backup('mibDataset', 1, struct('id', id));
+for listIndex = 1:numel(pairIndices)
+    channel = session.movingChannels(pairIndices(listIndex));
+    for timePoint = 1:timePoints
+        obj.mibModel.setData3D(warpedStacks{listIndex, timePoint}, ...      % [h, w, z] = one channel
+            'image', timePoint, 3, channel, getDataOptions);
+        warpedStacks{listIndex, timePoint} = [];
+    end
+end
+
+obj.mibModel.I{id}.image.updateActionLog(sprintf( ...
+    'Aligned colour channels manually to channel %d; type=%s; P (2x3, rows) %s', ...
+    session.referenceChannel, obj.BatchOpt.TransformationType{1}, strjoin(logText, ', ')));
+notify(obj.mibModel, 'NewDataset', core.ToggleEventData(struct('index', id, 'keepBackup', true)));
+notify(obj.mibModel, 'ShowImage');
+obj.mibModel.preferences.Users.Tiers.numberOfAlignments = obj.mibModel.preferences.Users.Tiers.numberOfAlignments + 1;
+notify(obj.mibModel, 'UpdateUserScore', core.ToggleEventData(5));
 end
 
 % =========================================================================

@@ -266,6 +266,8 @@
       
         
       
+        
+      
     
     
     
@@ -560,6 +562,33 @@
     
   
   Configuration files
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/index.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Troubleshooting
 
     
   </span>
@@ -5669,11 +5698,16 @@ For the downloads visit <a href="https://mib.helsinki.fi/downloads.html">MIB web
   local correlation, also after the slice was turned or scaled by hand. All later slices follow,
   and the alignment is applied in one go at the end; until then it can be cancelled without
   changing the dataset. Also works on BigData datasets, writing the result to a new store.
-  See <a href="../../user-interface/ribbon/dataset/dataset-alignment.html#manual">Alignment</a></li>
+  The same way, the new <strong>Color channels, manual</strong> mode aligns the color channels to a
+  reference channel, with one correction per channel for the whole stack; it replaces the
+  annotation-based <em>Color channels, multi points</em>. <em>Three landmark points</em> and <em>Automatic
+  feature-based</em> (version 1) were removed: use <em>Manual</em>, <em>Landmarks, multi points</em> or
+  <em>Automatic feature-based v2</em> instead.
+  See <a href="../../user-interface/ribbon/dataset/dataset-alignment.html#manual">Alignment</a> and
+  <a href="../../user-interface/ribbon/dataset/dataset-alignment.html#color-channels-manual">Color channels, manual</a></li>
 <li><strong>Alignment, Automatic feature-based v2</strong>: <em>Subarea</em> limits the search for features to a
   manually specified area, the selection or the mask, while the whole image is transformed;
-  <em>Preview</em> shows the points found inside the same area. <em>Subarea</em> is no longer offered for
-  <em>Automatic feature-based</em> (v1), which always uses the whole image.
+  <em>Preview</em> shows the points found inside the same area.
   See <a href="../../user-interface/ribbon/dataset/dataset-alignment.html#options-panel">Alignment</a></li>
 <li><strong>3D viewer, Animation editor</strong>: a new window for designing movies of the 3D viewer on a
   timeline. The camera flies between keyframes along an arc around the dataset, with turns
@@ -5862,6 +5896,12 @@ For the downloads visit <a href="https://mib.helsinki.fi/downloads.html">MIB web
   black (all-zero) images</li>
 <li>switching to BigData mode with an unsaved dataset open, for example one of the <em>Examples</em>,
   closed the dataset without a warning instead of offering to convert it</li>
+<li>Alignment: the <em>Color channel</em> list offered only the first channel</li>
+<li>Alignment, <em>Single landmark point</em>: a slow drift of less than half a pixel per slice was
+  ignored, so the slices were not shifted</li>
+<li>Alignment: after <em>Quit alignment</em> at the confirmation of the detected shifts, the next
+  <em>Continue</em> applied those shifts without asking</li>
+<li>Import image from MATLAB failed when no metadata variable was selected</li>
 </ul>
 </li>
 </ul>

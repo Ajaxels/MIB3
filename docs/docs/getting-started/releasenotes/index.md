@@ -16,11 +16,16 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
       local correlation, also after the slice was turned or scaled by hand. All later slices follow,
       and the alignment is applied in one go at the end; until then it can be cancelled without
       changing the dataset. Also works on BigData datasets, writing the result to a new store.
-      See [Alignment](../../user-interface/ribbon/dataset/dataset-alignment.md#manual)
+      The same way, the new **Color channels, manual** mode aligns the color channels to a
+      reference channel, with one correction per channel for the whole stack; it replaces the
+      annotation-based *Color channels, multi points*. *Three landmark points* and *Automatic
+      feature-based* (version 1) were removed: use *Manual*, *Landmarks, multi points* or
+      *Automatic feature-based v2* instead.
+      See [Alignment](../../user-interface/ribbon/dataset/dataset-alignment.md#manual) and
+      [Color channels, manual](../../user-interface/ribbon/dataset/dataset-alignment.md#color-channels-manual)
     - **Alignment, Automatic feature-based v2**: *Subarea* limits the search for features to a
       manually specified area, the selection or the mask, while the whole image is transformed;
-      *Preview* shows the points found inside the same area. *Subarea* is no longer offered for
-      *Automatic feature-based* (v1), which always uses the whole image.
+      *Preview* shows the points found inside the same area.
       See [Alignment](../../user-interface/ribbon/dataset/dataset-alignment.md#options-panel)
     - **3D viewer, Animation editor**: a new window for designing movies of the 3D viewer on a
       timeline. The camera flies between keyframes along an arc around the dataset, with turns
@@ -150,6 +155,13 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
     - **Selection in Standard datasets**: moving a 3D selection to the model or mask and clearing it
       take time and undo memory according to the size of the selection, not of the whole volume
     - **Snapshot**: outlines and labels of the ROIs can be added to the snapshot
+    - **Image converter**: moved from *Plugins → File Processing* to *Ribbon → Home → I/O Tools*.
+      In Batch processing it is now listed in the *Ribbon → Home* section; saved protocols that
+      use it still run.
+      See [Image converter](../../user-interface/ribbon/home/home-imageconverter.md)
+    - **Rename files**: the Multi Rename Tool moved from *Plugins → File Processing* to the new
+      *Files* section of the Tools tab, as *Ribbon → Tools → Files → Rename files*.
+      See [Rename files](../../user-interface/ribbon/tools/tools-renamefiles.md)
     - **Preferences, Fine-tuning**: a new category for small adjustments of existing actions, such
       as the zoom step of the ++q++ / ++w++ keys.
       See [Fine-tuning](../../user-interface/ribbon/home/home-preferences.md#fine-tuning)
@@ -197,6 +209,12 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
           black (all-zero) images
         - switching to BigData mode with an unsaved dataset open, for example one of the *Examples*,
           closed the dataset without a warning instead of offering to convert it
+        - Alignment: the *Color channel* list offered only the first channel
+        - Alignment, *Single landmark point*: a slow drift of less than half a pixel per slice was
+          ignored, so the slices were not shifted
+        - Alignment: after *Quit alignment* at the confirmation of the detected shifts, the next
+          *Continue* applied those shifts without asking
+        - Import image from MATLAB failed when no metadata variable was selected
 
 ???+ info "RELEASE 2026.09 / 03.06.2025 (MIB3 release)"
     - Release

@@ -376,7 +376,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % concatenated write array and the copy zarrMex makes while encoding)
             % plus the coarser levels' smaller buffers -
             % callers converting very large slices should check it first (see
-            % ``ImageConverter.confirmZarrMemory``).
+            % ``controllers.ImageConverter.confirmZarrMemory``).
             %
             % **Interrupted writes.** The group attributes are written before the
             % first slice with ``mibIncomplete = true`` and rewritten without it after
@@ -449,7 +449,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
             % work). Instead, output slices are buffered per level up to that
             % level's chunk Z-thickness (``levelInfo(L).chunkZ``) and flushed as one
             % region write per full chunk, mirroring how the legacy Python pipeline
-            % (ImageConverter.processZChunk) always writes whole Z-chunks.
+            % (controllers.ImageConverter.processZChunk) always writes whole Z-chunks.
             cumZFactors = [plan.cumZFactor];
             sourceLevels = [plan.sourceLevel];   % the level above, except for the isotropic level
             relSteps    = [plan.relXY];
@@ -703,7 +703,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
             %       least the slice height for whole slices
             %     - ``.reportDone`` - [logical] print the one-line "written ... in ..."
             %       summary to the command window when finished, default true; a caller
-            %       that reports the result itself (``ImageConverter``) sets it false
+            %       that reports the result itself (``controllers.ImageConverter``) sets it false
             %     - ``.NextStep`` - [char] the caller's step after this store, shown
             %       as "Next: ..." during the last stage of the dialog (``'copy of the
             %       model'`` from ``core.MibDataset.cropToBigData``), default none
@@ -1662,7 +1662,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
             %
             %      strategy = io.savers.Zarr3Saver.resolveDownsampleStrategy(requested, pixSize)
             %
-            % ``'Auto'`` (the default of the ImageConverter and of the DeepMIB output
+            % ``'Auto'`` (the default of the Image converter and of the DeepMIB output
             % settings, for images without a pyramid to follow) becomes
             % ``'Anisotropy-preserving'`` when the Z voxel is at least 1.5 times the XY voxel
             % and ``'XY only'`` otherwise, or when the voxel size is not known. Any other

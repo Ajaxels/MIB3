@@ -493,7 +493,7 @@ end
 ```
 
 If the page is written in `updateWidgets`, prepend the style there and let the handler call
-`applyThemeColors` + `obj.updateWidgets()` (see `MultiRenameTool`).
+`applyThemeColors` + `obj.updateWidgets()` (see `controllers.MultiRenameTool`).
 
 **4. Tables.** A `uitable` ignores its own `ForegroundColor` in the Dark theme. When a `uistyle`
 paints cell backgrounds, set the text color in the same style:
@@ -606,11 +606,11 @@ and is unreliable for table text, so look at those on screen.
 | This tutorial controller | `mib/plugins/Tutorials/GuiTutorial/GuiTutorial.m` |
 | This tutorial view | `mib/plugins/Tutorials/GuiTutorial/GuiTutorialGUI.mlapp` |
 | MIB2 → MIB3 plugin conversion cheat sheet | `mib/plugins/Tutorials/GuiTutorial/conversion_MIB2_to_MIB3_cheat_sheet.md` |
-| A full-featured plugin controller | `mib/plugins/FileProcessing/ImageConverter/ImageConverter.m` |
+| A full-featured batch-compatible controller, built like a plugin | `mib/+controllers/@ImageConverter/ImageConverter.m` |
 | The view base class | `mib/+core/@ChildView/ChildView.m` |
 | Theme palette (all color names, light and dark values) | `mib/+utils/themeColors.m` |
 | Theme adaptation of a window | `mib/+utils/applyThemeColors.m` |
 | `uihtml` page colors | `mib/+utils/themeHtmlStyle.m` |
-| Plugin with a themed `uihtml` page | `mib/plugins/FileProcessing/ImageConverter/ImageConverter.m` |
+| Controller with a themed `uihtml` page | `mib/+controllers/@ImageConverter/ImageConverter.m` |
 | Dataset crop API | `mib/+core/@MibDataset/cropDataset.m` |
 | Dataset resize reference | `mib/+controllers/@ResampleDataset/ResampleDataset.m` |

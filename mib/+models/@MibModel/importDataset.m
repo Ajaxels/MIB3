@@ -299,10 +299,10 @@ switch BatchOpt.LayerType{1}
                     metaIn = dictionary(keys(metaIn), values(metaIn));
                 end
             catch
-                metaIn = dictionary('Filename', fullfile(obj.currentDirectory, 'import.tif'));
+                metaIn = dictionary('Filename', {fullfile(obj.currentDirectory, 'import.tif')});   % cell value, as initializeImgInfo
             end
         else
-            metaIn = dictionary('Filename', fullfile(obj.currentDirectory, 'import.tif'));
+            metaIn = dictionary('Filename', {fullfile(obj.currentDirectory, 'import.tif')});   % cell value, as initializeImgInfo
         end
 
         %% --- initialize dataset with new image ---

@@ -13,7 +13,9 @@ visualization of multidimensional (2D-4D) microscopy datasets. Runs as a MATLAB 
 standalone Windows app.
 
 - Entry point: `mib/mib3.m`
-- Version string format: `'ver. 2025.12 / 05.12.2025'`
+- Version string format: `'ver. 2027.01.58 / 03.04.2027'` (release `2027.01`, build 58; a release is
+  build `00`; numerically `2027.0158`),
+  written only in `mib/+utils/getMibVersion.m`; the deployment scripts read it from there
 - Author: Ilya Belevich, University of Helsinki
 
 ## Documentation Map

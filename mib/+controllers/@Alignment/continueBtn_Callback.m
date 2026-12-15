@@ -45,8 +45,7 @@ end
 
 % --- HDD-mode hard exclusions: only Drift correction & feature-based currently support it
 if obj.BatchOpt.HDD_Mode
-    allowedHDD = {'Drift correction', 'Template matching', ...
-        'Automatic feature-based', 'Automatic feature-based v2'};
+    allowedHDD = {'Drift correction', 'Template matching', 'Automatic feature-based v2'};
     if ~ismember(obj.BatchOpt.Algorithm{1}, allowedHDD)
         utils.dlgs.showErrorDialog(parentFig, ...
             sprintf('HDD mode is not available for "%s".', obj.BatchOpt.Algorithm{1}), ...
@@ -121,12 +120,21 @@ if parameters.isBigData
     end
 end
 
-% --- Pre-loaded coefficients (loadShiftsCheck): preview + confirm before running,
-% warning if their type does not match the selected algorithm. GUI only - the
-% batch path has no load hook, so obj.shiftsX is never pre-loaded there.
-if ~useBatchMode && ~isempty(obj.shiftsX) && ~strcmp(obj.BatchOpt.Algorithm{1}, 'Manual') ...
-        && ~isempty(obj.view) && isvalid(obj.view) && isfield(obj.view.handles, 'loadShiftsCheck') ...
-        && obj.view.handles.loadShiftsCheck.Value
+% --- Coefficients count as loaded only while loadShiftsCheck is ticked (GUI only -
+% the batch path has no load hook). Anything else in obj.shiftsX is left over
+% from a run the user quit at its confirmation; the algorithms take a non-empty
+% obj.shiftsX as loaded, so without this the next Continue applied those shifts
+% without asking.
+shiftsLoaded = ~useBatchMode && ~isempty(obj.view) && isvalid(obj.view) ...
+    && isfield(obj.view.handles, 'loadShiftsCheck') && obj.view.handles.loadShiftsCheck.Value;
+if ~shiftsLoaded
+    obj.shiftsX = [];
+    obj.shiftsY = [];
+end
+
+% --- Pre-loaded coefficients: preview + confirm before running, warning if
+% their type does not match the selected algorithm.
+if shiftsLoaded && ~isempty(obj.shiftsX) && ~manualIsAlgorithm(obj.BatchOpt.Algorithm{1})
     if ~previewConfirmLoadedShifts(obj, parameters, parentFig)
         return;   % user cancelled or coefficient/algorithm mismatch
     end
@@ -150,38 +158,11 @@ switch obj.BatchOpt.Algorithm{1}
             obj.SingleLandmark_Alignment(parameters);
         end
 
-    case 'Three landmark points'
-        if parameters.isBigData
-            obj.LandmarksBigData_Alignment(parameters);
-        else
-            obj.ThreeLandmarks_Alignment(parameters);
-        end
-
     case 'Landmarks, multi points'
         if parameters.isBigData
             obj.LandmarksBigData_Alignment(parameters);
         else
             obj.LandmarkMultiPoint_Alignment(parameters);
-        end
-
-    case 'Color channels, multi points'
-        if parameters.isBigData
-            utils.dlgs.showErrorDialog(parentFig, ...
-                'The "Color channels, multi points" mode is not supported in BigData mode.', 'Alignment');
-            return;
-        end
-        obj.LandmarkMultiPointColor_Alignment(parameters);
-
-    case 'Automatic feature-based'
-        if parameters.isBigData
-            utils.dlgs.showErrorDialog(parentFig, ...
-                ['"Automatic feature-based" (v1) is not supported in BigData mode. ' ...
-                 'Use "Automatic feature-based v2" instead.'], 'Alignment');
-            return;
-        elseif obj.BatchOpt.HDD_Mode
-            obj.AutomaticFeatureBasedHDD_Alignment(parameters);
-        else
-            obj.AutomaticFeatureBased_Alignment(parameters);
         end
 
     case 'Automatic feature-based v2'
@@ -201,10 +182,11 @@ switch obj.BatchOpt.Algorithm{1}
         end
         obj.AlignMedianSmoothTemplate_Alignment(parameters);
 
-    case 'Manual'
+    case {'Manual', 'Color channels, manual'}
         if useBatchMode || obj.BatchOpt.HDD_Mode
             utils.dlgs.showErrorDialog(parentFig, ...
-                'The Manual mode works only interactively, on a dataset shown in the image view.', 'Alignment');
+                sprintf('The "%s" mode works only interactively, on a dataset shown in the image view.', ...
+                obj.BatchOpt.Algorithm{1}), 'Alignment');
             notify(obj.mibModel, 'StopProtocol');
             return;
         end

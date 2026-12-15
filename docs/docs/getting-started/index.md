@@ -28,6 +28,7 @@ features and understanding its licensing.
 - [Features](https://mib.helsinki.fi/features_all.html) - overview of MIB's key capabilities and tools.
 - [Tutorials](tutorials/index.md) - step-by-step guides and video demonstrations.
 - [Configuration files](configuration/index.md) - where MIB stores its settings, and notes on previous versions.
+- [Troubleshooting](troubleshooting/index.md) - solutions to known problems, for example a pen tablet that does not draw.
 - [Acknowledgements](acknowledgements.md) - recognition of contributors and code sources.
 - [Licenses](licenses/index.md) - details on MIB's licensing and external dependencies.
 

@@ -27,14 +27,14 @@ function [crop, edges] = manualReadRegion(obj, role, rect, level)
 % limits, surface corners). At ``s = 1`` it is the usual ``[c0 - 0.5, c1 + 0.5]``.
 %
 % Input Arguments:
-%   - **role** - [char] ``'reference'`` (slice ``z``) or ``'moving'``
-%     (slice ``z + 1``) of the current pair
+%   - **role** - [char] ``'reference'`` or ``'moving'`` image of the current
+%     pair (slice and channel from :func:`manualPairSource`)
 %   - **rect** - [1x4 double] ``[x0 x1 y0 y1]`` wanted, full-resolution data
 %     coordinates; may reach outside the image, it is clipped
 %   - **level** - [double] 1-based pyramid level (BigData only)
 %
 % Output Arguments:
-%   - **crop** - [single matrix] the region of the session's colour channel,
+%   - **crop** - [single matrix] the region of the image's colour channel,
 %     ``[]`` when ``rect`` does not overlap the image
 %   - **edges** - [1x4 double] ``[x0 x1 y0 y1]`` full-resolution data
 %     coordinates of the outer pixel edges of ``crop``, ``[]`` with an empty crop
@@ -60,12 +60,19 @@ if ~obj.manual.isBigData
     return;
 end
 
-sliceIndex = obj.manual.z + strcmp(role, 'moving');
+source = manualPairSource(obj);
+if strcmp(role, 'moving')
+    sliceIndex = source.movSlice;
+    channel = source.movChannel;
+else
+    sliceIndex = source.refSlice;
+    channel = source.refChannel;
+end
 image = obj.mibModel.I{obj.manual.id}.image;
 scales = image.pyramid.levelScaleFactors(level, :);      % [y x z]
 getDataOptions = struct('pyramidLevel', level, 'x', [x0 x1], 'y', [y0 y1], ...
     'z', [sliceIndex sliceIndex], 't', [1 1]);
-data = image.getData('image', 3, obj.manual.colorChannel, getDataOptions);
+data = image.getData('image', 3, channel, getDataOptions);
 crop = single(data(:, :, 1, 1, 1));
 if isempty(crop); edges = []; return; end
 column0 = max(1, ceil(x0 / scales(2) - 1e-9));

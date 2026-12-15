@@ -61,6 +61,8 @@ obj.Sections(secIndex).Actions(actionId).Name = 'Chunk dataset...';
 obj.Sections(secIndex).Actions(actionId).Command = 'obj.mibController.startController(''controllers.ChunkingExport'', [], Batch);'; actionId = actionId + 1;
 obj.Sections(secIndex).Actions(actionId).Name = 'Stitch chunked datasets...';
 obj.Sections(secIndex).Actions(actionId).Command = 'obj.mibController.startController(''controllers.ChunkingImport'', [], Batch);'; actionId = actionId + 1;
+obj.Sections(secIndex).Actions(actionId).Name = 'Convert image files';
+obj.Sections(secIndex).Actions(actionId).Command = 'obj.mibController.startController(''controllers.ImageConverter'', [], Batch);'; actionId = actionId + 1;
 
 
 obj.Sections(secIndex).Actions(actionId).Name = 'DIRECTORY LOOP START';
@@ -259,8 +261,6 @@ obj.Sections(secIndex).Actions(actionId).Command = 'obj.mibController.startContr
 secIndex = secIndex + 1;
 actionId = 1;
 obj.Sections(secIndex).Name = 'Ribbon -> Plugins';
-obj.Sections(secIndex).Actions(actionId).Name = 'Convert image files';
-obj.Sections(secIndex).Actions(actionId).Command = 'obj.mibController.startController(''ImageConverter'', [], Batch);'; actionId = actionId + 1;
 obj.Sections(secIndex).Actions(actionId).Name = 'Demo Plugin';
 obj.Sections(secIndex).Actions(actionId).Command = 'obj.mibController.startController(''DemoPlugin'', [], Batch);'; actionId = actionId + 1;
 obj.Sections(secIndex).Actions(actionId).Name = 'GuiTutorial Batch';

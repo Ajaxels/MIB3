@@ -78,7 +78,9 @@ Dialogs for organizing, transforming, and exporting datasets.
    CropDataset
    CropObjects
    DatasetInfo
+   ImageConverter
    MakeMovie
+   MultiRenameTool
    RenameRestore
    RenameShuffle
    ResampleDataset

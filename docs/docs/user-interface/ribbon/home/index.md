@@ -388,6 +388,17 @@ See [Batch Processing](home-batchprocessing.md) for details.
 
 <div class="clear-float"></div>
 
+### Image Converter
+
+![Image converter dialog for batch conversion of image files](images/image-converter.png){.on-glb align=left width="300"}
+
+Convert all images of a directory to another format without opening them in MIB: TIF, pyramidal TIF,
+PNG, JPG or OME-Zarr, which opens as a [BigData](../../panels/datasets/index.md) dataset.
+
+See [Image Converter](home-imageconverter.md) for details.
+
+<div class="clear-float"></div>
+
 ### Dataset Chunking
 
 ![Dataset chunking dialog for splitting datasets into smaller subvolumes](images/menuFileChopExport.png){.on-glb align=left width="300"}

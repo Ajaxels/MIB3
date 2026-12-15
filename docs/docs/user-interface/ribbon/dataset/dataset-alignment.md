@@ -16,14 +16,12 @@ The table below lists the available alignment algorithms and the dataset modes e
 |-----------|:--------:|:---:|:-------:|
 | [Manual](#manual) | ✔ | ✘ | ✔ |
 | [Drift correction](#drift-correction) | ✔ | ✔ | ✔ |
-| [Template matching](#template-matching) | ✔ | ✘ | ✔ |
-| [Automatic feature-based, version 1](#automatic-feature-based-version-1-and-2) | ✔ | ✔ | ✘ |
-| [Automatic feature-based, version 2](#automatic-feature-based-version-1-and-2) | ✔ | ✔ | ✔ |
+| [Automatic feature-based v2](#automatic-feature-based-v2) | ✔ | ✔ | ✔ |
 | [Single landmark point](#single-landmark-point) | ✔ | ✘ | ✔ |
-| [Three landmark points](#three-landmark-points) | ✔ | ✘ | ✔ |
 | [Landmarks, multi points](#landmarks-multi-points) | ✔ | ✘ | ✔ |
-| [Color channels, multi points](#color-channels-multi-points) | ✔ | ✘ | ✘ |
+| [Template matching](#template-matching) | ✔ | ✘ | ✔ |
 | [AMST: median-smoothed template](#amst-alignment-to-median-smoothed-template) | ✔ | ✘ | ✘ |
+| [Color channels, manual](#color-channels-manual) | ✔ | ✘ | ✘ |
 
 !!! note "BigData landmark modes"
     In **BigData** mode the landmark modes take their corresponding points from the **Annotation** layer, and the *Subarea → Selection / Mask* options are not used (choose *Full image* or *Manually specified*).
@@ -34,7 +32,7 @@ The table below lists the available alignment algorithms and the dataset modes e
 
 ![Alignment](images/menuDatasetAlignment.png){.on-glb align=left width="300"}
 
-The Alignment and Drift Correction tool aligns the slices of the currently opened dataset.
+The Alignment and Drift Correction tool aligns the slices of the currently opened dataset, or its color channels to each other.
 
 <div class="h3-like">Demos and tutorials</div>
 
@@ -180,8 +178,10 @@ Choose how the slice moves in <span class="widget widget-dropdown">Transformatio
 
     Each step can take as many drags as needed. A drag with <mouse class="right"></mouse> pans the view as usual.
 
-    ??? tip "++shift++ + <mouse class="left"></mouse> works in every step"
-        ++shift++ + <mouse class="left"></mouse> works in every step: it finds the exact match of the structure under the cursor and moves it there the same way a drag would, so the anchors stay in place. Turn or stretch the slice roughly by hand, then ++shift++ + <mouse class="left"></mouse> on the structure you want to match. 
+    ??? tip "Local correlation (++shift++ + <mouse class="left"></mouse>) also works after placing anchors"
+        ++shift++ + <mouse class="left"></mouse> runs a local correlation: it compares the area in the yellow box around the cursor on both slices, finds the exact match of the structure under the cursor and moves the next slice there.
+        It can replace the drag in each of the steps above, not only in step 1. In step 1 it shifts the slice; in step 2 it turns the slice around the first anchor (and changes its size in **similarity** and **affine**); in step 3 it stretches the slice with both anchors kept in place.
+        Turn or stretch the slice roughly by hand, then ++shift++ + <mouse class="left"></mouse> on the structure you want to match.
 
         Do not ++shift++ + <mouse class="left"></mouse> right next to an anchor: there is nothing to turn around, and nothing changes.
 
@@ -193,8 +193,13 @@ Other keys while aligning:
 |-----|--------|
 | ++space++ | hide or show the next slice, to compare the two |
 | ++escape++ | cancel the drag in progress, or remove the last anchor |
+| ++ctrl++ + click on an anchor | remove this anchor |
 | ++ctrl+z++ | undo the last change |
-| ++r++ | start the current pair again |
+| ++r++ | restart alignment of the visible slice |
+
+To correct a pair accepted earlier, browse back to it with the slice keys: its anchors are shown again. ++ctrl++ + click an anchor to remove it, adjust the slice, and place the anchor again.
+
+To make the slices easier to compare, press <span class="widget widget-button">Display</span> in the [View Settings panel](../../panels/selection_imview/viewsettings.md) and change the contrast. This contrast is used only while aligning; when the alignment ends, the image is shown with the contrast it had before.
 
 While aligning, the <span class="widget widget-button">Close</span> button reads <span class="widget widget-button">Cancel</span>: it ends the manual alignment without changing the dataset, as do selecting another algorithm and closing the window.
 
@@ -207,33 +212,22 @@ MIB remembers these settings until it is closed.
 Translation correction; recommended for small shifts or comparably sized images.
 Also implemented for image files without loading into MIB (see *HDD mode*).
 
-### Template matching
-
-Translation correction; best for aligning two stacks when the second stack is smaller than the main stack.
-Not recommended for the currently opened stack.
-
-### Automatic feature-based version 1 and 2
+### Automatic feature-based v2
 
 Automatic alignment based on features (blobs, regions, or corners) detected on
-consecutive slices. The features are registered to find a suitable transformation and the images are aligned accordingly.<br>
-Version 2 (based on [estgeotform2d](https://se.mathworks.com/help/releases/R2024b/vision/ref/estgeotform2d.html))
-is recommended.
+consecutive slices. The features are registered to find a suitable transformation and the images are aligned accordingly.
 
 <div class="h3-like">Demonstration</div>
 
 * [:fontawesome-brands-youtube:{.red-color} Standard mode](https://youtu.be/-en5zD5Ou9s)
 * [:fontawesome-brands-youtube:{.red-color} HDD mode](https://youtu.be/tpe9GhpS2o8)
 
-**Transformations**:
+**Transformations** (based on [estgeotform2d](https://se.mathworks.com/help/releases/R2024b/vision/ref/estgeotform2d.html)):
 
-- **Version 1**: based on [estimateGeometricTransform](https://www.mathworks.com/help/vision/ref/estimategeometrictransform.html)
-  supports: `similarity`, `affine`, `projective`
-
-- **Version 2**: based on [estgeotform2d](https://se.mathworks.com/help/releases/R2024b/vision/ref/estgeotform2d.html):
-    - *translation*: 2-D translation
-    - *rigid*: nonreflective rigid (translation + rotation)
-    - *similarity*: nonreflective similarity (translation + rotation + scaling)
-    - *affine*: general affine<br>
+- *translation*: 2-D translation
+- *rigid*: nonreflective rigid (translation + rotation)
+- *similarity*: nonreflective similarity (translation + rotation + scaling)
+- *affine*: general affine<br>
   ([see more about various transformation types](https://se.mathworks.com/help/releases/R2024b/images/matrix-representation-of-geometric-transformations.html))
 
 Results can be cropped (<span class="widget widget-dropdown">Mode: cropped</span>) to the first image's size/position or extended (<span class="widget widget-dropdown">Mode: extended</span>).
@@ -253,17 +247,6 @@ Also implemented for HDD mode.<br>
 * **Corners: [Minimum Eigenvalue](https://se.mathworks.com/help/vision/ref/detectmineigenfeatures.html)**: uses minimum eigenvalue metric to determine corner locations
 * **Oriented FAST and rotated BRIEF ([ORB](https://se.mathworks.com/help/vision/ref/detectorbfeatures.html))**: rotation-invariant, best for general use, comparable to SURF
 
-### AMST: Alignment to Median Smoothed Template
-
-Compensates for slight local deformations in 3D electron microscopy datasets.<br>
-Pre-align with Drift correction, then register against a median-smoothed Z copy.<br>
-Based on [Hennies et al., 2020](https://www.nature.com/articles/s41598-020-58736-7).
-
-[:fontawesome-brands-youtube:{.red-color} Demo](https://youtu.be/MNt_Yzt4pw0)
-
-- <span class="widget widget-edit">Median size</span>: number of Z-sections for smoothing.
-- <span class="widget widget-button">Settings</span>: configure parameters (see [imregtform](https://se.mathworks.com/help/images/ref/imregtform.html)).
-
 ### Single landmark point
 
 Manual mode; mark corresponding areas on consecutive slices using the Brush tool (spot) or Annotations tool.
@@ -278,20 +261,36 @@ Corresponding points must have the same name.<br>
 
 <div class="clear-float"></div>
 
-### Three landmark points
+### Template matching
 
-Manual mode; mark three corresponding areas on consecutive slices with the Brush tool.<br>
-Images are translated/scaled/rotated to align.
+Translation correction; best for aligning two stacks when the second stack is smaller than the main stack.
+Not recommended for the currently opened stack.
 
-!!! info "Recommendation"
-    Use [Landmarks, multi points](#landmarks-multi-points) instead.
+### AMST: Alignment to Median Smoothed Template
 
-### Color channels, multi points
+Compensates for slight local deformations in 3D electron microscopy datasets.<br>
+Pre-align with Drift correction, then register against a median-smoothed Z copy.<br>
+Based on [Hennies et al., 2020](https://www.nature.com/articles/s41598-020-58736-7).
 
-Register individual color channels using Annotations (*Segmentation panel → Annotations*):
+[:fontawesome-brands-youtube:{.red-color} Demo](https://youtu.be/MNt_Yzt4pw0)
 
-* annotation text identifies corresponding points
-* annotation value identifies fixed (1) and transformed (2) channels
+- <span class="widget widget-edit">Median size</span>: number of Z-sections for smoothing.
+- <span class="widget widget-button">Settings</span>: configure parameters (see [imregtform](https://se.mathworks.com/help/images/ref/imregtform.html)).
+
+### Color channels, manual
+
+Align the color channels to each other by hand, for example to correct the shift between channels recorded with different cameras or filters.
+Each channel gets one correction, which is applied to all of its slices and time points.
+
+1. In <span class="widget widget-dropdown">Reference</span>, select the channel that the other channels should match, and press <span class="widget widget-button">Continue</span>.
+   The image view shows the selected channel in green and the next channel in magenta on top of it.
+2. Move the magenta channel with the mouse, the same way as the slices in [Manual](#manual): drag with <mouse class="left"></mouse>, ++shift++ + <mouse class="left"></mouse> for local correlation, and <mouse class="right"></mouse> for anchors in **rigid**, **similarity** and **affine**.
+3. Press ++enter++ to go on to the next channel. After the last channel, ++enter++ returns to the first one, so you can correct any channel again.
+4. Press <span class="widget widget-button">Continue</span> again to apply the alignment.
+
+While aligning, browse the slices with the slice keys to check that the channels match through the whole stack.
+
+Only the channels you moved are changed: the selected channel, the model, the mask and the annotations stay as they are. After the alignment is applied, ++ctrl+z++ restores the channels.
 
 ??? example "Color Channel alignment example"
     ![Color Channel alignment](images/menuDatasetAlignTool-colorchannels.jpg){.on-glb align=left}
@@ -309,7 +308,7 @@ Register individual color channels using Annotations (*Segmentation panel → An
 - <label class="widget widget-checkbox">HDD mode</label>: align files specified in
   `Options → HDD Mode (Image directories and formats)`
   without loading into MIB. Suitable for large image collections.<br>
-  Only for "Drift correction" (*same size required*) and "Automatic feature-based" algorithms.
+  Only for "Drift correction" (*same size required*) and "Automatic feature-based v2" algorithms.
 
 <div class="h3-like">Demonstrations:</div>
 
@@ -322,7 +321,7 @@ Register individual color channels using Annotations (*Segmentation panel → An
   - **First slice**: align all to the first Z-slice; good for drift correction with minimal dataset changes.
   - **Relative to**: align each slice to an earlier slice, defined by <span class="widget widget-edit">Step</span>.
 
-<span class="widget widget-dropdown">Color channel</span>: select the color channel for alignment.
+<span class="widget widget-dropdown">Color channel</span>: select the color channel for alignment. In [Color channels, manual](#color-channels-manual) it is called <span class="widget widget-dropdown">Reference</span> and selects the channel that the other channels are aligned to.
 
 <label class="widget widget-checkbox">Use intensity gradient</label>: use intensity gradients instead of raw images for better alignment.
 
@@ -385,15 +384,14 @@ A dedicated **BigData panel** replaces the *HDD Mode* panel:
 
     - Drift correction
     - Template matching
-    - Automatic feature-based **version 2**
-    - Landmark modes (Single / Three / Landmarks, multi points). For landmark modes the corresponding points are taken from the **Annotation** layer. 
+    - Automatic feature-based v2
+    - Landmark modes (Single landmark point, Landmarks, multi points). For landmark modes the corresponding points are taken from the **Annotation** layer. 
     - Manual. The <span class="widget widget-dropdown">Analysis level</span> is not used: the slices are shown and compared at the level that matches the zoom.
 
     **Not supported**:
 
-    - *Automatic feature-based *version 1*
     - *AMST*
-    - *Color channels, multi points* 
+    - *Color channels, manual*
     - the *Subarea → Selection / Mask* options are not used (choose *Full image* or *Manually specified*).
 
 !!! tip "Precision vs. speed"

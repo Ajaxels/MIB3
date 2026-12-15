@@ -1,5 +1,5 @@
 function LandmarksBigData_Alignment(obj, parameters)
-% LANDMARKSBIGDATA_ALIGNMENT - Landmark-based alignment (single/three/multi) for BigData.
+% LANDMARKSBIGDATA_ALIGNMENT - Landmark-based alignment (single/multi) for BigData.
 %
 % Syntax:
 %   .. code-block:: matlab
@@ -11,9 +11,6 @@ function LandmarksBigData_Alignment(obj, parameters)
 %
 %   - ``'Single landmark point'`` - one annotation per slice → per-slice
 %     cumulative **translation** (``applyAlignmentBigData`` ``mode='translation'``).
-%   - ``'Three landmark points'`` - the first slice pair carrying 3+
-%     matching-labelled annotations → a single **affine** transform broadcast to
-%     the tail (head unchanged).
 %   - ``'Landmarks, multi points'`` - 3+ matching-labelled annotations per slice
 %     pair → per-slice cumulative **affine** (``fitgeotrans``).
 %
@@ -96,19 +93,6 @@ switch parameters.method
         obj.applyAlignmentBigData(parameters, tformInfo);
 
     % =================================================================
-    case 'Three landmark points'
-        [cumTforms, ok] = threeLandmarkTforms(ds, id, depth, parentFig);
-        if ~ok; return; end
-        if ~parameters.useBatchMode && ~confirmDetectedTransforms(parentFig, 'tforms', ...
-                struct('tforms', {cumTforms}), 'Detected three-landmark transforms')
-            return;
-        end
-        tformInfo = buildAffineTformInfo(cumTforms, H0, W0, depth, ...
-            parameters.TransformationMode, bgImage);
-        tformInfo = attachWarpedAnnotations(tformInfo, ds, cumTforms, depth);
-        obj.applyAlignmentBigData(parameters, tformInfo);
-
-    % =================================================================
     case 'Landmarks, multi points'
         switch parameters.TransformationType
             case 'nonreflectivesimilarity'; minLandmarks = 2;
@@ -160,41 +144,13 @@ for layer = 2:depth
             'Wrong number of landmarks');
         return;
     end
-    shiftX = shiftX + round(prevPos(2) - currPos(2));
-    shiftY = shiftY + round(prevPos(3) - currPos(3));
-    shiftX0(layer:end) = shiftX;
-    shiftY0(layer:end) = shiftY;
+    shiftX = shiftX + (prevPos(2) - currPos(2));     % exact; only the total is rounded, else steps below 0.5 px vanish
+    shiftY = shiftY + (prevPos(3) - currPos(3));     % exact; only the total is rounded, else steps below 0.5 px vanish
+    shiftX0(layer:end) = round(shiftX);
+    shiftY0(layer:end) = round(shiftY);
     prevPos = currPos;
 end
 ok = true;
-end
-
-% =============================================================================
-function [cumTforms, ok] = threeLandmarkTforms(ds, id, depth, parentFig) %#ok<INUSD>
-% Find the first slice pair with 3+ matching-labelled annotations, fit an affine
-% transform, and broadcast it to the tail (identity on the head).
-ok = false;
-cumTforms = repmat({affinetform2d(eye(3))}, depth, 1);
-for layer = 2:depth
-    [labels1, ~, X1] = ds.getSliceLabels(layer - 1);
-    if numel(labels1) < 3; continue; end
-    [labels2, ~, X2] = ds.getSliceLabels(layer);
-    if numel(labels2) < 3; continue; end
-    [fixedPnts, movingPnts, nMatched] = matchByLabel(labels1, X1, labels2, X2);
-    if nMatched < 3; continue; end
-    try
-        tform = fitgeotrans(movingPnts, fixedPnts, 'affine');
-    catch ME
-        utils.dlgs.showErrorDialog(parentFig, ME, 'fitgeotrans'); return;
-    end
-    for z = layer:depth; cumTforms{z} = tform; end
-    ok = true;
-    return;
-end
-utils.dlgs.showErrorDialog(parentFig, ...
-    ['No slice pair with at least three matching-name annotations was found. ' ...
-     'Place 3+ corresponding annotations on two consecutive slices and retry.'], ...
-    'Three-landmark alignment');
 end
 
 % =============================================================================

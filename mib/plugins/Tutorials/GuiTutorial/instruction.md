@@ -418,7 +418,7 @@ notify(obj.mibModel, 'UpdateGuiWidgets'); % refresh MIB toolbar/menus
 | This tutorial controller | `mib/plugins/Tutorials/GuiTutorial/GuiTutorial.m` |
 | This tutorial view | `mib/plugins/Tutorials/GuiTutorial/GuiTutorialGUI.mlapp` |
 | MIB2 → MIB3 plugin conversion cheat sheet | `mib/plugins/Tutorials/GuiTutorial/conversion_MIB2_to_MIB3_cheat_sheet.md` |
-| A full-featured plugin controller | `mib/plugins/FileProcessing/ImageConverter/ImageConverter.m` |
+| A full-featured batch-compatible controller, built like a plugin | `mib/+controllers/@ImageConverter/ImageConverter.m` |
 | The view base class | `mib/+core/@ChildView/ChildView.m` |
 | Dataset crop API | `mib/+core/@MibDataset/cropDataset.m` |
 | Dataset resize reference | `mib/+controllers/@ResampleDataset/ResampleDataset.m` |

@@ -130,6 +130,14 @@ widgetHandles.wound.Description = 'Perform wound healing assey';
 widgetHandles.wound.ButtonPushedFcn = @(varargin)disp('Wound healing assey pressed');
 column.add(widgetHandles.wound);
 
+%% ============= Make "Files" section =============
+section = obj.handles.ribbon.tools.addSection("Files");
+% ----------------- Rename files -----------------
+column = section.addColumn();
+widgetHandles.renameFiles = Button(sprintf('Rename\nfiles'), Icon(fullfile(iconPath, 'rename_files_24px.png')));
+widgetHandles.renameFiles.Description = 'Rename many files at once using a filename template, search and replace, and number padding';
+column.add(widgetHandles.renameFiles);
+
 obj.handles.ribbonTools = widgetHandles;
 
 end

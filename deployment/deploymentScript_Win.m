@@ -1,14 +1,50 @@
-%% UPDATE THE VERSION!
+%% UPDATE THE VERSION in mib/+utils/getMibVersion.m!
 %% UPDATE THE PATH!
 %% ADDONS:
 % - Computer Vision Toolbox Model for SOLOv2 Instance Segmentation
 % - Deep Learning Toolbox Converter for ONNX Model Format
 % - Deep Learning Toolbox Converter for TensorFlow Models
 
-VERSION = "2026.11";   % <-- UPDATE THE VERSION!
 PROJECT_ROOT = "c:\Matlab\MIB3\";  % <-- UPDATE THE PATH
-OS_ID = 'win';  % win, mac, linux
+% the version (release "2027.01.00", development build "2027.01.58") is written
+% down only in mib/+utils/getMibVersion.m; the web-update file uses the numeric form 2027.0158
+addpath(fullfile(PROJECT_ROOT, "mib"));
+[~, VERSION] = utils.getMibVersion();
+VERSION = string(VERSION);
 SHOW_TERMINAL = true;
+
+% deploymentScript_Win_runtime.m sets RUNTIME_ROOT and runs this script: the
+% build then goes to deployed/win_runtime, gets a copy of that MATLAB Runtime
+% next to the exe (for the Microsoft Store package, see packageMsix_Win.m)
+% and no installer. RUNTIME_ROOT is cleared at once, so that a later run of
+% this script in the same workspace makes the ordinary build again.
+if exist('RUNTIME_ROOT', 'var')
+    runtimeRoot = string(RUNTIME_ROOT);
+    clear RUNTIME_ROOT
+else
+    runtimeRoot = "";
+end
+includeRuntime = strlength(runtimeRoot) > 0;
+if includeRuntime
+    OS_ID = 'win_runtime';
+    % the Runtime must be of the release that compiles: compare VersionInfo.xml
+    % of the Runtime with this MATLAB before spending time on the build
+    runtimeInfoFile = fullfile(runtimeRoot, "VersionInfo.xml");
+    if ~isfile(runtimeInfoFile) || isempty(dir(fullfile(runtimeRoot, "runtime", "win64", "mclmcrrt*.dll")))
+        error('deploymentScript:noRuntime', 'No MATLAB Runtime in %s', runtimeRoot);
+    end
+    runtimeInfo = readstruct(runtimeInfoFile);
+    if string(runtimeInfo.release) ~= "R" + version('-release')
+        error('deploymentScript:runtimeRelease', 'The MATLAB Runtime in %s is %s, this MATLAB is R%s', ...
+            runtimeRoot, string(runtimeInfo.release), version('-release'));
+    end
+    if ~startsWith(string(version), string(runtimeInfo.version))
+        warning('deploymentScript:runtimeUpdate', 'The MATLAB Runtime is %s, this MATLAB is %s', ...
+            string(runtimeInfo.version), version);
+    end
+else
+    OS_ID = 'win';  % win, mac, linux
+end
 
 % Plugin folders under mib/plugins that must not be shipped, e.g. personal
 % or unreleased plugins. compiler.build.StandaloneApplicationOptions has no
@@ -156,7 +192,11 @@ packageAdditionalFiles = AdditionalFolderSources(:);
 packageAdditionalFiles = [packageAdditionalFiles; AdditionalFiles(:)];
 
 packageOpts.AdditionalFiles = packageAdditionalFiles;
-compiler.package.installer(buildResult, "Options", packageOpts);
+% the Store package is made from the files folder by packageMsix_Win.m, an
+% installer of the runtime build would be the ordinary installer once more
+if ~includeRuntime
+    compiler.package.installer(buildResult, "Options", packageOpts);
+end
 
 % copy folders
 for i = 1:numel(AdditionalFolders)
@@ -178,4 +218,17 @@ for i = numel(AdditionalFolders)+1:numel(packageAdditionalFiles)
     [~, fname, ext] = fileparts(src);
     dst = fullfile(PROJECT_ROOT, "deployed", OS_ID, "files", fname + ext);
     copyfile(src, dst);
+end
+
+% the MATLAB Runtime next to the exe, in files/runtime; packageMsix_Win.m adds
+% its runtime\win64 and bin\win64 to the DLL search path of the package.
+% robocopy /MIR copies only what changed since the previous build and removes
+% files that are no longer in the Runtime; exit codes below 8 mean success
+if includeRuntime
+    runtimeTarget = fullfile(PROJECT_ROOT, "deployed", OS_ID, "files", "runtime");
+    fprintf('Copying the MATLAB Runtime from %s to %s\n', runtimeRoot, runtimeTarget);
+    robocopyStatus = system(sprintf('robocopy "%s" "%s" /MIR /MT:16 /NFL /NDL /NJH /NP', runtimeRoot, runtimeTarget));
+    if robocopyStatus >= 8
+        error('deploymentScript:runtimeCopy', 'robocopy failed with exit code %d', robocopyStatus);
+    end
 end

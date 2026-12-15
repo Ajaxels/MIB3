@@ -41,7 +41,9 @@ slice slider in the [Image View Panel](image-document/index.md#slider-step-size)
 - <mouse class="left"></mouse>: selects pixels based on the method in the [Segmentation Panel](panels/segm/index.md).
 - Hold <mouse class="right"></mouse> to pan the image left/right and up/down.
 !!! info "Alternative syntax" 
-    Alternative shortcut for usage with a touch screen: ++ctrl++ + ++alt++ + ++shift++ + <mouse class="right"></mouse> 
+    Alternative shortcut for usage with a touch screen: ++ctrl++ + ++alt++ + ++shift++ + <mouse class="left"></mouse>
+
+    If a pen tablet moves the image instead of drawing, see [Troubleshooting](../getting-started/troubleshooting/index.md#pen-tablet-does-not-draw).
 - ++shift++ + <mouse class="left"></mouse>: adds to the existing selection. For the
 [Brush](panels/segm/segm-brush.md) in the <span class="widget widget-checkbox">Watershed</span> /
 <span class="widget widget-checkbox">SLIC</span> mode it also paints that stroke as a standard brush,

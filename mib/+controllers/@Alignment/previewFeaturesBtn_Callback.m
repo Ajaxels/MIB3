@@ -14,20 +14,17 @@ function previewFeaturesBtn_Callback(obj)
 % applied; this is a tuning aid for the feature-based alignment
 % algorithms.
 %
-% The downsampling ratio matches what the alignment algorithm itself
-% would use:
-%
-% - ``Automatic feature-based``    - ``imgWidthForAnalysis / Width``
-% - ``Automatic feature-based v2`` - ``1 / imgDownsamplingFactorForAnalysis``
+% The downsampling ratio matches what the alignment itself uses,
+% ``1 / imgDownsamplingFactorForAnalysis``.
 %
 % Detection and descriptor extraction go through
 % :func:`utils.align.detectSliceFeaturesV2`, the same function the v2
 % alignment uses. For ``Automatic feature-based v2`` on an in-memory dataset
 % the ``Subarea`` setting is honoured (manual rectangle, mask or selection,
 % built by the private ``makeFeatureSubarea``), so the preview shows the
-% points the alignment would use. v1 has no subarea, and a BigData preview
-% reads the visible viewport through ``getData2D``, where subarea coordinates
-% do not apply; both use the whole slice. When the mask / selection is empty
+% points the alignment would use. A BigData preview reads the visible viewport
+% through ``getData2D``, where subarea coordinates do not apply, so it uses
+% the whole slice. When the mask / selection is empty
 % on either slice of the pair, an informational dialog explains that the
 % alignment keeps that slice in place, and nothing is plotted.
 %
@@ -76,14 +73,8 @@ end
 colorCh = find(ismember(obj.BatchOpt.ColorChannel{2}, obj.BatchOpt.ColorChannel{1}));
 if isempty(colorCh); colorCh = 1; end
 
-% Downsampling ratio (matches AutomaticFeatureBased*Alignment behaviour)
+% Downsampling ratio (matches AutomaticFeatureBasedV2*_Alignment behaviour)
 switch obj.BatchOpt.Algorithm{1}
-    case 'Automatic feature-based'
-        if obj.automaticOptions.imgWidthForAnalysis == 0
-            ratio = 1;
-        else
-            ratio = obj.automaticOptions.imgWidthForAnalysis / Width;
-        end
     case 'Automatic feature-based v2'
         ratio = 1 / obj.automaticOptions.imgDownsamplingFactorForAnalysis;
     otherwise

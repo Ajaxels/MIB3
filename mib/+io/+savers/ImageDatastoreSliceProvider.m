@@ -3,12 +3,12 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
 %
 % Streams the files of an ``imageDatastore`` one Z-slice at a time, so a large
 % stack is written to disk without ever being gathered into memory. Used by the
-% file-conversion plugin (``ImageConverter``) to feed the streaming writers of
+% Image converter (``controllers.ImageConverter``) to feed the streaming writers of
 % ``io.savers.Zarr3Saver`` when the native (``zarrMex``) backend writes a Zarr
 % pyramid.
 %
 % **Files and slices.** The datastore's reader returns ``[H W C]`` for a file
-% that holds one image and ``[H W C Z]`` for a volume (``ImageConverter``'s
+% that holds one image and ``[H W C Z]`` for a volume (``controllers.ImageConverter``'s
 % loader-based reader does both). The output depth is the sum of the slices of
 % all files, in the order of ``imgDS.Files``; time = 1 (a 5th dimension larger
 % than one is refused with ``io:ImageDatastoreSliceProvider:timeSeries``).
@@ -47,7 +47,7 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
 % bounded in memory, but the decoding is repeated once per band.
 %
 % See also: io.savers.SliceProvider, io.savers.Zarr3Saver,
-% plugins.FileProcessing.ImageConverter.ImageConverter
+% controllers.ImageConverter
 %
 % **Example** - stream a folder of TIFFs into a Zarr v3 pyramid:
 %

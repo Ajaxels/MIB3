@@ -92,10 +92,10 @@ if ~shiftsLoaded
                 prevStats = struct([]);
                 continue;
             end
-            shiftX = shiftX + round(prevStats(1).Centroid(1) - currStats(1).Centroid(1));
-            shiftY = shiftY + round(prevStats(1).Centroid(2) - currStats(1).Centroid(2));
-            obj.shiftsX(layer:end) = shiftX;
-            obj.shiftsY(layer:end) = shiftY;
+            shiftX = shiftX + (prevStats(1).Centroid(1) - currStats(1).Centroid(1));     % exact; only the total is rounded, else steps below 0.5 px vanish
+            shiftY = shiftY + (prevStats(1).Centroid(2) - currStats(1).Centroid(2));     % exact; only the total is rounded, else steps below 0.5 px vanish
+            obj.shiftsX(layer:end) = round(shiftX);
+            obj.shiftsY(layer:end) = round(shiftY);
             prevStats = currStats;
         end
     else
@@ -122,10 +122,10 @@ if ~shiftsLoaded
                     'Wrong number of landmarks');
                 return;
             end
-            shiftX = shiftX + round(prevPos(2) - currPos(2));
-            shiftY = shiftY + round(prevPos(3) - currPos(3));
-            obj.shiftsX(layer:end) = shiftX;
-            obj.shiftsY(layer:end) = shiftY;
+            shiftX = shiftX + (prevPos(2) - currPos(2));     % exact; only the total is rounded, else steps below 0.5 px vanish
+            shiftY = shiftY + (prevPos(3) - currPos(3));     % exact; only the total is rounded, else steps below 0.5 px vanish
+            obj.shiftsX(layer:end) = round(shiftX);
+            obj.shiftsY(layer:end) = round(shiftY);
             prevPos = currPos;
         end
     end

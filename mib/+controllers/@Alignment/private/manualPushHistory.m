@@ -15,17 +15,17 @@ function manualPushHistory(obj, pairMatrix, anchors)
 %
 % Input Arguments:
 %   - **pairMatrix** *(optional)* - [3x3] transform to record; default: the
-%     current one of pair ``obj.manual.z``
+%     current one of pair ``obj.manual.pair``
 %   - **anchors** *(optional)* - [n x 2] anchors to record; default: the
 %     current ones
 
 % Updates
 %
 
-z = obj.manual.z;
-if nargin < 2; pairMatrix = obj.manual.pairs.matrix{z}; end
-if nargin < 3; anchors = obj.manual.pairs.anchors{z}; end
-obj.manual.history(end + 1) = struct('pair', z, 'matrix', pairMatrix, 'anchors', anchors);
+pair = obj.manual.pair;
+if nargin < 2; pairMatrix = obj.manual.pairs.matrix{pair}; end
+if nargin < 3; anchors = obj.manual.pairs.anchors{pair}; end
+obj.manual.history(end + 1) = struct('pair', pair, 'matrix', pairMatrix, 'anchors', anchors);
 if numel(obj.manual.history) > 200
     obj.manual.history(1) = [];
 end

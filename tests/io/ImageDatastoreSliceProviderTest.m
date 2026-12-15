@@ -30,7 +30,7 @@ classdef ImageDatastoreSliceProviderTest < matlab.unittest.TestCase
 
         function ds = writeVolumes(folder, volumes)
             % Write each [H W C Z] array of the cell volumes as a numbered .mat file,
-            % read back whole as ImageConverter.readWithLoader returns a volume.
+            % read back whole as controllers.ImageConverter.readWithLoader returns a volume.
             for fileIndex = 1:numel(volumes)
                 volume = volumes{fileIndex};
                 save(fullfile(folder, sprintf('v_%02d.mat', fileIndex)), 'volume', '-v7.3');   % matFileSlices reads parts

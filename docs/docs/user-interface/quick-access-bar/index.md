@@ -129,36 +129,6 @@ When enabled, filters and operations act only on the visible portion of the data
 
 ---
 
-## Save model
-
-![Save model](images/toolbar_save.png){align=left}
-
-Saves the model without prompting for a name, using:
-
-- Default template: `Labels_NAME_OF_THE_DATASET.model`, or
-- Name from the last *Save model as…*, or
-- Name from a prior *Load model* action
-
-Also accessible via [Ribbon → Model → Save model](../ribbon/model/index.md#save-model).
-
-<div class="clear-float"></div>
-
----
-
-## Make snapshot
-
-![Snapshot](images/toolbar_snapshot.png){align=left}
-
-Opens a dialog to capture the current slice.<br>
-See [more details](../ribbon/home/home-makesnapshot.md).
-
-??? info "Make snapshot dialog"
-    ![Snapshot options](../ribbon/home/images/menuFileSnapshot.png){.on-glb}
-
-<div class="clear-float"></div>
-
----
-
 ## Help
 
 ![Help](images/toolbar_help.png){align=left}

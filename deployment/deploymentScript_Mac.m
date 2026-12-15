@@ -1,4 +1,4 @@
-%% UPDATE THE VERSION!
+%% UPDATE THE VERSION in mib/+utils/getMibVersion.m!
 %% UPDATE THE PATH!
 %% ADDONS:
 % - Computer Vision Toolbox Model for SOLOv2 Instance Segmentation
@@ -6,8 +6,13 @@
 % - Deep Learning Toolbox Converter for TensorFlow Models
 
 
-VERSION = "2026.10";   % <-- UPDATE THE VERSION!
 PROJECT_ROOT = "/Users/belevich/Desktop/MIB3";   % <-- UPDATE THE PATH
+% the version (e.g. "2026.11.43") is written down only in mib/+utils/getMibVersion.m
+% web-update version stays as 2026.1143
+
+addpath(fullfile(PROJECT_ROOT, "mib"));
+[~, VERSION] = utils.getMibVersion();
+VERSION = string(VERSION);
 OS_ID = 'mac';
 
 % The compiled application runs only on the architecture of the MATLAB that

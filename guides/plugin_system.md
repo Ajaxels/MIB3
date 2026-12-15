@@ -19,8 +19,8 @@ plugins/
 ```
 
 Both versions share the contract that the plugin's *class name matches the
-folder name*, so a folder `FileProcessing/ImageConverter/` contains
-`ImageConverter.m` defining `classdef ImageConverter < handle`.
+folder name*, so a folder `IntensityAnalysis/TripleAreaIntensity/` contains
+`TripleAreaIntensity.m` defining `classdef TripleAreaIntensity < handle`.
 
 ---
 
@@ -75,7 +75,7 @@ there the standard child-controller machinery (dedup via `findChildId`,
 Each item uses `icon_24px.png` from the plugin's folder, falling back to
 `matlab.ui.internal.toolstrip.Icon.PLAY_24` when the icon is missing.
 Section/plugin display names are derived from the folder names by inserting a
-space before each capital letter (`MultiRenameTool` → `Multi Rename Tool`).
+space before each capital letter (`TripleAreaIntensity` → `Triple Area Intensity`).
 
 The function supports a `lazyInit` mode: on first ribbon construction it only
 creates the empty **Plugins** tab, and the actual gallery is built the first
@@ -94,17 +94,17 @@ Unlike MIB2, MIB3 plugin classes have **no** `Controller` suffix — the class
 name equals the folder name exactly. Example:
 
 ```
-mib/plugins/FileProcessing/ImageConverter/
-    ImageConverter.m           (classdef ImageConverter < handle)
-    ImageConverterGUI.mlapp
+mib/plugins/IntensityAnalysis/TripleAreaIntensity/
+    TripleAreaIntensity.m      (classdef TripleAreaIntensity < handle)
+    TripleAreaIntensityGUI.mlapp
 ```
 
 The plugin's own doc-comment shows the launch contract:
 
 ```matlab
-% obj.startController('ImageConverter');                        % as GUI tool
-% obj.startController('ImageConverter', [], BatchOpt);          % batch mode
-% obj.startController('ImageConverter', [], NaN);               % return BatchOpt
+% obj.startController('TripleAreaIntensity');                       % as GUI tool
+% obj.startController('TripleAreaIntensity', [], BatchOpt);         % batch mode
+% obj.startController('TripleAreaIntensity', [], NaN);              % return BatchOpt
 ```
 
 ### Launch path
@@ -181,9 +181,8 @@ See `guides/startController.md` for full lifecycle details.
 
 ```
 plugins/
-  FileProcessing/
-    ImageConverter/        — ImageConverter.m + ImageConverterGUI.mlapp
-    MultiRenameTool/       — MultiRenameTool.m + MultiRenameToolGUI.mlapp
+  IntensityAnalysis/
+    TripleAreaIntensity/       — TripleAreaIntensity.m + TripleAreaIntensityGUI.mlapp
 ```
 
 ---
@@ -238,10 +237,10 @@ required.
 1. Static check: `mcp__matlab__check_matlab_code` on the modified file —
    no warnings.
 2. `cd C:\Matlab\MIB3\mib; mib3` → click **Plugins** ribbon tab.
-3. Click **Image Converter** → `ImageConverterGUI.mlapp` opens.
+3. Click **Triple Area Intensity** → `TripleAreaIntensityGUI.mlapp` opens.
 4. Click it again while open → existing window refocuses (handled by
    `startController.m:35-43`), no duplicate.
-5. Click **Multi Rename Tool** → `MultiRenameToolGUI.mlapp` opens.
+5. Click another plugin → its window opens.
 6. Command window no longer prints `Plugin: "..." pressed`.
 
 ---

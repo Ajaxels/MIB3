@@ -130,7 +130,9 @@ switch mode
     case 'Shuffle images'               % obj.handles.ribbonHome.shuffle
         obj.mibController.startController('controllers.RenameShuffle');  
     case 'Restore order'                % obj.handles.ribbonHome.reshuffle
-        obj.mibController.startController('controllers.RenameRestore'); 
+        obj.mibController.startController('controllers.RenameRestore');
+    case sprintf('Image\nconverter')    % obj.handles.ribbonHome.imageConverter
+        obj.mibController.startController('controllers.ImageConverter');
 
         % ------ Preferences section ------
     case {'Load layout', 'Load local default layout'}   % obj.handles.ribbonHome.loadLayout or obj.handles.ribbonHome.loadLayoutLocalDefault

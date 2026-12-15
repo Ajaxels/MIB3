@@ -3,9 +3,11 @@ classdef Alignment < handle
 %
 % Replaces ``mibAlignmentController`` from MIB2. Drives the alignment dialog,
 % builds the ``BatchOpt`` parameter set, and dispatches to per-algorithm method
-% files (drift correction, single/three-point landmarks, multi-point landmarks,
-% feature-based, AMST). The "Two stacks" mode from MIB2 is intentionally not
-% ported.
+% files (manual, drift correction, single-point and multi-point landmarks,
+% feature-based, template matching, AMST, colour channels). The "Two stacks"
+% mode, "Three landmark points" and "Automatic feature-based" (v1) of MIB2 are
+% not ported: Manual, "Landmarks, multi points" and "Automatic feature-based
+% v2" cover them.
 %
 % Usage:
 %   .. code-block:: matlab
@@ -33,6 +35,11 @@ classdef Alignment < handle
         manual          % state of the Manual mode session, see :meth:`Manual_Alignment`; [] when no session runs
         manualSettings  % settings of the Manual mode: .roiSize, .searchRadius (0 = half of roiSize), .minProminence, .overlayMode; kept in sessionSettings.Alignment.Manual
         previewButtonDefaults % .Icon / .Tooltip of previewFeaturesBtn from the mlapp; the Manual mode swaps them for its settings button
+        colorChannelLabelDefault % Text of ColorChannelLabel from the mlapp; "Color channels, manual" shows "Reference" instead
+    end
+
+    properties (Constant)
+        algorithmSeparator = '--------------------------'   % divider item of the Algorithm list, between the slice and the colour channel algorithms
     end
 
     events
@@ -110,14 +117,10 @@ classdef Alignment < handle
         loadShiftsCheck_Callback(obj)
         DriftCorrection_Alignment(obj, parameters)
         SingleLandmark_Alignment(obj, parameters)
-        ThreeLandmarks_Alignment(obj, parameters)
         LandmarkMultiPoint_Alignment(obj, parameters)
-        LandmarkMultiPointColor_Alignment(obj, parameters)
-        AutomaticFeatureBased_Alignment(obj, parameters)
         AutomaticFeatureBasedV2_Alignment(obj, parameters)
         AlignMedianSmoothTemplate_Alignment(obj, parameters)
         alignDriftCorrectionHDD_Alignment(obj, parameters)
-        AutomaticFeatureBasedHDD_Alignment(obj, parameters)
         AutomaticFeatureBasedHDDV2_Alignment(obj, parameters)
         DriftCorrectionBigData_Alignment(obj, parameters)
         AutomaticFeatureBasedV2BigData_Alignment(obj, parameters)
@@ -205,11 +208,12 @@ classdef Alignment < handle
 
             % ---- BatchOpt defaults (no TwoStacks / SecondDataset fields) ----
             BatchOpt.Algorithm    = {'Drift correction'};
-            BatchOpt.Algorithm{2} = {'Manual', 'Drift correction', 'Template matching', ...
-                'Automatic feature-based', 'Automatic feature-based v2', ...
-                'Single landmark point', 'Three landmark points', ...
-                'Landmarks, multi points', 'Color channels, multi points', ...
-                'AMST: median-smoothed template'};
+            % obj.algorithmSeparator is a divider, not an algorithm: gui_Callbacks
+            % puts the previous value back when it is picked
+            BatchOpt.Algorithm{2} = {'Manual', 'Drift correction', 'Automatic feature-based v2', ...
+                'Single landmark point', 'Landmarks, multi points', 'Template matching', ...
+                'AMST: median-smoothed template', obj.algorithmSeparator, ...
+                'Color channels, manual'};
 
             BatchOpt.CorrelateWith    = {'Previous slice'};
             BatchOpt.CorrelateWith{2} = {'Previous slice', 'First slice', 'Relative to'};
@@ -217,7 +221,7 @@ classdef Alignment < handle
 
             BatchOpt.ColorChannel    = {'ColCh 1'};
             BatchOpt.ColorChannel{2} = arrayfun(@(x) sprintf('ColCh %d', x), ...
-                1:numel(colors), 'UniformOutput', false);
+                1:colors, 'UniformOutput', false);      % colors = number of channels
             BatchOpt.IntensityGradient = false;
 
             BatchOpt.TransformationType    = {'non reflective similarity'};
@@ -425,7 +429,7 @@ classdef Alignment < handle
             h.loadShiftsXYpath.Value = fullfile(obj.pathstr, [name '_align.coefXY']);
             
             % Refresh dynamic dropdowns / spinner ranges
-            obj.BatchOpt.ColorChannel{2} = arrayfun(@(x) sprintf('ColCh %d', x), 1:numel(colors), 'UniformOutput', false);
+            obj.BatchOpt.ColorChannel{2} = arrayfun(@(x) sprintf('ColCh %d', x), 1:colors, 'UniformOutput', false);      % colors = number of channels
             selColCh = max([1 obj.mibModel.I{id}.selectedColorChannel]);
             if selColCh > numel(obj.BatchOpt.ColorChannel{2}); selColCh = 1; end
             obj.BatchOpt.ColorChannel{1} = obj.BatchOpt.ColorChannel{2}{selColCh};
@@ -530,6 +534,10 @@ classdef Alignment < handle
             if isfield(h, 'previewFeaturesBtn')
                 obj.previewButtonDefaults = struct('Icon', h.previewFeaturesBtn.Icon, ...
                     'Tooltip', h.previewFeaturesBtn.Tooltip);
+            end
+            % "Color channels, manual" relabels the Color channel dropdown as Reference
+            if isfield(h, 'ColorChannelLabel')
+                obj.colorChannelLabelDefault = h.ColorChannelLabel.Text;
             end
         end
     end

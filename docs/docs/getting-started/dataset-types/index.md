@@ -121,7 +121,7 @@ Whichever the image is, the **model is always written as an OME-Zarr v3 store be
   opens as BigData as it stands, but a format with only one resolution level (a plain TIFF, an HDF5
   volume, a folder of slices) has no levels to stream and must first be **converted** - switch the
   type dropdown to *BigData → Convert current*, or use *Ribbon → Home → Export → Export to Zarr3*, or
-  the [Image converter plugin](../../plugins/file-processing/image-converter.md).
+  the [Image converter](../../user-interface/ribbon/home/home-imageconverter.md) (*Ribbon → Home → I/O Tools*).
 - Streaming from a vendor file pays the **cold-start** cost described above; an OME-Zarr v3 store does
   not. Converting a slide you will return to often therefore still pays off.
 - **Browse-only until a model exists** - create a model (Segmentation panel → *Create*, or *Ribbon → Model →
@@ -217,7 +217,7 @@ thicker than its pixels, the coarser levels can also halve the number of section
 are averaged) once the pixels have become as coarse as the sections; the downsampling setting chosen
 when the pyramid is written decides this. A pyramid comes out the same whichever way it was made -
 converting a dataset to BigData, saving as OME-Zarr, or the
-[Image converter](../../plugins/file-processing/image-converter.md) plugin.
+[Image converter](../../user-interface/ribbon/home/home-imageconverter.md).
 
 At a magnification that falls **between** two levels, the block read from the chosen level is then
 resampled to the exact scale on screen. Because the nearest level is taken, this goes **either way**:

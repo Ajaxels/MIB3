@@ -203,7 +203,7 @@ methods
 
         % ---- a store whose writer did not finish ----------------------------
         % MIB writers set mibIncomplete before the first slice and drop it after
-        % the last (io.savers.Zarr3Saver.saveStream, ImageConverter.generateZarr)
+        % the last (io.savers.Zarr3Saver.saveStream, controllers.ImageConverter.generateZarr)
         if isfield(attrs, 'mibIncomplete') && isequal(attrs.mibIncomplete, true)
             warningText = sprintf(['%s\n\nwas not written completely: the conversion that created it ' ...
                 'was cancelled or interrupted, so part of the image is missing.'], rootPath);

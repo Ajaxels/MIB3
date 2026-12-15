@@ -13,12 +13,15 @@ function consumed = manualKeyPress(obj, key, modifier)
 % ==========  ===============================================================
 % Key         Action
 % ==========  ===============================================================
-% Enter       accept the pair, go to the next one (:func:`manualAcceptPair`)
+% Enter       accept the pair, go to the next one (:func:`manualAcceptPair`;
+%             in a ``'channels'`` session after the last channel back to
+%             the first, so every channel can be revisited)
 % Esc         cancel the drag in progress; otherwise remove the last anchor
 % Ctrl+Z      undo the last change of the session (any pair; the view moves
-%             to that pair). MIB's own undo is not reachable during the
-%             session - nothing has been written to the dataset yet
-% Space       show / hide the moving slice (flicker)
+%             to that pair - its slice, or its channel on the shown slice).
+%             MIB's own undo is not reachable during the session - nothing
+%             has been written to the dataset yet
+% Space       show / hide the moving image (flicker)
 % R           reset the pair: identity transform, no anchors
 % Shift       (not consumed) show the correlation ROI box at the cursor
 % ==========  ===============================================================
@@ -38,7 +41,7 @@ function consumed = manualKeyPress(obj, key, modifier)
 consumed = false;
 if isempty(obj.manual); return; end
 hasControl = any(strcmp(modifier, 'control'));
-z = obj.manual.z;
+pair = obj.manual.pair;
 
 switch key
     case 'shift'
@@ -50,9 +53,9 @@ switch key
     case 'escape'
         if ~isempty(obj.manual.drag)
             obj.manual.drag.cancelFcn();
-        elseif ~isempty(obj.manual.pairs.anchors{z})
+        elseif ~isempty(obj.manual.pairs.anchors{pair})
             manualPushHistory(obj);
-            obj.manual.pairs.anchors{z}(end, :) = [];
+            obj.manual.pairs.anchors{pair}(end, :) = [];
             obj.manual.message = 'Last anchor removed.';
             obj.manualRender(false);
         end
@@ -69,7 +72,10 @@ switch key
             obj.manual.pairs.anchors{entry.pair} = entry.anchors;
             obj.manual.pairs.changed(entry.pair) = ~isequal(entry.matrix, eye(3));
             obj.manual.message = sprintf('Undone (%d more step(s) to undo).', numel(obj.manual.history));
-            if entry.pair ~= z
+            if entry.pair ~= pair && strcmp(obj.manual.kind, 'channels')
+                obj.manual.pair = entry.pair;     % same slice, the channel of that change
+                obj.manualRender(true);
+            elseif entry.pair ~= pair
                 dataset = obj.mibModel.I{obj.manual.id};
                 dataset.slices{3} = [entry.pair, entry.pair];
                 notify(obj.mibModel, 'SliceChanged');
@@ -84,9 +90,9 @@ switch key
     case 'r'
         if hasControl || ~isempty(obj.manual.drag); return; end
         manualPushHistory(obj);
-        obj.manual.pairs.matrix{z} = eye(3);
-        obj.manual.pairs.anchors{z} = zeros(0, 2);
-        obj.manual.pairs.changed(z) = false;
+        obj.manual.pairs.matrix{pair} = eye(3);
+        obj.manual.pairs.anchors{pair} = zeros(0, 2);
+        obj.manual.pairs.changed(pair) = false;
         obj.manual.message = 'Pair reset.';
         obj.manualRender(true);
     otherwise

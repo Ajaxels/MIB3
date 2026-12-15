@@ -29,6 +29,8 @@ Standalone utility functions
 
 .. autofunction:: fontSizeUpdate
 
+.. autofunction:: formatMibVersion
+
 .. autofunction:: generateSequentialFilename
 
 .. autofunction:: getDocsPath
@@ -36,6 +38,8 @@ Standalone utility functions
 .. autofunction:: getInstallationPath
 
 .. autofunction:: getMaxParpoolWorkers
+
+.. autofunction:: getMibVersion
 
 .. autofunction:: getMibVersionNumberic
 

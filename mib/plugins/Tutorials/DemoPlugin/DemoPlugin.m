@@ -65,8 +65,8 @@ classdef DemoPlugin < handle
 %
 % @b See @b also:
 %   README.md and instruction.md in this folder
-%   mib/plugins/FileProcessing/ImageConverter/ImageConverter.m
-%     (full-featured batch-compatible plugin)
+%   mib/+controllers/@ImageConverter/ImageConverter.m
+%     (full-featured batch-compatible controller, built as a plugin)
 
     properties
         mibModel

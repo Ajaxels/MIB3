@@ -6,7 +6,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
 % pyramid logic) instead of its legacy Python pipeline, passing the bounding box +
 % voxel size in the saver metadata. This verifies the harmonized output: correct
 % pixels, dimensions, voxel scale and mibBoundingBox, reopenable by MIB's own zarr
-% reader. The Unit block covers ImageConverter.readSourceGeometry, which prefills the
+% reader. The Unit block covers controllers.ImageConverter.readSourceGeometry, which prefills the
 % Zarr voxel size / shift fields from the bounding box MIB stored in the source files.
 
     properties (Access = private)
@@ -16,11 +16,6 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
     methods (TestClassSetup)
         function addPaths(testCase)
             testCase.applyFixture(mibtest.fixtures.MibPathFixture);
-            % ImageConverter lives under mib/plugins (not on the default test path)
-            here     = fileparts(mfilename('fullpath'));            % tests/io
-            repoRoot = fileparts(fileparts(here));
-            pluginDir = fullfile(repoRoot, 'mib', 'plugins', 'FileProcessing', 'ImageConverter');
-            testCase.applyFixture(matlab.unittest.fixtures.PathFixture(pluginDir));
         end
     end
 
@@ -63,7 +58,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             BatchOpt.ZarrBBShiftsXYZ        = '1, 2, 3';            % x,y,z shift
             BatchOpt.ZarrDownsampleLimitXYZ = '8, 8, 4';
 
-            fnOut = ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
+            fnOut = controllers.ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
 
             testCase.verifyTrue(isfolder(fnOut), 'a zarr3 group must be written');
 
@@ -111,7 +106,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             BatchOpt.ZarrBBShiftsXYZ        = '0, 0, 0';
             BatchOpt.ZarrDownsampleLimitXYZ = '8, 8, 4';
 
-            fnOut = ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
+            fnOut = controllers.ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
 
             group = io.zarr.Group(fnOut);
             testCase.verifyEqual(group.zarrFormat(), 2, ...
@@ -146,7 +141,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             BatchOpt.ZarrBBShiftsXYZ        = '0, 0, 0';
             BatchOpt.ZarrDownsampleLimitXYZ = '8, 8, 4';
 
-            testCase.verifyError(@() ImageConverter.convertToZarr3Native(ds, BatchOpt, struct()), ...
+            testCase.verifyError(@() controllers.ImageConverter.convertToZarr3Native(ds, BatchOpt, struct()), ...
                 'io:Zarr3Saver:shardingUnsupportedV2');
         end
 
@@ -181,7 +176,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             BatchOpt.ZarrBBShiftsXYZ        = '0, 0, 0';
             BatchOpt.ZarrDownsampleLimitXYZ = '4, 4, 4';   % forces multiple pyramid levels
 
-            fnOut = ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
+            fnOut = controllers.ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
 
             testCase.verifyTrue(isfolder(fnOut), 'a zarr3 group must be written despite the odd slice count');
 
@@ -218,7 +213,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             for k = 1:3
                 BatchOpt.OutputDirectory = fullfile(outDir.Folder, sprintf('out%d.zarr3', k));
                 if k > 1; BatchOpt.ZarrDownsampleStrategy = strategies(k); end
-                fnOut = ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
+                fnOut = controllers.ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
                 group = io.zarr.Group(fnOut);
                 level = 0; sizes = [];
                 while true
@@ -268,7 +263,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             BatchOpt.ZarrBBShiftsXYZ        = '0, 0, 0';
             BatchOpt.ZarrDownsampleLimitXYZ = '4, 4, 4';
 
-            fnOut = ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
+            fnOut = controllers.ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
 
             grp   = io.zarr.Group(fnOut);
             attrs = grp.getAttributes();
@@ -308,7 +303,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             BatchOpt.ZarrBBShiftsXYZ        = '0, 0, 0';
             BatchOpt.ZarrDownsampleLimitXYZ = '4, 4, 2';
 
-            fnOut = ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
+            fnOut = controllers.ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
 
             group = io.zarr.Group(fnOut);
             testCase.verifyEqual(group.openArray('0').read(), labels, 'level 0 must hold the model');
@@ -349,7 +344,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             BatchOpt.ZarrBBShiftsXYZ        = '4.5, 6.5, 1.2';
             BatchOpt.ZarrDownsampleLimitXYZ = '8, 8, 4';
 
-            fnOut = ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
+            fnOut = controllers.ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
 
             attrs = io.zarr.Group(fnOut).getAttributes();
             testCase.verifyEqual(attrs.mibBoundingBox(:)', ...
@@ -386,7 +381,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
                 BatchOpt.ZarrBBShiftsXYZ        = '0, 0, 0';
                 BatchOpt.ZarrDownsampleLimitXYZ = '8, 8, 4';
 
-                fnOut = ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
+                fnOut = controllers.ImageConverter.convertToZarr3Native(ds, BatchOpt, struct());
 
                 arrayMeta = jsondecode(fileread(fullfile(fnOut, '0', 'zarr.json')));
                 codecs = arrayMeta.codecs;
@@ -420,7 +415,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
                 imwrite(uint8(randi(255, 16, 12)), files{z}, 'Description', description);
             end
 
-            geometry = ImageConverter.readSourceGeometry(files);
+            geometry = controllers.ImageConverter.readSourceGeometry(files);
 
             testCase.verifyEqual(geometry.voxelSizeXYZ, [0.014, 0.015, 0.03], 'AbsTol', 1e-6);
             testCase.verifyEqual(geometry.originXYZ, [4.61, 6.95, 4.47], 'AbsTol', 1e-6);
@@ -438,7 +433,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
                     'Description', core.MibImage.buildImageDescription(boundingBox, {}));
             end
 
-            geometry = ImageConverter.readSourceGeometry(files);
+            geometry = controllers.ImageConverter.readSourceGeometry(files);
 
             testCase.verifyEqual(geometry.voxelSizeXYZ, [0.01, 0.01, 0.05], 'AbsTol', 1e-6);
             testCase.verifyEqual(geometry.originXYZ, [1, 3, 2], 'AbsTol', 1e-6);
@@ -451,7 +446,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             imwrite(uint8(randi(255, 16, 12)), files{1}, 'Description', 'acquired elsewhere');
             imwrite(uint8(randi(255, 16, 12)), files{2});
 
-            testCase.verifyEmpty(ImageConverter.readSourceGeometry(files));
+            testCase.verifyEmpty(controllers.ImageConverter.readSourceGeometry(files));
         end
 
         function readSourceGeometry_amiraVolume(testCase)
@@ -466,7 +461,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
                 fullfile(inDir.Folder, 'volume.am'), struct('silent', true, 'showWaitbar', false, 'overwrite', true));
             if iscell(amFile); amFile = amFile{1}; end
 
-            geometry = ImageConverter.readSourceGeometry({amFile});
+            geometry = controllers.ImageConverter.readSourceGeometry({amFile});
 
             testCase.verifyEqual(geometry.voxelSizeXYZ, [0.014, 0.015, 0.03], 'AbsTol', 1e-5);
             testCase.verifyEqual(geometry.originXYZ, [4.61, 6.95, 4.47], 'AbsTol', 1e-5);
@@ -479,7 +474,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             modelFile = ImageConverterNativeZarrTest.writeModelFile(inDir.Folder, zeros(16, 12, 6, 'uint8'), ...
                 {'Material 1'}, [1 0 0], boundingBox);
 
-            geometry = ImageConverter.readSourceGeometry({modelFile});
+            geometry = controllers.ImageConverter.readSourceGeometry({modelFile});
 
             testCase.verifyEqual(geometry.voxelSizeXYZ, [0.014, 0.015, 0.03], 'AbsTol', 1e-9);
             testCase.verifyEqual(geometry.originXYZ, [4.61, 6.95, 4.47], 'AbsTol', 1e-9);
@@ -493,9 +488,9 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             plainFile = ImageConverterNativeZarrTest.writeAmiraVolume(inDir.Folder, 'plain.am', volume, 'binary');
             rleFile = ImageConverterNativeZarrTest.writeAmiraVolume(inDir.Folder, 'rle.am', volume, 'binaryRLE');
 
-            testCase.verifyTrue(ImageConverter.amiraMeshReadsSlices(plainFile));
-            testCase.verifyFalse(ImageConverter.amiraMeshReadsSlices(rleFile), 'an HxByteRLE block cannot be seeked');
-            testCase.verifyFalse(ImageConverter.amiraMeshReadsSlices(fullfile(inDir.Folder, 'missing.am')));
+            testCase.verifyTrue(controllers.ImageConverter.amiraMeshReadsSlices(plainFile));
+            testCase.verifyFalse(controllers.ImageConverter.amiraMeshReadsSlices(rleFile), 'an HxByteRLE block cannot be seeked');
+            testCase.verifyFalse(controllers.ImageConverter.amiraMeshReadsSlices(fullfile(inDir.Folder, 'missing.am')));
         end
 
         function readAmiraMeshSlices_returnsTheRange(testCase)
@@ -506,7 +501,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
 
             for range = {[1 1], [3 5], [7 7], [1 7]}
                 first = range{1}(1); last = range{1}(2);
-                block = ImageConverter.readAmiraMeshSlices(loader, amFile, first, last, loaderOptions);
+                block = controllers.ImageConverter.readAmiraMeshSlices(loader, amFile, first, last, loaderOptions);
                 testCase.verifyEqual(block, permute(volume(:, :, first:last), [1 2 4 3]), ...
                     sprintf('slices %d-%d', first, last));
             end
@@ -526,9 +521,9 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             ds = imageDatastore(inDir.Folder, 'FileExtensions', '.am', ...
                 'ReadFcn', @(filename) error('test:wholeRead', 'The file was read whole: %s', filename));
             converterOptions = struct( ...
-                'fileDepthFcn', @(filename) ImageConverter.readDepthWithLoader(loader, filename, loaderOptions), ...
-                'rangeReader', struct('canRead', @ImageConverter.amiraMeshReadsSlices, ...
-                    'read', @(filename, first, last) ImageConverter.readAmiraMeshSlices(loader, filename, first, last, loaderOptions)));
+                'fileDepthFcn', @(filename) controllers.ImageConverter.readDepthWithLoader(loader, filename, loaderOptions), ...
+                'rangeReader', struct('canRead', @controllers.ImageConverter.amiraMeshReadsSlices, ...
+                    'read', @(filename, first, last) controllers.ImageConverter.readAmiraMeshSlices(loader, filename, first, last, loaderOptions)));
 
             BatchOpt = struct();
             BatchOpt.OutputDirectory        = fullfile(outDir.Folder, 'out.zarr3');
@@ -542,7 +537,7 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
             BatchOpt.ZarrBBShiftsXYZ        = '0, 0, 0';
             BatchOpt.ZarrDownsampleLimitXYZ = '8, 8, 4';
 
-            fnOut = ImageConverter.convertToZarr3Native(ds, BatchOpt, converterOptions);
+            fnOut = controllers.ImageConverter.convertToZarr3Native(ds, BatchOpt, converterOptions);
 
             testCase.verifyEqual(io.zarr.Group(fnOut).openArray('0').read(), volume, ...
                 'level 0 must equal the volume read in slabs');
@@ -572,19 +567,19 @@ classdef ImageConverterNativeZarrTest < matlab.unittest.TestCase
         end
 
         function [loader, loaderOptions] = amiraLoader()
-            % the loader ImageConverter.createImageDatastore resolves for the 'am' extension
+            % the loader controllers.ImageConverter.createImageDatastore resolves for the 'am' extension
             loaderOptions = struct('waitbar', false, 'silentMode', true, 'verbose', false);
             registry = io.ExtensionRegistryLoad();
             loader = io.LoaderFactory.create(registry.resolveLoader('file.am', 'Standard', 'Default'), loaderOptions);
         end
 
         function ds = modelDatastore(folder)
-            % the datastore ImageConverter.createImageDatastore builds for the 'model' extension
+            % the datastore controllers.ImageConverter.createImageDatastore builds for the 'model' extension
             loaderOptions = struct('waitbar', false, 'silentMode', true, 'verbose', false);
             registry = io.ExtensionRegistryLoad();
             loader = io.LoaderFactory.create(registry.resolveLoader('file.model', 'Model', 'Default'), loaderOptions);
             ds = imageDatastore(folder, 'FileExtensions', '.model', ...
-                'ReadFcn', @(filename) ImageConverter.readWithLoader(loader, filename, loaderOptions));
+                'ReadFcn', @(filename) controllers.ImageConverter.readWithLoader(loader, filename, loaderOptions));
         end
     end
 end

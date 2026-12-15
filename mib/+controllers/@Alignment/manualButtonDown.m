@@ -22,8 +22,23 @@ function manualButtonDown(obj)
 %                          the click; the anchor that completes the point set of
 %                          the type (2, 2, 3) accepts the pair
 %                          (:func:`manualAcceptPair`). Ignored in ``translation``
-% Ctrl + click, double     ignored
+% Ctrl + click (either     remove the anchor of the shown pair nearest to the
+% button)                  click, when it lies within ``anchorPickRadius`` (15)
+%                          screen pixels; recorded for Ctrl+Z
+% double click             ignored
 % =======================  =====================================================
+%
+% **Removing an anchor.** Ctrl+Z undoes changes in the order they were made,
+% so it cannot reach the anchors of a pair accepted several pairs back. A pair
+% keeps its anchors after it is accepted and shows them again when the user
+% browses back to it, where Ctrl+click removes one. Only the anchor goes: the
+% transform ``P`` stays, the following anchors move up one place (B becomes A
+% when A is removed), and the next drag works at the stage of the anchors that
+% are left. The right click that completes the point set again accepts the pair
+% again. Distances are measured on screen (data distance / ``magFactor``), so
+% the pick radius does not depend on the zoom. On Windows Ctrl + left click
+% arrives as ``SelectionType = 'alt'``, the same as the right button, and
+% Ctrl is read from ``MibController.currentModifier``.
 %
 % **The drag** moves the point of the moving slice under the press ``s`` to the
 % current point ``p`` (reference data coordinates) from the transform ``P0`` at
@@ -63,7 +78,7 @@ imViewAxes = imageDocument.handles.imViewAxes;
 selectionType = hFig.SelectionType;
 modifier = obj.mibController.currentModifier;
 dataToAxes = obj.manual.dataToAxes;
-z = obj.manual.z;
+pair = obj.manual.pair;
 transformationType = obj.BatchOpt.TransformationType{1};
 usesAnchors = ~strcmp(transformationType, 'translation');
 switch transformationType
@@ -71,7 +86,7 @@ switch transformationType
     case {'rigid', 'similarity'};  anchorsToFinish = 2;
     otherwise;                     anchorsToFinish = Inf;
 end
-anchors = obj.manual.pairs.anchors{z};
+anchors = obj.manual.pairs.anchors{pair};
 
 pressPoint = toData(imViewAxes, dataToAxes);
 pressPixel = hFig.CurrentPoint;
@@ -83,9 +98,33 @@ switch selectionType
         obj.manual.message = '';
         obj.manualCorrelate(pressPoint);
     case 'alt'
-        if any(strcmp(modifier, 'control')); return; end
+        if any(strcmp(modifier, 'control'))     % Ctrl + either button
+            removeAnchor();
+            return;
+        end
         startRightPress();
 end
+
+    % ---------------------------------------------------------------------
+    function removeAnchor()
+        anchorPickRadius = 15;      % screen pixels
+        if isempty(anchors)
+            obj.manual.message = 'This pair has no anchors to remove.';
+            obj.manualRender(false);
+            return;
+        end
+        screenDistances = vecnorm(anchors - pressPoint, 2, 2) / obj.mibModel.getMagFactor();
+        [nearestDistance, anchorIndex] = min(screenDistances);
+        if nearestDistance > anchorPickRadius
+            obj.manual.message = 'No anchor next to the click: Ctrl+click on an anchor to remove it.';
+            obj.manualRender(false);
+            return;
+        end
+        manualPushHistory(obj);
+        obj.manual.pairs.anchors{pair}(anchorIndex, :) = [];
+        obj.manual.message = sprintf('Anchor %d removed.', anchorIndex);
+        obj.manualRender(false);
+    end
 
     % ---------------------------------------------------------------------
     function startRightPress()
@@ -110,10 +149,10 @@ end
 
     % ---------------------------------------------------------------------
     function rightClick()
-        if ~usesAnchors || isempty(obj.manual) || obj.manual.z ~= z; return; end
-        currentAnchors = obj.manual.pairs.anchors{z};
+        if ~usesAnchors || isempty(obj.manual) || obj.manual.pair ~= pair; return; end
+        currentAnchors = obj.manual.pairs.anchors{pair};
         manualPushHistory(obj);
-        obj.manual.pairs.anchors{z} = [currentAnchors; pressPoint];
+        obj.manual.pairs.anchors{pair} = [currentAnchors; pressPoint];
         if size(currentAnchors, 1) + 1 >= anchorsToFinish
             manualAcceptPair(obj);
         else
@@ -124,7 +163,7 @@ end
 
     % ---------------------------------------------------------------------
     function startDrag()
-        startMatrix = obj.manual.pairs.matrix{z};
+        startMatrix = obj.manual.pairs.matrix{pair};
         dragActive = false;
         saved = struct('motion', {hFig.WindowButtonMotionFcn}, 'up', {hFig.WindowButtonUpFcn}, ...
             'scroll', {hFig.WindowScrollWheelFcn});
@@ -146,7 +185,7 @@ end
             end
             newMatrix = manualDragMatrix(transformationType, startMatrix, pressPoint, toData(imViewAxes, dataToAxes), anchors);
             if isempty(newMatrix); return; end
-            obj.manual.pairs.matrix{z} = newMatrix;
+            obj.manual.pairs.matrix{pair} = newMatrix;
             manualPlaceMoving(obj, newMatrix);
         end
 
@@ -154,14 +193,14 @@ end
         function onRelease()
             restoreCallbacks();
             if ~dragActive; return; end
-            newMatrix = obj.manual.pairs.matrix{z};
+            newMatrix = obj.manual.pairs.matrix{pair};
             if ~usesAnchors     % translation: whole pixels, no resampling blur
                 newMatrix(1:2, 3) = round(newMatrix(1:2, 3));
             end
-            obj.manual.pairs.matrix{z} = newMatrix;
+            obj.manual.pairs.matrix{pair} = newMatrix;
             if ~isequal(newMatrix, startMatrix)
                 manualPushHistory(obj, startMatrix, anchors);
-                obj.manual.pairs.changed(z) = true;
+                obj.manual.pairs.changed(pair) = true;
             end
             obj.manualRender(true);
         end
@@ -169,7 +208,7 @@ end
         % -----------------------------------------------------------------
         function cancelDrag()
             restoreCallbacks();
-            obj.manual.pairs.matrix{z} = startMatrix;
+            obj.manual.pairs.matrix{pair} = startMatrix;
             obj.manual.message = 'Drag cancelled - nothing changed.';
             obj.manualRender(false);
         end

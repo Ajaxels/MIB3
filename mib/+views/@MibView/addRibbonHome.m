@@ -272,6 +272,12 @@ homeHandles.batch = Button(sprintf("Batch\nprocessing"),  Icon(fullfile(iconPath
 homeHandles.batch.Description = 'Start the batch processing tool';
 column.add(homeHandles.batch);
 
+% % --------- Image converter ---------
+column = section.addColumn();
+homeHandles.imageConverter = Button(sprintf("Image\nconverter"), Icon(fullfile(iconPath, 'image_converter_24px.png')));
+homeHandles.imageConverter.Description = 'Convert a directory of images to another format: TIF, PNG, JPG, pyramidal TIF or OME-Zarr';
+column.add(homeHandles.imageConverter);
+
 % % --------- Dataset chunking ---------
 column = section.addColumn();
 homeHandles.chunking = DropDownButton(sprintf("Dataset\nchunking"), Icon(fullfile(iconPath, 'grid_24px.png')));

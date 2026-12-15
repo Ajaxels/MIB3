@@ -13,7 +13,7 @@ function status = updateAutomaticOptions(obj)
 %   levels + ``imregconfig`` optimizer parameters (maximum iterations,
 %   gradient-magnitude tolerance, min / max step length, relaxation
 %   factor).
-% - ``Automatic feature-based`` / ``Automatic feature-based v2`` -
+% - ``Automatic feature-based v2`` -
 %   image downsampling, rotation-invariance flag, the per-detector
 %   parameters for the currently selected ``FeatureDetectorType``, and
 %   the ``estgeotform2d`` (RANSAC) settings - delegated to the shared
@@ -47,7 +47,7 @@ if strcmp(obj.BatchOpt.Algorithm{1}, 'Automatic feature-based v2')
     imageDownsamplingField = 'imgDownsamplingFactorForAnalysis';
     firstInfoText = sprintf(['Downsampling factor for detection (image width = %d px)\n' ...
         '"1" - full resolution;\n"4" - downsample x4 (faster, less precise)'], imgWidth);
-else
+else    % AMST
     imageDownsamplingField = 'imgWidthForAnalysis';
     firstInfoText = sprintf(['Image width for detection (current image = %d px)\n' ...
         '"0" - full resolution;\nsmaller values are faster but less precise'], imgWidth);
@@ -100,7 +100,7 @@ end
 % ============================================================================
 downsampleInfo = struct('field', imageDownsamplingField, 'promptText', firstInfoText, ...
     'limits', [0 imgWidth], 'round', true, ...
-    'minOne', strcmp(obj.BatchOpt.Algorithm{1}, 'Automatic feature-based v2'));
+    'minOne', true);
 [obj.automaticOptions, status] = utils.align.detectorSettingsDlg(parentFig, ...
     obj.BatchOpt.FeatureDetectorType{1}, obj.automaticOptions, downsampleInfo);
 end

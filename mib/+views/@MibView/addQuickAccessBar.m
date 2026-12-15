@@ -42,18 +42,18 @@ qab.help.Text = 'Open MIB documentation';
 qab.help.Description = 'Open MIB documentation';
 obj.gui.add(qab.help);
 
-qab.camera = QABPushButton(Icon(fullfile(iconPath, 'snapshot_16px.png')));
-qab.camera.Text = 'Make a snapshot';
-qab.camera.Description = 'Make a snapshot';
-obj.gui.add(qab.camera);
+%qab.camera = QABPushButton(Icon(fullfile(iconPath, 'snapshot_16px.png')));
+%qab.camera.Text = 'Make a snapshot';
+%qab.camera.Description = 'Make a snapshot';
+%obj.gui.add(qab.camera);
 
-qab.saveModel = QABPushButton(Icon.SAVE_DIRTY_16);
-qab.saveModel.Text = 'Save model to a file';
-qab.saveModel.Description = 'Save model to a file';
-obj.gui.add(qab.saveModel);
+%qab.saveModel = QABPushButton(Icon.SAVE_DIRTY_16);
+%qab.saveModel.Text = 'Save model to a file';
+%qab.saveModel.Description = 'Save model to a file';
+%obj.gui.add(qab.saveModel);
 
-divider = QABPushButton();
-obj.gui.add(divider);
+%divider = QABPushButton();
+%obj.gui.add(divider);
 
 qab.blockMode = QABToggleButton();
 qab.blockMode.QuickAccessIcon = Icon(fullfile(iconPath, 'blockMode_16px.png'));
