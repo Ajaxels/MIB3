@@ -464,7 +464,8 @@ Edit MIB preferences, including colors for **Selection**, **Model**, and **Mask*
 See [Preferences](home-preferences.md) for details.
 
 - **Make override default settings file**: Save your changes to the default settings as the starting settings of new users of this computer or of this MIB installation, see [Overriding default settings](../../../getting-started/configuration/index.md#overriding-default-settings)
-- **Parallel pool**: Start or stop the pool of workers used by the parallel options of MIB tools, with the number of workers set in [Preferences](home-preferences.md). An open pool keeps its number of workers until it is stopped. Stopping a busy pool ends the run that uses it, so MIB asks first. Use this after **Cancel** when the workers keep working, for example when they are still downloading from a remote store.
+- **Parallel pool**: Start or stop the pool of workers used by the parallel options of MIB tools, with the number of workers set in **Parallel workers**. Stopping a busy pool ends the run that uses it, so MIB asks first. Use this after **Cancel** when the workers keep working, for example when they are still downloading from a remote store.
+- **Parallel workers**: Set how many workers the parallel pool starts with. A lower number leaves more processor cores and memory for other programs. If the pool is already running, stop it and start it again to use the new number. The same setting is available in [Preferences](home-preferences.md#parallel-processing).
 
 <div class="clear-float"></div>
 

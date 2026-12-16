@@ -79,7 +79,7 @@ end
 % discard the preferences saved by the newer version (see
 % models.MibModel.initializePreferences)
 
-mibVersion = 'ver. 2026.11.44 / 15.12.2026';
+mibVersion = 'ver. 2026.11.45 / 16.12.2026';
 
 versionStart = strfind(mibVersion, 'ver.');
 versionEnd = strfind(mibVersion, '/');

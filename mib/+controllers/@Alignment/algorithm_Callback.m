@@ -56,8 +56,10 @@ switch methodSelected
     case 'Automatic feature-based v2'
         helpText = 'Use automatic feature detection to align slices.';
         enableWidgets(h, {'TransformationType','TransformationMode','FeatureDetectorType', ...
-            'previewFeaturesBtn','ColorChannel','HDD_Mode','UseParallelComputing'});
+            'previewFeaturesBtn','ColorChannel','HDD_Mode'});
         h.HDD_Mode.Value = hddModeValue;
+        % the BigData alignment does not use the parallel pool
+        if ~obj.isBigData; enableWidgets(h, {'UseParallelComputing'}); end
 
         allowed = {'translation', 'rigid', 'similarity', 'affine'};
         h.TransformationType.Items = allowed;

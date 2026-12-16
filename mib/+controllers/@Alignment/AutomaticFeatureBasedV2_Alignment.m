@@ -34,6 +34,12 @@ function AutomaticFeatureBasedV2_Alignment(obj, parameters)
 % validated (mask present, selection enabled) before the backup and is
 % ignored when transforms are replayed from a loaded ``.coefXY``.
 %
+% With ``UseParallelComputing`` the features are detected on the workers of the
+% open parallel pool, or of a new one with ``preferences.System.cpuParallelLimit``
+% workers; no pool is started for a replay. The warping always runs on the
+% client: ``imwarp`` is multithreaded, and sending the slices to the workers and
+% back takes longer than the warp itself.
+%
 % In GUI mode a diagnostic plot of the cumulative parameters is shown after
 % step 1 and the user can choose **Apply current values** (no smoothing) or
 % **Fix drifts** (interactive running-average smoothing loop with per-component
@@ -45,7 +51,7 @@ function AutomaticFeatureBasedV2_Alignment(obj, parameters)
 %   - **parameters** - struct produced by :meth:`continueBtn_Callback`.
 %     Reads ``TransformationType``, ``TransformationMode``, ``colorCh``,
 %     ``backgroundColor``, ``useBatchMode``, ``method``, ``Subarea``,
-%     ``minX`` / ``maxX`` / ``minY`` / ``maxY``.
+%     ``minX`` / ``maxX`` / ``minY`` / ``maxY``, ``UseParallelComputing``.
 
 % Updates
 %
@@ -147,6 +153,18 @@ cleanupWb = onCleanup(@() safeDeleteWaitbar(pwb));
 
 % --- Step 1: fit per-slice pairwise transforms (skipped when replayed)
 if ~shiftsLoaded
+    if parameters.UseParallelComputing
+        parameters.parforArg = obj.mibModel.preferences.System.cpuParallelLimit;
+        if isempty(gcp('nocreate'))
+            if ~isempty(pwb); pwb.updateText(sprintf('Starting a parallel pool of %d workers...', parameters.parforArg)); end
+            try
+                parpool(parameters.parforArg);
+            catch err
+                utils.dlgs.showErrorDialog(parentFig, err, 'Parallel pool');
+                return;
+            end
+        end
+    end
     if ~isempty(pwb); pwb.updateText('Step 1/2: detecting & matching features...'); end
     % In-memory read: resident stack via getData2D (full slice, orient 3).
     readSliceFcn = @(sliceIndex) cell2mat(obj.mibModel.getData2D( ...

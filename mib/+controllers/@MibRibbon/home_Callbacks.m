@@ -231,6 +231,29 @@ switch mode
             delete(pool);
         end
 
+    case 'Parallel workers'     % obj.handles.ribbonHome.parallelWorkers - set the size of the parallel pool
+        parentFig = obj.mibModel.getProgressBarParent();
+        maxWorkers = obj.mibModel.cpuParallelLimitMax;      % from utils.getMaxParpoolWorkers
+        if maxWorkers < 2       % a spinner needs a range of at least two values
+            dlgOpt = struct('MsgBoxOnly', true, 'Icon', 'puffin_info', 'HeaderLines', 1, 'WindowStyle', 'modal');
+            utils.dlgs.inputUniversalDlg(parentFig, 'Only one parallel worker is available', ...
+                {}, {'The number of workers cannot be changed on this computer.'}, 'Parallel workers', dlgOpt);
+            return;
+        end
+        header = sprintf('Number of workers of the parallel pool, up to %d on this computer.', maxWorkers);
+        dlgOpt = struct('HeaderLines', 2, 'WindowStyle', 'modal', 'Focus', 1);
+        pool = gcp('nocreate');
+        if ~isempty(pool)
+            header = sprintf('%s\nThe running pool keeps its %d workers until it is stopped and started again.', ...
+                header, pool.NumWorkers);
+            dlgOpt.HeaderLines = 4;
+        end
+        defAns = {struct('Spinner', true, 'Value', min([obj.mibModel.preferences.System.cpuParallelLimit, maxWorkers]), ...
+            'Limits', [1 maxWorkers], 'Step', 1, 'Round', true)};
+        answer = utils.dlgs.inputUniversalDlg(parentFig, header, {'Number of workers:'}, defAns, 'Parallel workers', dlgOpt);
+        if isempty(answer); return; end
+        obj.mibModel.preferences.System.cpuParallelLimit = answer{1};
+
     case 'Make override default settings file'     % obj.handles.ribbonHome.prefOverrideMenu
         % the settings of this session that differ from the MIB defaults become the
         % starting preferences of every new user, see MibModel.saveOverridePreferences

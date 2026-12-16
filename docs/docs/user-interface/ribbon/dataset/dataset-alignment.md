@@ -325,6 +325,8 @@ Only the channels you moved are changed: the selected channel, the model, the ma
 
 <label class="widget widget-checkbox">Use intensity gradient</label>: use intensity gradients instead of raw images for better alignment.
 
+<label class="widget widget-checkbox">use parallel computing</label>: use several processor cores to speed up *Automatic feature-based v2* and *AMST*. Not available for BigData datasets. If no parallel pool is running, MIB starts one first, which takes a few seconds. Set the number of workers in *Home ribbon -> Preferences -> Parallel workers*.
+
 <span class="widget widget-dropdown">Background</span>: define background after alignment:
 
   - **White**: all background pixels white.

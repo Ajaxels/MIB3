@@ -464,6 +464,10 @@ classdef Alignment < handle
             h.BigDataPanel.Visible = obj.isBigData;
             h.HDD_Panel.Visible = ~obj.isBigData;
             h.HDD_Mode.Visible = ~obj.isBigData;
+            % algorithm_Callback sets this too, but it runs only when the algorithm is changed
+            if strcmp(h.Algorithm.Value, 'Automatic feature-based v2')
+                h.UseParallelComputing.Enable = ~obj.isBigData;
+            end
 
             utils.updateGUIFromBatchOpt_Shared(obj.view, obj.BatchOpt);
         end
@@ -585,7 +589,7 @@ classdef Alignment < handle
             tooltips.TransformationDegree = '[Feature/Landmarks/Polynomial]: polynomial transform degree';
             tooltips.FeatureDetectorType = '[Automatic feature based]: feature detector';
             tooltips.MedianSize          = '[AMST only]: Z size of the median filter';
-            tooltips.UseParallelComputing = '[AMST only]: enable parallel computing';
+            tooltips.UseParallelComputing = '[Automatic feature-based v2, AMST]: use the parallel pool; not available for BigData datasets';
             tooltips.BackgroundColor     = 'Padding colour for the aligned canvas';
             tooltips.BackgroundColorCustom = '[BackgroundColor->Custom]: custom colour as RGB triplet or grayscale value';
             tooltips.CustomColorValue    = '[BackgroundColor->Custom]: custom colour intensity for the background';

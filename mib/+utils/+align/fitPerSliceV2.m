@@ -36,6 +36,15 @@ function [pairwiseTforms, translations, rotations, scales, affine_params, ok] = 
 % inherit it unchanged. Slices before the first masked slice also get the
 % identity.
 %
+% **Parallel detection** - with ``parameters.parforArg > 0`` the features are
+% detected on the workers of the open parallel pool, in batches of two slices
+% per worker. The slices and masks are read on the client, because
+% ``readSliceFcn`` and ``subarea.readMaskFcn`` hold the whole dataset and would
+% copy it to every worker. Matching and fitting stay on the client and in slice
+% order: which slice is the reference depends on the slices before it, and the
+% RANSAC of ``estgeotform2d`` draws from the random stream of the client, so the
+% result is the same as without workers.
+%
 % Input Arguments:
 %   - **obj** - :class:`controllers.Alignment` (uses ``obj.automaticOptions``).
 %   - **Depth** - [numeric] number of Z-slices.
@@ -46,6 +55,8 @@ function [pairwiseTforms, translations, rotations, scales, affine_params, ok] = 
 %     returns full-resolution slices (the point locations are divided by
 %     ``ratio`` before the fit). The BigData caller, which reads a coarser
 %     pyramid level, passes the setting divided by the level scale.
+%     Optional ``parforArg`` - number of parallel workers for the feature
+%     detection; default ``0``, detection on the client. The caller starts the pool.
 %   - **ratio** - [numeric] extra analysis downsampling (``1`` = none).
 %   - **readSliceFcn** - [function handle] ``@(sliceIndex) -> 2-D grayscale slice``.
 %   - **pairwiseTforms / translations / rotations / scales / affine_params** -
@@ -74,6 +85,14 @@ if nargin < 13 || isempty(subarea); subarea = struct('type', 'Full image'); end
 ok = false;
 maxDistance = obj.automaticOptions.estGeomTransform.MaxDistance;
 if isfield(parameters, 'maxDistance'); maxDistance = parameters.maxDistance; end
+parforArg = 0;
+if isfield(parameters, 'parforArg'); parforArg = parameters.parforArg; end
+% one slice in memory at a time without workers, two per worker with them
+batchSize = max(1, 2 * parforArg);
+
+% the parfor body must not refer to obj: it would be copied to the workers
+automaticOptions = obj.automaticOptions;
+detectPointsType = parameters.detectPointsType;
 
 % update progress bar
 stepIncrement = max([1 floor(Depth/10)]);
@@ -92,13 +111,39 @@ for layer = 1:Depth
         if mod(layer, stepIncrement)==0; pwb.increment(); end
     end
 
-    [featuresDistorted, validPtsDistorted, hasArea, errorText] = utils.align.detectSliceFeaturesV2( ...
-        readSliceFcn(layer), layer, subarea, parameters.detectPointsType, obj.automaticOptions, ratio);
-    if ~isempty(errorText)
-        utils.dlgs.showErrorDialog(parentFig, errorText, 'Alignment');
+    batchIndex = mod(layer - 1, batchSize) + 1;
+    if batchIndex == 1
+        % --- detect the features of the next batch of slices
+        batchLayers = layer:min(layer + batchSize - 1, Depth);
+        numBatchLayers = numel(batchLayers);
+        slices = cell(numBatchLayers, 1);
+        subareas = repmat({subarea}, numBatchLayers, 1);
+        for k = 1:numBatchLayers
+            slices{k} = readSliceFcn(batchLayers(k));
+            if ismember(subarea.type, {'Mask', 'Selection'})
+                sliceMask = subarea.readMaskFcn(batchLayers(k));
+                subareas{k}.readMaskFcn = @(~) sliceMask;   % holds the mask of this slice only
+            end
+        end
+        batchFeatures = cell(numBatchLayers, 1);
+        batchValidPts = cell(numBatchLayers, 1);
+        batchHasArea  = false(numBatchLayers, 1);
+        batchErrors   = cell(numBatchLayers, 1);
+        parfor (k = 1:numBatchLayers, parforArg)
+            [batchFeatures{k}, batchValidPts{k}, batchHasArea(k), batchErrors{k}] = ...
+                utils.align.detectSliceFeaturesV2(slices{k}, batchLayers(k), subareas{k}, ...
+                detectPointsType, automaticOptions, ratio);
+        end
+        if parforArg > 0; drawnow limitrate; end     % deliver a Cancel click made during the batch
+    end
+    featuresDistorted = batchFeatures{batchIndex};
+    validPtsDistorted = batchValidPts{batchIndex};
+
+    if ~isempty(batchErrors{batchIndex})
+        utils.dlgs.showErrorDialog(parentFig, batchErrors{batchIndex}, 'Alignment');
         return;
     end
-    if ~hasArea
+    if ~batchHasArea(batchIndex)
         % Mask / Selection: a slice without the area is assumed aligned to the previous one
         pairwiseTforms{layer} = affinetform2d(eye(3));
         continue;

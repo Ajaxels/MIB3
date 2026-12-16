@@ -400,10 +400,16 @@ popupList.add(header2);
 homeHandles.prefOverrideMenu = ListItem('Make override default settings file', Icon(fullfile(iconPath, 'preferences_24px.png')));
 homeHandles.prefOverrideMenu.Description = 'Save the settings that differ from the MIB defaults as the starting settings of new users';
 popupList.add(homeHandles.prefOverrideMenu);
+header3 = PopupListHeader('Parallel processing');
+popupList.add(header3);
 % Start or stop the parallel pool; homeUpdateParallelPool sets the tick and description when the menu opens
 homeHandles.parallelPool = matlab.ui.internal.toolstrip.ListItemWithCheckBox('Parallel pool', false);
 homeHandles.parallelPool.Description = 'Start or stop the pool of parallel workers';
 popupList.add(homeHandles.parallelPool);
+% Number of workers of the parallel pool; homeUpdateParallelPool adds the current number to the description
+homeHandles.parallelWorkers = ListItem('Parallel workers', Icon(fullfile(iconPath, 'parfor_workers_24px.png')));
+homeHandles.parallelWorkers.Description = 'Set the number of workers of the parallel pool';
+popupList.add(homeHandles.parallelWorkers);
 homeHandles.preferences.Popup = popupList;
 column.add(homeHandles.preferences);
 
