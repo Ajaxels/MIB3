@@ -31,6 +31,8 @@ else
     obj.stitching.edges(k).valid = true;   % re-include a previously excluded seam
 end
 obj.resolvePending = true;   % positions are stale until the next Re-solve
+obj.refreshExcludeButton();
+drawnow('nocallbacks');      % answer the click before the table and the pair view are redrawn
 obj.updateWidgets();
 obj.renderPairView();
 notify(obj, 'SeamsUpdated');

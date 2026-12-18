@@ -158,7 +158,7 @@ classdef MibDataset < matlab.mixin.Copyable
         snapshot = copyModelLayers(obj)        % take independent copies of the labels, selection and mask layer objects (model type travels with them)
         restoreModelLayers(obj, snapshot)      % put back layer objects taken with copyModelLayers
         result = copySlice(obj, sliceFrom, sliceTo, orient)      % Copy a slice from one position to another across all layers
-        createModel(obj, modelType, modelMaterialNames)        % allocate memory for a new model layer; handles conversion between packed (type-63) and separate-layer models
+        createModel(obj, modelType, modelMaterialNames, modelData)        % allocate memory for a new model layer; handles conversion between packed (type-63) and separate-layer models
         result = cropDataset(obj, cropF, options)        % Crop all layers of the dataset (image, labels, mask, selection); handles Virtual → Standard conversion
         result = deleteSlice(obj, sliceNumbers, orient, options) % Delete slices from all layers and synchronize metadata
         flipDataset(obj, mode, parentFigure, showWaitbar)       % flip dataset horizontally, vertically, along Z or T

@@ -1,4 +1,4 @@
-function createModel(obj, modelType, modelMaterialNames)
+function createModel(obj, modelType, modelMaterialNames, modelData)
 % CREATEMODEL - Create an empty model: allocate memory for a new model.
 %
 % Syntax:
@@ -7,6 +7,7 @@ function createModel(obj, modelType, modelMaterialNames)
 %      obj.createModel()
 %      obj.createModel(modelType)
 %      obj.createModel(modelType, modelMaterialNames)
+%      obj.createModel(modelType, [], modelData)
 %
 % This function reinitializes the labels layer (obj.labels) with a
 % zero-filled matrix of the appropriate class and dimensions.
@@ -14,6 +15,9 @@ function createModel(obj, modelType, modelMaterialNames)
 % uint8, type 16383 in uint16) and the separate-layer models (core.MibLabels,
 % types 255/65535/4294967295), the selection and mask layers are converted
 % automatically.
+%
+% Every new array is allocated before any layer of the dataset is replaced, so
+% an out of memory error leaves the dataset as it was.
 %
 % For a BigData dataset the model is a disk store of type 63, 16383 (uint16) or
 % 1073741823 (uint32: bits 1-30 index, bit 31 mask, bit 32 selection); the
@@ -33,6 +37,10 @@ function createModel(obj, modelType, modelMaterialNames)
 %
 %   - **modelMaterialNames** *(optional)* - [cell] cell array with names of materials; only
 %     used for model types 63 and 255; ignored for larger types
+%   - **modelData** *(optional)* - [numeric] ``[height width depth 1 time]`` material
+%     indices that become the model instead of zeros; the size and the class must be those
+%     of the new layer, and for the packed types no index may exceed ``modelType``. Not
+%     used for BigData datasets
 %
 % Output Arguments:
 %   (none)
@@ -58,6 +66,7 @@ function createModel(obj, modelType, modelMaterialNames)
 % Updates
 % Ported from MIB2 mibImage.createModel
 
+if nargin < 4; modelData = []; end
 if nargin < 3; modelMaterialNames = []; end
 if nargin < 2; modelType = NaN; end
 
@@ -140,7 +149,6 @@ if modelType == 63 || modelType == 16383
         % Already this packed type: clear the model bits, preserve the mask and
         % selection bits
         if obj.labels.exists
-            obj.labels.data = bitand(obj.labels.data, obj.labels.flagsMask);
             [h, w, d, ~, t] = size(obj.labels.data);
             obj.labels.height    = h;
             obj.labels.width     = w;
@@ -148,12 +156,30 @@ if modelType == 63 || modelType == 16383
             obj.labels.colors    = 1;
             obj.labels.time      = t;
             obj.labels.dim_yxzct = [h, w, d, 1, t];
+            % about 512 MB at a time: setData writes into the layer in place, while
+            % an expression over obj.labels.data would make a full copy of it
+            voxelBytes = 1 + (modelType == 16383);
+            slicesPerBlock = max(1, floor(512e6 / (h * w * voxelBytes)));
+            for timePoint = 1:t
+                for firstSlice = 1:slicesPerBlock:d
+                    lastSlice = min(firstSlice + slicesPerBlock - 1, d);
+                    if isempty(modelData)
+                        block = zeros([h, w, lastSlice - firstSlice + 1], containerClass);
+                    else
+                        block = modelData(:, :, firstSlice:lastSlice, 1, timePoint);
+                    end
+                    obj.labels.setData(block, 'labels', 3, [], ...
+                        struct('z', [firstSlice lastSlice], 't', [timePoint timePoint]));
+                end
+            end
         else
-            obj.labels = core.MibLabels63(zeros(dims, containerClass), meta);
+            if isempty(modelData); modelData = zeros(dims, containerClass); end
+            obj.labels = core.MibLabels63(modelData, meta);
         end
     else
         % Was another type: pack the existing selection/mask into a single matrix
-        newLabels = core.MibLabels63(zeros(dims, containerClass), meta);
+        if isempty(modelData); modelData = zeros(dims, containerClass); end
+        newLabels = core.MibLabels63(modelData, meta);
         newData = newLabels.data;
         if isa(obj.labels, 'core.MibLabels63')
             % the other packed type: move the two flags to this layout's bits
@@ -180,34 +206,29 @@ if modelType == 63 || modelType == 16383
     end
 else
     % Switching to type 255, 65535, or 4294967295
-    if isa(obj.labels, 'core.MibLabels63') && obj.labels.exists
-        % Extract selection and mask from packed bits before replacing the labels
-        selData = uint8(bitget(obj.labels.data, obj.labels.selectionBit));
-        obj.selection = core.MibLabels(selData, meta);
-        if obj.maskExist
-            maskData = uint8(bitget(obj.labels.data, obj.labels.maskBit));
-            obj.mask = core.MibLabels(maskData, meta);
+    if isempty(modelData)
+        switch modelType
+            case 65535
+                modelData = zeros(dims, 'uint16');
+            case 4294967295
+                modelData = zeros(dims, 'uint32');
+            otherwise
+                modelData = zeros(dims, 'uint8');
         end
     end
+    newLabels = core.MibLabels(modelData, meta);
+    newLabels.maxMaterials = modelType;
 
-    % Allocate model data with the appropriate MATLAB class
-    switch modelType
-        case 255
-            newData = zeros(dims, 'uint8');
-            meta{'imgClass'} = 'uint8';
-        case 65535
-            newData = zeros(dims, 'uint16');
-            meta{'imgClass'} = 'uint16';
-        case 4294967295
-            newData = zeros(dims, 'uint32');
-            meta{'imgClass'} = 'uint32';
-        otherwise
-            newData = zeros(dims, 'uint8');
-            meta{'imgClass'} = 'uint8';
+    if isa(obj.labels, 'core.MibLabels63') && obj.labels.exists
+        % Extract selection and mask from packed bits before replacing the labels;
+        % both are built before either is assigned, see the allocation order above
+        newSelection = core.MibLabels(uint8(bitget(obj.labels.data, obj.labels.selectionBit)), meta);
+        if obj.maskExist
+            obj.mask = core.MibLabels(uint8(bitget(obj.labels.data, obj.labels.maskBit)), meta);
+        end
+        obj.selection = newSelection;
     end
-
-    obj.labels = core.MibLabels(newData, meta);
-    obj.labels.maxMaterials = modelType;
+    obj.labels = newLabels;
 
     % Generate random display colours for large models
     if modelType >= 65535

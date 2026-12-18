@@ -31,6 +31,7 @@ if obj.hasWidget('seamTable')
     end
 end
 
+obj.markCurrentSeamRow();   % the score colours hide the selection highlight
 obj.renderPairView();
 obj.renderMiniMap();   % refresh the current-pair highlight
 obj.refreshExcludeButton();   % the button reflects THIS seam's exclusion state

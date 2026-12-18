@@ -367,6 +367,10 @@ classdef VolRenApp < handle
             obj.view.handles.alphaAxes.YAxis.Color = 'none';
             obj.view.handles.alphaAxes.XTickMode = 'auto';
             obj.view.handles.alphaAxes.XAxis.FontSize = 8;
+            % the default axes interactions would pan the plot while a point is dragged
+            disableDefaultInteractivity(obj.view.handles.alphaAxes);
+            obj.view.handles.AlphacurveLabel.Tooltip = ...
+                'Drag a point to move it, "Shift+click" to add a point, "Ctrl+click" to remove the closest point';
 
             % update font and size
             Font = obj.mibModel.preferences.System.Font;
@@ -509,76 +513,124 @@ classdef VolRenApp < handle
             %
             % Input Arguments:
             %   - **event** - [event] MATLAB UI callback event from ``obj.view.handles.alphaAxes``
+            %
+            % Actions:
+            %
+            % - left mouse button on a point - the point becomes active and follows the pointer
+            %   until the button is released. A press further than ``grabDistance`` pixels from
+            %   every point is ignored. The point keeps its offset from the pointer, so a click
+            %   without a move does not shift it. Interior points stay between their neighbours,
+            %   at least 1/256 of the intensity range away; the first and the last points move
+            %   only vertically. The volume is updated during the drag, while
+            %   ``AnimationPropertyChanged`` is fired once, on release, and only when the curve
+            %   has changed.
+            % - ``Shift`` + click - add a point; ignored at the ends of the intensity range and
+            %   at the intensity of an existing point, because ``interp1`` in
+            %   :meth:`recalculateAlphamap` requires unique intensities
+            % - ``Ctrl`` + click - remove the closest interior point
+            %
+            % The right mouse button is not used.
+            %
+            % The lines of the plot are not pickable (:meth:`plotAlphaPlot`), so that a press on a
+            % point arrives here. The drag ends when something else resets
+            % ``volumeAlphaCurve.activePoint``, e.g. a frame applied by the animation editor.
 
             if obj.mibModel.preferences.System.DeveloperMode
                 fprintf('controllers.VolRenApp.alphaAxesButtonDown: triggered\n');
             end
-            xy = obj.view.handles.alphaAxes.CurrentPoint;
-            seltype = obj.view.gui.SelectionType;
-            modifier = obj.view.gui.CurrentModifier;
-
-            xy = [xy(1,1); xy(1,2)];    % get x,y coordinates
-            % correct y-coordinate
-            xy(2) = min([xy(2), 1]);
-            xy(2) = max([xy(2), 0]);
+            hFig = obj.view.gui;
+            alphaAxes = obj.view.handles.alphaAxes;
+            modifier = hFig.CurrentModifier;
+            [pointerX, pointerY] = getPointerPosition();
 
             if isempty(modifier)
-                switch seltype
-                    case {'normal', 'extend'}    % left click
-                        if isempty(obj.volumeAlphaCurve.activePoint)
-                            %warndlg(sprintf('!!! Warning !!!\n\nPlease select a point for modification!\n\nThe right mouse click: selects a point that should be modified\nShift + left mouse click: adds a new point\nCtrl + left mouse click: removes the closest point'), ...
-                            %    'No active point');
-                            uialert(obj.view.gui, ...
-                                sprintf('!!! Warning !!!\n\nPlease select a point for modification!\n\nThe right mouse click: selects a point that should be modified\nShift + left mouse click: adds a new point\nCtrl + left mouse click: removes the closest point'), ...
-                                'No active point', 'Icon', 'info');
-                            return;
-                        end
-                        if xy(1) > 0 && xy(1) < obj.maxIntValue
-                            if obj.volumeAlphaCurve.activePoint > 1 && obj.volumeAlphaCurve.x(obj.volumeAlphaCurve.activePoint) < 1
-                                if xy(1) >= obj.volumeAlphaCurve.x(obj.volumeAlphaCurve.activePoint+1)*obj.maxIntValue
-                                    xy(1) = obj.volumeAlphaCurve.x(obj.volumeAlphaCurve.activePoint+1)*obj.maxIntValue - obj.maxIntValue/256;
-                                end
-                                if xy(1) <= obj.volumeAlphaCurve.x(obj.volumeAlphaCurve.activePoint-1)*obj.maxIntValue
-                                    xy(1) = obj.volumeAlphaCurve.x(obj.volumeAlphaCurve.activePoint-1)*obj.maxIntValue + obj.maxIntValue/256;
-                                end
-                                obj.volumeAlphaCurve.x(obj.volumeAlphaCurve.activePoint) = xy(1)/obj.maxIntValue;
-                            end
+                if strcmp(hFig.SelectionType, 'alt'); return; end   % right click
 
-                        end
-                        obj.volumeAlphaCurve.y(obj.volumeAlphaCurve.activePoint) = xy(2);
-                        obj.plotAlphaPlot();
-                        obj.recalculateAlphamap();
-                        obj.notifyAnimationProperty('Volume.alphaCurve');
+                grabDistance = 12;      % in pixels
+                axesSize = alphaAxes.InnerPosition(3:4);
+                distances = hypot((obj.volumeAlphaCurve.x - pointerX)*axesSize(1), ...
+                    (obj.volumeAlphaCurve.y - pointerY)*axesSize(2)/diff(alphaAxes.YLim));
+                [distance, pointIndex] = min(distances);
+                if distance > grabDistance; return; end
 
-                    case 'open'      % double click, select an active point
-
-                    case 'alt'       % right click, modify the closest point
-                        [~, pointIndex] = min(abs(obj.volumeAlphaCurve.x-xy(1)/obj.maxIntValue)); % find the closest point
-                        obj.volumeAlphaCurve.activePoint = pointIndex;
-                        obj.plotAlphaPlot();
-                end
+                obj.volumeAlphaCurve.activePoint = pointIndex;
+                obj.plotAlphaPlot();
+                offsetX = obj.volumeAlphaCurve.x(pointIndex) - pointerX;
+                offsetY = obj.volumeAlphaCurve.y(pointIndex) - pointerY;
+                curveChanged = false;
+                hFig.WindowButtonMotionFcn = @(~, ~) dragPoint();
+                hFig.WindowButtonUpFcn = @(~, ~) releasePoint();
             else
                 switch modifier{1}
                     case 'shift'    % add a point
-                        xy(1) = xy(1)/obj.maxIntValue;
-                        obj.volumeAlphaCurve.x(end+1) = xy(1);
-                        obj.volumeAlphaCurve.y(end+1) = xy(2);
+                        if pointerX <= 0 || pointerX >= 1 || ismember(pointerX, obj.volumeAlphaCurve.x); return; end
+                        obj.volumeAlphaCurve.x(end+1) = pointerX;
+                        obj.volumeAlphaCurve.y(end+1) = min(max(pointerY, 0), 1);
                         [obj.volumeAlphaCurve.x, sortIndices] = sort(obj.volumeAlphaCurve.x);
                         obj.volumeAlphaCurve.y = obj.volumeAlphaCurve.y(sortIndices);
-                        obj.volumeAlphaCurve.activePoint = find(obj.volumeAlphaCurve.x == xy(1));
-                        obj.plotAlphaPlot();
-                        obj.recalculateAlphamap();
+                        obj.volumeAlphaCurve.activePoint = find(obj.volumeAlphaCurve.x == pointerX);
                     case 'control'  % remove the point
                         if numel(obj.volumeAlphaCurve.x) < 3; return; end     % the border points can't be deleted
-                        [~, pointIndex] = min(abs(obj.volumeAlphaCurve.x(2:end-1)-xy(1)/obj.maxIntValue)); % find the closest point
+                        [~, pointIndex] = min(abs(obj.volumeAlphaCurve.x(2:end-1) - pointerX)); % find the closest point
                         pointIndex = pointIndex + 1;
                         obj.volumeAlphaCurve.x(pointIndex) = [];
                         obj.volumeAlphaCurve.y(pointIndex) = [];
                         obj.volumeAlphaCurve.activePoint = [];
+                    otherwise
+                        return;
                 end
                 obj.plotAlphaPlot();
                 obj.recalculateAlphamap();
                 obj.notifyAnimationProperty('Volume.alphaCurve');
+            end
+
+            function [x, y] = getPointerPosition()
+                % pointer position in the units of volumeAlphaCurve: x is a fraction of maxIntValue
+                x = alphaAxes.CurrentPoint(1, 1)/obj.maxIntValue;
+                y = alphaAxes.CurrentPoint(1, 2);
+            end
+
+            function dragPoint()
+                if isempty(obj.volumeAlphaCurve.activePoint)    % the curve was replaced during the drag
+                    stopDrag();
+                    return;
+                end
+                [newX, newY] = getPointerPosition();
+                newX = newX + offsetX;
+                newY = min(max(newY + offsetY, 0), 1);
+
+                currentX = obj.volumeAlphaCurve.x(pointIndex);
+                if pointIndex == 1 || pointIndex == numel(obj.volumeAlphaCurve.x)
+                    newX = currentX;    % the border points define the ends of the intensity range
+                else
+                    minX = obj.volumeAlphaCurve.x(pointIndex-1) + 1/256;
+                    maxX = obj.volumeAlphaCurve.x(pointIndex+1) - 1/256;
+                    if minX <= maxX
+                        newX = min(max(newX, minX), maxX);
+                    else
+                        newX = currentX;    % no space between the neighbours
+                    end
+                end
+                if newX == currentX && newY == obj.volumeAlphaCurve.y(pointIndex); return; end
+
+                obj.volumeAlphaCurve.x(pointIndex) = newX;
+                obj.volumeAlphaCurve.y(pointIndex) = newY;
+                curveChanged = true;
+                % move the existing lines, plotAlphaPlot would recreate them on every mouse move
+                set(obj.alphaPlotHandle{3}, 'XData', obj.volumeAlphaCurve.x*obj.maxIntValue, 'YData', obj.volumeAlphaCurve.y);
+                set(obj.alphaPlotHandle{4}, 'XData', newX*obj.maxIntValue, 'YData', newY);
+                obj.recalculateAlphamap();
+            end
+
+            function releasePoint()
+                dragPoint();    % the position where the button was released
+                stopDrag();
+                if curveChanged; obj.notifyAnimationProperty('Volume.alphaCurve'); end
+            end
+
+            function stopDrag()
+                hFig.WindowButtonMotionFcn = [];
+                hFig.WindowButtonUpFcn = [];
             end
         end
 
@@ -1182,6 +1234,8 @@ classdef VolRenApp < handle
                 obj.alphaPlotHandle{4} = plot(obj.view.handles.alphaAxes, obj.volumeAlphaCurve.x(obj.volumeAlphaCurve.activePoint)*obj.maxIntValue, obj.volumeAlphaCurve.y(obj.volumeAlphaCurve.activePoint), 'r.');
                 obj.alphaPlotHandle{4}.MarkerSize = obj.Settings.Volume.markerSize+2;
             end
+            % let the mouse clicks through to alphaAxesButtonDown, also those on top of the points
+            set(findobj(obj.view.handles.alphaAxes, 'Type', 'line'), 'HitTest', 'off', 'PickableParts', 'none');
 
             obj.view.handles.alphaAxes.XLim = [0, obj.maxIntValue];
             obj.view.handles.alphaAxes.YLim = [-0.1, 1.1];
@@ -1999,8 +2053,12 @@ classdef VolRenApp < handle
                 return;
             end
 
+            wb = uiprogressdlg(obj.view.gui, 'Message', sprintf('Updating the %s overlay\nPlease wait...', overlayType), ...
+                'Title', 'Update overlay', 'Cancelable', 'on');
             getOptions = obj.levelReadOptions(overlayType);
             overlay = cell2mat(obj.mibModel.getData3D(overlayType, [], 3, materialId, getOptions));
+            if wb.CancelRequested; delete(wb); return; end
+            wb.Value = 0.4;
             % resize the volume
             if ~isBigData && any(obj.volumeScaleFactor ~= 1)
                 rescaleOpt.imgType = '3D';
@@ -2018,8 +2076,12 @@ classdef VolRenApp < handle
             % add one extra slice for single images
             if imgD < 2; overlay = repmat(overlay, [1 1 2]); end
 
+            if wb.CancelRequested; delete(wb); return; end
+            wb.Value = 0.6;
             % pack the layer into the 255 color slots available in volshow
             [overlayIdx, overlayInfo] = obj.buildOverlayIndexVolume(overlay, overlayType);
+            if wb.CancelRequested; delete(wb); return; end
+            wb.Value = 0.8;
             obj.overlayRowMaterials = overlayInfo.rowMaterials;
             obj.overlayRowNames = overlayInfo.rowNames;
             obj.overlayRowColors = overlayInfo.rowColors;
@@ -2045,6 +2107,7 @@ classdef VolRenApp < handle
             % update rendering style
             obj.volume.OverlayRenderingStyle = obj.view.handles.overlayRenderingStyle.Value; % LabelOverlay, VolumeOverlay, GradientOverlay
             obj.updateModelTable(); % update table with materials
+            delete(wb);
         end
 
         function applyOverlayAlphamap(obj)

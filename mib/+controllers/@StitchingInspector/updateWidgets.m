@@ -8,7 +8,8 @@ function updateWidgets(obj)
 %
 % Table rows follow ``obj.visibleRanking`` (worst first, filtered to the
 % current fix mode: in-plane x/y seams in Fix XY, cross-layer z seams in Fix
-% Z). Row background colour encodes the seam score (red → green); the mini-map
+% Z). Row background colour encodes the seam score (red → green), the seam on
+% screen is white bold on blue (:meth:`markCurrentSeamRow`); the mini-map
 % is redrawn to match. In Fix Z without any cross-layer seam the table lists
 % the mosaic slice boundaries instead (:meth:`syncSliceBoundaryTable`).
 %
@@ -66,17 +67,9 @@ elseif obj.hasWidget('seamTable')
     % Score-coloured row backgrounds (best-effort; harmless if unsupported).
     % The pale colours are kept in both themes, because they match the mini-map tiles;
     % the font is pinned to black, as the dark theme's auto font is near-white
-    try
-        removeStyle(seamTable);
-        for rankPos = 1:numEdges
-            k = visibleRanking(rankPos);
-            addStyle(seamTable, uistyle('BackgroundColor', scoreColor(edges(k).seamScore, edges(k).valid), ...
-                'FontColor', [0 0 0]), 'row', rankPos);
-        end
-    catch
-        % row styling is cosmetic only
-    end
+    colorRowsByScore(seamTable, edges(visibleRanking));
 end
+obj.markCurrentSeamRow();   % the score colours hide the selection highlight
 
 % ---- status line ----------------------------------------------------------
 if obj.hasWidget('statusLabel')
@@ -174,12 +167,22 @@ else
     seamTable.ColumnName = {'Seam', 'Section', 'Seam score', 'Residual px', 'Quality', 'Source', 'Used'};
     seamTable.ColumnWidth = {80, 'auto', 'auto', 'auto', 'auto', 'auto', 'auto'};
 end
+colorRowsByScore(seamTable, edges(visibleRanking));
+end
+
+% =====================================================================
+function colorRowsByScore(seamTable, rowEdges)
+% COLORROWSBYSCORE - Background of every table row from the score of its seam.
+% One style per COLOUR, not per row: each addStyle is a round trip to the window,
+% and 520 of them took 2.7 s after every fix, against 0.03 s for the few colours.
 try
     removeStyle(seamTable);
-    for rankPos = 1:numRows
-        k = visibleRanking(rankPos);
-        addStyle(seamTable, uistyle('BackgroundColor', scoreColor(edges(k).seamScore, edges(k).valid), ...
-            'FontColor', [0 0 0]), 'row', rankPos);
+    if isempty(rowEdges); return; end
+    rowColors = cell2mat(arrayfun(@(edge) scoreColor(edge.seamScore, edge.valid), rowEdges(:), 'UniformOutput', false));
+    [colors, ~, colorOfRow] = unique(rowColors, 'rows');
+    for colorIdx = 1:size(colors, 1)
+        addStyle(seamTable, uistyle('BackgroundColor', colors(colorIdx, :), 'FontColor', [0 0 0]), ...
+            'row', find(colorOfRow == colorIdx)');
     end
 catch
     % row styling is cosmetic only

@@ -144,8 +144,20 @@ dataset there is overwritten after confirmation.
 ??? note "Requirements and limitations"
     - MIB version 2.92 (beta 7) or newer
     - each input file may hold one image or a whole volume (e.g. `.am`, `.mrc`); the files are
-      stacked along Z in name order. Each volume must fit into memory, except uncompressed
-      AmiraMesh (`.am`) files, which are read a few slices at a time
+      stacked along Z in name order
+    - for HDF5 files without an XML header, MIB asks which dataset to convert and takes the dataset
+      of the same name from all files
+    - pyramidal TIF files contain the image at several sizes. MIB asks which size to convert and uses
+      it for all files. For Zarr output, always enter the voxel size of the largest image: MIB adjusts
+      it to the selected size
+    - 32-bit images are converted to 16-bit. MIB asks for the intensity range before the conversion
+      and uses it for all files. The suggested range comes from a sample of the slices: type a wider
+      range if the stack has brighter or darker slices, because intensities outside the range are
+      cut off. Labels keep their original values
+    - volumes are read a few slices at a time, so they can be larger than the memory. These volumes
+      are read whole and must fit into memory: compressed AmiraMesh and NRRD files, BigDataViewer
+      HDF5, and floating-point images. Floating-point MRC files are read in parts
+      when their header holds the minimum and maximum intensity
     - memory grows with the image width × height and the Z of <span class="widget widget-edit">Chunk sizes</span>
       (times the Z of <span class="widget widget-edit">Shard X factors</span> when sharding).
       TIF images too large for the memory are converted in bands of rows automatically; for other

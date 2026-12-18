@@ -8,14 +8,19 @@ function accepted = askImportMode(obj, inputPath)
 %
 % Called from :meth:`controllers.Stitching.selectInputBtn_Callback` when the
 % *Position file* source is pointed at a file that can carry a finished stitch -
-% a Fibics Atlas ``.ve-mif`` or a SerialEM ``.mdoc`` - rather than a position
-% text file.
+% a Fibics Atlas ``.ve-mif``, a SerialEM ``.mdoc`` or a Thermo Fisher
+% ``MapsProject.xml`` - rather than a position text file.
 %
-% Both formats record the same three stages of the same job: a nominal placement,
+% All these formats record the same three stages of the same job: a nominal placement,
 % the pairwise seam measurements taken from it, and the final solved positions.
 % Only where they are written differs - Atlas puts each stage in its own sidecar
-% file, SerialEM keeps all three in the one ``.mdoc``. The choice offered is
-% therefore identical, and only the WORDING is vendor-specific.
+% file, SerialEM keeps all three in the one ``.mdoc``, Maps writes one stitching
+% file per tile set. The choice offered is therefore identical, and only the
+% WORDING is vendor-specific.
+%
+% For Maps the question is about the tile sets in ``BatchOpt.MapsTileSets``, which
+% have to be chosen (and ``obj.mapsProject`` read) before. A stitch is offered only
+% when every one of them has it.
 %
 % Both later stages are worth having: MIB can solve from the recorded
 % measurements without re-registering a pixel, or take the finished placement and
@@ -32,20 +37,25 @@ function accepted = askImportMode(obj, inputPath)
 % given).
 %
 % Input Arguments:
-%   - **inputPath** - [char] full path to the ``.ve-mif`` / ``.mdoc`` about to be
-%     opened
+%   - **inputPath** - [char] full path to the ``.ve-mif`` / ``.mdoc`` /
+%     ``MapsProject.xml`` about to be opened
 %
 % Output Arguments:
 %   - **accepted** - [logical] ``false`` only when the user cancelled the dialog;
 %     the caller should then abandon the whole selection
 %
 % See also utils.stitch.findAtlasSidecars, utils.stitch.findMdocSidecar,
-% utils.stitch.buildLayoutAtlas, utils.stitch.buildLayoutMdoc
+% utils.stitch.buildLayoutAtlas, utils.stitch.buildLayoutMdoc,
+% utils.stitch.buildLayoutMaps
 
 accepted = true;
 if isempty(obj.view); return; end                 % batch/headless: BatchOpt decides
 
-descriptor = describeAvailableImport(inputPath);
+if ~isempty(utils.stitch.findMapsProject(inputPath))
+    descriptor = describeMapsImport(obj.mapsProject, obj.BatchOpt.MapsTileSets);
+else
+    descriptor = describeAvailableImport(inputPath);
+end
 if isempty(descriptor.vendorName); return; end    % not a format that carries a stitch
 
 if ~descriptor.hasEdges && ~descriptor.hasPositions
@@ -102,6 +112,11 @@ question = sprintf('%s has already stitched this %s:\n\n%s\n\n%s', ...
 % repeated import keeps the user's habit), otherwise to the fullest import.
 defaultIndex = find(strcmp(buttonValues, obj.BatchOpt.LayoutImport{1}), 1, 'last');
 if isempty(defaultIndex); defaultIndex = numel(buttonLabels); end
+if strcmp(descriptor.vendorName, 'Maps')
+    % MIB's solve of Maps' seams fits them better than Maps' own placement: largest
+    % residual 7 px against 16 px over 52 sections of the reference project.
+    defaultIndex = find(strcmp(buttonValues, edgesValue), 1);
+end
 
 dlgOptions.WindowWidth  = 680;
 dlgOptions.WindowHeight = 400;
@@ -175,6 +190,32 @@ if ~isempty(atlasSidecars.mifPath)
     descriptor.foundLines = foundLines;
 end
 
+end
+
+% =========================================================================
+function descriptor = describeMapsImport(project, chosenTileSets)
+% DESCRIBEMAPSIMPORT - describeAvailableImport for the chosen tile sets of a Maps
+% project. One tile is a finished mosaic, and the stitch of a multi-plane tile set
+% cannot be read (utils.stitch.buildLayoutMaps).
+chosenIdx = utils.stitch.matchMapsTileSets(project, chosenTileSets);
+entries = strtrim(strsplit(chosenTileSets, newline));
+if isempty(chosenIdx); chosenIdx = 1:numel(project.tileSets); end    % nothing chosen = the only one
+tileSets = project.tileSets(chosenIdx);
+isMosaic = arrayfun(@(tileSet) numel(tileSet.tiles) > 1, tileSets);
+isStitched = arrayfun(@(tileSet) ~isempty(tileSet.stitchingPath) && isscalar(tileSet.planes), tileSets);
+
+descriptor = struct('vendorName', 'Maps', 'mosaicNoun', 'tile set', 'gridNoun', 'stage', ...
+    'hasEdges', false, 'hasPositions', false, 'foundLines', {{}});
+if any(isMosaic) && all(isStitched(isMosaic))
+    descriptor.hasEdges     = true;
+    descriptor.hasPositions = true;
+    maxShown = 5;
+    descriptor.foundLines   = strcat({'    '}, entries(1:min(end, maxShown)));
+    if numel(entries) > maxShown; descriptor.foundLines{end+1} = '    ...'; end
+    if numel(tileSets) > 1
+        descriptor.foundLines{end+1} = sprintf('    %s stitched', describeCount(numel(tileSets), 'tile set'));
+    end
+end
 end
 
 % =========================================================================

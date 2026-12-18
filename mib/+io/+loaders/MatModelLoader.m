@@ -7,7 +7,8 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
 % .mibCat - MATLAB categorical format (imgOut as categorical, options struct)
 %
 % The loader caches the raw model array in files(i).data during loadMetadata
-% to avoid re-reading the file in loadImages.
+% to avoid re-reading the file in loadImages. With ``options.deferModel`` the
+% array stays in the file, for callers that read it in parts (readModelBlock).
 
     methods
         function obj = MatModelLoader(options)
@@ -50,6 +51,11 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
             %   - **filenames** - cell array with full path filenames to load
             %   - **options** - *(optional)* struct for metadata loading
             %
+            %     - ``deferModel`` - [logical, ``{false}``] leave the model array of a single
+            %       integer ``.model`` file of version 7.3 on disk: ``files.data`` is empty and
+            %       ``files.source`` is for :meth:`readModelBlock`. Files that cannot be read
+            %       in parts, or that do not state their model type, are loaded as usual
+            %
             % Output Arguments:
             %   - **imginfo** - dictionary with model metadata containing fields:
             %
@@ -69,7 +75,8 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
             %     - ``height``, ``width``, ``noLayers`` - dimensions
             %     - ``color``, ``time`` - always 1
             %     - ``imgClass`` - MATLAB class of the raw array
-            %     - ``data`` - raw model array (cached)
+            %     - ``data`` - raw model array (cached); empty when it was deferred
+            %     - ``source`` - see :meth:`openSliceRange`; empty unless the array was deferred
             %
             % **Example 1** - load model metadata:
             %
@@ -84,6 +91,7 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
 
             % Initialize default options
             if ~isfield(options, 'waitbar'); options.waitbar = true; end
+            if ~isfield(options, 'deferModel'); options.deferModel = false; end
 
             % Init imginfo with standard defaults
             imginfo = core.MibImage.initializeImgInfo();
@@ -110,7 +118,8 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
                 'color',     [], ...
                 'time',      [], ...
                 'imgClass',  [], ...
-                'data',      []);
+                'data',      [], ...
+                'source',    []);
 
             % Initialize waitbar
             pwb = [];
@@ -134,8 +143,20 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
                 ext = lower(strrep(ext, '.', ''));
 
                 % Load the MAT file
+                source = [];
                 try
-                    res = load(filename, '-mat');
+                    if options.deferModel && noFiles == 1
+                        source = obj.openSliceRange(filename);
+                        if ~isempty(source) && (~source.hasModelType || ~startsWith(source.imgClass, {'uint', 'int'}))
+                            source = [];
+                        end
+                    end
+                    if isempty(source)
+                        res = load(filename, '-mat');
+                    else
+                        res = load(filename, '-mat', source.otherVariables{:});
+                        res.(source.variable) = [];
+                    end
                 catch ME
                     utils.dlgs.showErrorDialog([], ME, 'MatModel Loader Error', sprintf('Could not load file:\n%s\n', filename));
                     continue;
@@ -277,6 +298,11 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
 
                 % Dimensions: file saves squeeze(data) → [H W D] or [H W] for 2D
                 sz = size(rawData);
+                imgClass = class(rawData);
+                if ~isempty(source)
+                    sz = source.size;
+                    imgClass = source.imgClass;
+                end
                 H = sz(1);
                 W = sz(2);
                 D = 1;
@@ -289,7 +315,7 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
                 imginfo{"Width"}          = W;
                 imginfo{"Depth"}          = D;
                 imginfo{"Time"}           = T;
-                imginfo{"imgClass"}       = class(rawData);
+                imginfo{"imgClass"}       = imgClass;
                 imginfo{"Colors"}         = 1;
                 imginfo{"Filename"}       = filename;
 
@@ -299,8 +325,9 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
                 files(iFile).noLayers = D;
                 files(iFile).color    = 1;
                 files(iFile).time     = T;
-                files(iFile).imgClass = class(rawData);
+                files(iFile).imgClass = imgClass;
                 files(iFile).data     = rawData;  % cache to avoid re-reading
+                files(iFile).source   = source;
 
                 loadedCount = loadedCount + 1;
 
@@ -313,7 +340,7 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
             imginfo{"numEntries"} = loadedCount;
         end
 
-        function [img, imginfo] = loadImages(~, files, imginfo, ~)
+        function [img, imginfo] = loadImages(obj, files, imginfo, ~)
             % LOADIMAGES - Assemble cached model data from files into a 5-D array.
             %
             % Syntax:
@@ -342,6 +369,11 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
             %      [img, imginfo]   = loader.loadImages(files, imginfo);
             %
 
+            if isscalar(files) && ~isempty(files.source)
+                img = obj.readModelBlock(files.source, [1 files.width], [1 files.noLayers]);
+                return;
+            end
+
             H        = max([files.height]);
             W        = max([files.width]);
 
@@ -367,6 +399,80 @@ classdef MatModelLoader < io.loaders.BaseImageLoader
                 end
                 z1 = z2 + 1;
             end
+        end
+    end
+
+    methods
+        function source = openSliceRange(~, filename, ~)
+            % OPENSLICERANGE - See :meth:`io.loaders.BaseImageLoader.openSliceRange`.
+            %
+            % ``loadMetadata`` loads the whole model, so the file is examined with ``whos``
+            % instead. Models of MIB are MAT files of version 7.3 (HDF5), which ``matfile``
+            % reads in parts; older files and categorical models are read whole. Labels are
+            % never scaled, so every numeric class qualifies.
+            %
+            % Besides ``depth`` the source holds what :meth:`loadMetadata` and
+            % :meth:`readModelBlock` need: ``size``, ``imgClass``, ``otherVariables`` (the
+            % names of the variables next to the model), ``hasModelType``, and
+            % ``splitDimension`` (2 - columns, 3 - slices) with ``splitChunk``, the
+            % dimension along which the file is cheapest to read in parts and the
+            % thickness of its HDF5 chunks there. MATLAB makes the chunks of most volumes
+            % span all slices, so that a single slice costs as much as the whole file.
+            source = [];
+            if H5F.is_hdf5(filename) <= 0; return; end
+            variables = whos('-file', filename);
+            nameFields = {'modelVariable', 'imgVariable', 'model_var'};
+            nameFields = nameFields(ismember(nameFields, {variables.name}));
+            if isempty(nameFields); return; end
+            stored = load(filename, '-mat', nameFields{1});
+            labels = variables(strcmp({variables.name}, stored.(nameFields{1})));
+            if ~isscalar(labels) || numel(labels.size) ~= 3 || ...
+                    ~(startsWith(labels.class, {'uint', 'int'}) || ismember(labels.class, {'single', 'double'}))
+                return;
+            end
+            chunkSize = h5info(filename, ['/' labels.name]).ChunkSize;
+            if isempty(chunkSize); chunkSize = [labels.size(1:2) 1]; end   % not chunked: slices are contiguous
+            splitDimension = 2;
+            if chunkSize(3) / labels.size(3) < chunkSize(2) / labels.size(2); splitDimension = 3; end
+            source = struct('filename', filename, 'variable', labels.name, 'depth', labels.size(3), ...
+                'size', labels.size, 'imgClass', labels.class, ...
+                'otherVariables', {setdiff({variables.name}, labels.name)}, ...
+                'hasModelType', ismember('modelType', {variables.name}), ...
+                'splitDimension', splitDimension, 'splitChunk', chunkSize(splitDimension));
+        end
+
+        function block = readSliceRange(~, source, first, last, ~)
+            % READSLICERANGE - See :meth:`io.loaders.BaseImageLoader.readSliceRange`.
+            model = matfile(source.filename);
+            block = model.(source.variable)(:, :, first:last);
+        end
+
+        function block = readModelBlock(~, source, columns, slices)
+            % READMODELBLOCK - Read a range of columns and slices of a model left in its file.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      block = loader.readModelBlock(source, columns, slices)
+            %
+            % Input Arguments:
+            %   - **source** - [struct] from :meth:`openSliceRange`, or ``files.source`` of
+            %     :meth:`loadMetadata`; ``source.splitDimension`` tells which of the two
+            %     ranges to divide
+            %   - **columns** - [1x2] first and last column
+            %   - **slices** - [1x2] first and last slice
+            %
+            % Output Arguments:
+            %   - **block** - ``[height columns slices]`` array of the class stored in the file
+            %
+            % **Example 1** - read the first 100 columns of all slices:
+            %
+            %   .. code-block:: matlab
+            %
+            %      source = loader.openSliceRange('Labels.model');
+            %      block = loader.readModelBlock(source, [1 100], [1 source.depth]);
+            model = matfile(source.filename);
+            block = model.(source.variable)(:, columns(1):columns(2), slices(1):slices(2));
         end
     end
 

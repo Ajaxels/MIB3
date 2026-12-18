@@ -154,6 +154,7 @@ if isempty(BatchOpt.Filename)
         '*.h5;*.hdf5',            'HDF5 (*.h5, *.hdf5)'; ...
         '*.mat',                  'MATLAB file (*.mat)'; ...
         '*.mibCat',               'MIB categorical (*.mibCat)'; ...
+        '*.mod',                  'IMOD contours (*.mod)'; ...
         '*.mrc;*.rec;*.st',       'IMOD MRC (*.mrc, *.rec, *.st)'; ...
         '*.nrrd',                 'NRRD (*.nrrd)'; ...
         '*.tif;*.tiff',           'TIFF (*.tif, *.tiff)'; ...
@@ -202,6 +203,8 @@ end
 loaderOptions.showWaitbar  = false;
 loaderOptions.ParentFigure = obj.mibGUI;
 loaderOptions.mibPath      = obj.mibPath;
+loaderOptions.targetDataset = obj.I{id};    % [IMOD contours] drawn onto the grid of the open image
+loaderOptions.batchModeSwitch = nargin == 2;
 
 try
     sourceLoader = io.LoaderFactory.create(loaderInfo, loaderOptions);
@@ -213,6 +216,8 @@ end
 
 [sourceImginfo, sourceFiles] = sourceLoader.loadMetadata({BatchOpt.Filename}, loaderOptions);
 
+% a loader that failed or was cancelled has reported it and returns an unconfigured dictionary
+if ~isConfigured(sourceImginfo); return; end
 if ~isKey(sourceImginfo, 'numEntries') || sourceImginfo{"numEntries"} == 0
     utils.dlgs.showErrorDialog(obj.getProgressBarParent(), ...
         sprintf('Loader returned no entries for:\n%s', BatchOpt.Filename), 'Load error');
@@ -220,6 +225,7 @@ if ~isKey(sourceImginfo, 'numEntries') || sourceImginfo{"numEntries"} == 0
 end
 
 [sourceModelRaw, ~] = sourceLoader.loadImages(sourceFiles, sourceImginfo, loaderOptions);
+if isempty(sourceModelRaw); return; end
 
 % Extract material metadata from imginfo (same keys as MibDataset.loadModel)
 sourceMaterialNames  = {};

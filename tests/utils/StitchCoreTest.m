@@ -409,6 +409,56 @@ classdef StitchCoreTest < matlab.unittest.TestCase
                 'full chain with estimated overlap did not recover tile origins');
         end
 
+        function estimateOverlap_acceptsTilesOfDifferentSize(testCase)
+            % Hand-cropped tiles are often a pixel apart. The registration sized
+            % both padded arrays from the first tile and raised "Unable to
+            % perform assignment" on the second. Checked with the larger tile
+            % second AND first, in both directions.
+            original = uint8(testCase.texturedImage(420, 420, 34));
+            tempDir = tempname; mkdir(tempDir);
+            testCase.addTeardown(@() rmdir(tempDir, 's'));
+
+            stepPx = 140;
+            firstSizes  = [200 210; 203 214];   % [H W]
+            secondSizes = [201 213; 200 210];
+            for caseIdx = 1:size(firstSizes, 1)
+                for direction = 'xy'
+                    tileSizes = [firstSizes(caseIdx, :); secondSizes(caseIdx, :)];
+                    origins = [1 1; 1 1];
+                    origins(2, 1 + (direction == 'x')) = 1 + stepPx;
+
+                    layout = testCase.emptyLayout(2);
+                    for k = 1:2
+                        rows = origins(k, 1):(origins(k, 1) + tileSizes(k, 1) - 1);
+                        cols = origins(k, 2):(origins(k, 2) + tileSizes(k, 2) - 1);
+                        tileFilename = fullfile(tempDir, ...
+                            sprintf('case%d_%s_%d.tif', caseIdx, direction, k));
+                        imwrite(original(rows, cols), tileFilename);
+                        layout(k).index     = k;
+                        layout(k).filename  = tileFilename;
+                        layout(k).gridRC    = 1 + (origins(k, :) > 1);
+                        layout(k).nomOrigin = [origins(k, :), 1];
+                        layout(k).tileSize  = [tileSizes(k, :), 1, 1];
+                        layout(k).dataClass = 'uint8';
+                    end
+
+                    estimate = utils.stitch.estimateOverlap(layout);
+
+                    message = sprintf('case %d, direction %s', caseIdx, direction);
+                    % Percent of the FIRST tile, as buildLayoutGrid reads it back.
+                    if direction == 'x'
+                        testCase.verifyEqual(estimate.stepX, [0 stepPx], message);
+                        testCase.verifyEqual(estimate.overlapX, ...
+                            (1 - stepPx / tileSizes(1, 2)) * 100, 'AbsTol', 1e-9, message);
+                    else
+                        testCase.verifyEqual(estimate.stepY, [stepPx 0], message);
+                        testCase.verifyEqual(estimate.overlapY, ...
+                            (1 - stepPx / tileSizes(1, 1)) * 100, 'AbsTol', 1e-9, message);
+                    end
+                end
+            end
+        end
+
         function fullChain3D_recoversJittered3DLayerStack(testCase)
             % PHASE 2 milestone: a 2x2 XY grid over 3 Z-layers, every tile a small
             % Z-stack, cut from a textured 3D volume at JITTERED 3D positions while
@@ -611,6 +661,40 @@ classdef StitchCoreTest < matlab.unittest.TestCase
             others = setdiff(1:numel(pairs), target);
             testCase.verifyEqual([guided(others).measured], [unguided(others).measured], ...
                 'seams that passed the first time are left untouched');
+        end
+
+        function measureAllPairs_tilesFarFromTheGridAreFoundByTheRetries(testCase)
+            % The first search reaches 72 px. A tile further off is found in a
+            % wider window; the seams that passed at once are not touched, and an
+            % overlap with nothing in common stays rejected.
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            specimen = uint8(testCase.texturedImage(700, 1500, 57));
+            trueOrigins = [61 1; 66 360; 180 745];          % [y x]; the third is 120 px low
+            tiles = cell(1, 4);
+            for tileIdx = 1:3
+                rows = trueOrigins(tileIdx, 1) + (0:511);
+                columns = trueOrigins(tileIdx, 2) + (0:511);
+                tiles{tileIdx} = specimen(rows, columns);
+            end
+            tiles{4} = uint8(testCase.texturedImage(512, 512, 91));
+            for tileIdx = 1:4
+                imwrite(tiles{tileIdx}, fullfile(tmpDir.Folder, sprintf('tile_%d.tif', tileIdx)));
+            end
+            layout = utils.stitch.buildLayoutGrid( ...
+                fullfile(tmpDir.Folder, compose('tile_%d.tif', 1:4)), ...
+                struct('rows', 1, 'cols', 4, 'tileOrder', 'Horizontal', 'overlapX', 30, 'overlapY', 30));
+            pairs = utils.stitch.findNeighborPairs(layout);
+            testCase.assertNumElements(pairs, 3);
+
+            single = utils.stitch.measureAllPairs(layout, pairs, struct('retryExpandPx', []));
+            testCase.assertEqual([single.valid], [true false false], ...
+                'precondition: the first pass must miss the displaced tile');
+
+            edges = utils.stitch.measureAllPairs(layout, pairs);
+            testCase.verifyEqual([edges.valid], [true true false]);
+            testCase.verifyEqual(edges(1), single(1));
+            testCase.verifyEqual(double(edges(2).measured(1:2)), trueOrigins(3, :) - trueOrigins(2, :), 'AbsTol', 1);
+            testCase.verifyEqual(edges(2).nominal, pairs(2).nominal);
         end
 
         function solver_stagePriorStopsAConsistentSectionBiasAccumulating(testCase)

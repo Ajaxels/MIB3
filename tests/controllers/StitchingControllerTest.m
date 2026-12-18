@@ -724,6 +724,30 @@ classdef StitchingControllerTest < matlab.unittest.TestCase
             testCase.verifyNumElements(inspector.ranking, numel(controller.edges));
         end
 
+        function onlySeamsOfTheMovedTilesAreScoredAgain(testCase)
+            % Two separately stitched sections: moving a tile of one cannot change
+            % a seam of the other, and reading them all made every manual fix slow.
+            [controller, ~] = testCase.mapsController('Sections');
+            controller.BatchOpt.LayoutImport{1} = 'Vendor seam measurements';
+            controller.buildLayoutFromBatchOpt();
+            controller.optimizePositions_Callback();
+            testCase.assertTrue(controller.seamScoresAreCurrent());
+
+            movedTile = 1;
+            controller.positions(movedTile, 1) = controller.positions(movedTile, 1) + 3;
+            isTouched = [controller.edges.i] == movedTile | [controller.edges.j] == movedTile;
+            testCase.assertTrue(any(isTouched) && ~all(isTouched));
+            expected = utils.stitch.scoreSeams(controller.layout, controller.edges, controller.scoringPositions());
+
+            sentinel = -0.5;       % no correlation gives it: what is still there was not read
+            [controller.edges.seamScore] = deal(sentinel);
+            controller.ensureSeamScores();
+
+            testCase.verifyEqual([controller.edges(isTouched).seamScore], [expected(isTouched).seamScore], 'AbsTol', 1e-9);
+            testCase.verifyEqual([controller.edges(~isTouched).seamScore], repmat(sentinel, 1, nnz(~isTouched)));
+            testCase.verifyTrue(controller.seamScoresAreCurrent());
+        end
+
         function seamScoresGoStaleWhenThePlacementOrTheCorrectionChanges(testCase)
             % The other half of the cache: skipping a rescore that IS needed
             % would rate the mosaic on pixels it no longer shows.
@@ -917,6 +941,253 @@ classdef StitchingControllerTest < matlab.unittest.TestCase
             testCase.verifyNumElements(controller.layout, 2);
             testCase.verifyEmpty(controller.edges, ...
                 'a text position file carries no vendor stitch to import');
+        end
+
+        function mapsGroupIsStitchedSectionBySection(testCase)
+            % A group name stacks every tile set in it. The sections of a Maps
+            % series are not registered to each other, whatever the slice options
+            % say, and the options themselves are left for the next input.
+            [controller, maps] = testCase.mapsController('Sections');
+            controller.BatchOpt.SectionThickness{1} = 0.1;
+            controller.buildLayoutFromBatchOpt();
+
+            testCase.verifyEqual(numel(controller.mapsInfo.sections), 2);
+            testCase.verifyEqual(controller.mapsInfo.sections(1).path, 'Sections\S-009');
+            testCase.verifyTrue(controller.isTileSetStack());
+            testCase.verifyEqual(controller.sectionMode(), 'unrelated');
+            testCase.verifyFalse(controller.registerSlicesAvailable());
+            testCase.verifyTrue(controller.BatchOpt.RegisterSlices);
+            testCase.verifyNotEmpty(controller.edges);
+            testCase.verifyEmpty(controller.positions, 'seam-only import must leave the solve to MIB');
+
+            controller.optimizePositions_Callback();
+            for sectionIdx = 1:2
+                tiles = find([controller.layout.zLayer] == sectionIdx);
+                cells = vertcat(controller.layout(tiles).gridRC);
+                expected = (cells(:, 1) - 1) * maps.stepPerRow + (cells(:, 2) - 1) * maps.stepPerColumn;
+                relative = controller.positions(tiles, 1:2) - controller.positions(tiles(1), 1:2);
+                testCase.verifyEqual(relative, expected - expected(1, :), 'AbsTol', 0.5);
+            end
+            testCase.verifyEqual(controller.canvas.size(3), 2);
+            testCase.verifyEqual(controller.canvas.pixSize.z, 0.1, 'AbsTol', 1e-9, ...
+                'the section thickness must reach the canvas Stitch reuses');
+            testCase.verifyEqual(controller.canvas.pixSize.x, controller.layout(1).pixSize.x, 'AbsTol', 1e-9);
+        end
+
+        function mapsSelectionOrderIsTheStackOrder(testCase)
+            controller = testCase.mapsController(sprintf('Sections\\S-010\nSections\\S-009'));
+            controller.buildLayoutFromBatchOpt();
+            testCase.verifyEqual({controller.mapsInfo.sections.path}, {'Sections\S-010', 'Sections\S-009'});
+        end
+
+        function mapsTileSetsWithoutAStitchAreMeasured(testCase)
+            % Seams for some of the sections only would skip the measuring step
+            % and leave the others on the nominal grid, so nothing is imported.
+            [controller, maps] = testCase.mapsController(sprintf('Sections\\S-010\nOther\\Loose'));
+            evalc('controller.buildLayoutFromBatchOpt();');
+            testCase.verifyEmpty(controller.edges);
+
+            controller.measureOverlaps_Callback();
+            isLinked = [controller.layout([controller.edges.i]).zLayer] ~= ...
+                [controller.layout([controller.edges.j]).zLayer];
+            testCase.verifyFalse(any(isLinked), 'sections must not be linked to each other');
+            controller.optimizePositions_Callback();
+            loose = find([controller.layout.zLayer] == 2);
+            testCase.verifyEqual(diff(controller.positions(loose, 1:2)), maps.stepPerColumn, 'AbsTol', 1);
+        end
+
+        function mapsPlacementWithAnIslandIsNotRatedComplete(testCase)
+            % An imported placement counts its groups of connected tiles like the
+            % solver does: one per section is complete, more is a missing link.
+            controller = testCase.mapsController('Sections');
+            controller.BatchOpt.LayoutImport{1} = 'Vendor seams + solved positions';
+            controller.buildLayoutFromBatchOpt();
+            testCase.verifySize(controller.positions, [numel(controller.layout), 3]);
+            testCase.verifyEqual(controller.solverInfo.nComponents, 2);
+            rmseLabel = testCase.attachChipLabel(controller);
+            controller.refreshQualityChip();
+            testCase.verifyFalse(contains(rmseLabel.Text, 'unmeasured'));
+
+            % Cut the corner tile of S-010 off in Maps' own file.
+            stitchingPath = controller.mapsProject.tileSets( ...
+                strcmp({controller.mapsProject.tileSets.path}, 'Sections\S-010')).stitchingPath;
+            stitchText = fileread(stitchingPath);
+            seams = regexp(stitchText, '<a:TileRegistration.*?</a:TileRegistration>', 'match');
+            lastTile = '<a:Tile><a:Column>1</a:Column><a:Row>1</';
+            isLastTile = ~cellfun(@isempty, regexp(seams, lastTile, 'once'));
+            testCase.assertGreaterThan(nnz(isLastTile), 0, 'the helper''s seam format changed');
+            for seam = seams(isLastTile)
+                stitchText = strrep(stitchText, seam{1}, strrep(seam{1}, '>true<', '>false<'));
+            end
+            fileId = fopen(stitchingPath, 'w');
+            fwrite(fileId, stitchText);
+            fclose(fileId);
+
+            controller.buildLayoutFromBatchOpt();
+            testCase.verifyEqual(controller.solverInfo.nComponents, 3);
+            rmseLabel = testCase.attachChipLabel(controller);
+            controller.refreshQualityChip();
+            testCase.verifySubstring(rmseLabel.Text, '1 tile(s) unmeasured');
+        end
+
+        function mapsVolumeKeepsTheSliceOptions(testCase)
+            % A multi-plane tile set is a block of slices like a folder tile.
+            controller = testCase.mapsController('Other\Volume');
+            evalc('controller.buildLayoutFromBatchOpt();');
+            testCase.verifyFalse(controller.isTileSetStack());
+            testCase.verifyTrue(controller.registerSlicesAvailable());
+            testCase.verifyEqual(controller.sectionMode(), 'prealigned');
+            testCase.verifyNumElements(controller.layout, 2);
+
+            controller.BatchOpt.RegisterSlices = false;
+            evalc('controller.buildLayoutFromBatchOpt();');
+            testCase.verifyNumElements(controller.layout, 6, 'split into one piece per plane');
+            testCase.verifyFalse(controller.isTileSetStack());
+        end
+
+        function mapsStitchRunsFromABatchProtocol(testCase)
+            % The whole job from a BatchOpt struct, as a protocol runs it: stack,
+            % voxel size, name and sidecar all come from the chosen group.
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            maps = mibtest.helpers.makeMapsProject(tmpDir.Folder);
+            template = testCase.newController();
+            protocol = struct('LayoutSource', {{'Position file'}}, 'InputPath', maps.projectPath, ...
+                'MapsTileSets', 'Sections', 'SectionThickness', {{0.1}}, ...
+                'LayoutImport', {{'Vendor seam measurements'}}, 'OutputMode', {{'In memory'}}, ...
+                'showWaitbar', false);
+            controllers.Stitching(template.mibModel, [], protocol);
+
+            image = template.mibModel.I{template.mibModel.getActiveId()}.image;
+            testCase.verifyEqual(image.depth, 2);
+            testCase.verifyEqual(image.pixSize.z, 0.1, 'AbsTol', 1e-9);
+            [~, stitchedName] = fileparts(image.filename);
+            testCase.verifyEqual(stitchedName, 'Sections_stitch');
+            sidecarPath = fullfile(tmpDir.Folder, 'Sections.mibstitch.json');
+            testCase.assertTrue(isfile(sidecarPath));
+
+            % The restored layout is still recognised as separate sections.
+            restored = testCase.newController();
+            [restored.layout, ~, ~, ~, ~, ~, ~, settings] = utils.stitch.loadProject(sidecarPath);
+            restored.applyProjectSettings(settings);
+            testCase.verifyEqual(restored.sectionMode(), 'unrelated');
+            testCase.verifyEqual(restored.BatchOpt.MapsTileSets, 'Sections');
+            testCase.verifyEqual(restored.BatchOpt.SectionThickness{1}, 0.1);
+        end
+
+        function mapsDialogReturnsTheStackOrder(testCase)
+            % The real modal window, operated by a timer once it is built.
+            [controller, ~] = testCase.mapsController('Sections');
+            project = utils.stitch.readMapsProject(controller.BatchOpt.InputPath);
+            messages = {};
+            defaults = struct('tileSets', 'Sections', 'sectionThickness', 0.1);
+
+            % Accepted as it opens: the whole group comes back as the group.
+            [tileSets, thickness] = testCase.operateMapsDialog(project, defaults, {@(widget) press(widget('continueButton'))});
+            testCase.verifyEqual(tileSets, 'Sections');
+            testCase.verifyEqual(thickness, 0.1);
+
+            % Reordered by hand, then a volume added, which cannot join a stack.
+            [tileSets, thickness] = testCase.operateMapsDialog(project, defaults, { ...
+                @(widget) pickRow(widget('sectionTable'), 2), ...
+                @(widget) press(widget('moveUpButton')), ...
+                @(widget) tick(widget('tileSetTree'), 'Volume'), ...
+                @(widget) note(widget), ...
+                @(widget) pickRow(widget('sectionTable'), 3), ...
+                @(widget) press(widget('removeButton')), ...
+                @(widget) note(widget), ...
+                @(widget) set(widget('thicknessField'), 'Value', 0.07), ...
+                @(widget) press(widget('continueButton'))});
+            testCase.verifyEqual(tileSets, sprintf('Sections\\S-010\nSections\\S-009'));
+            testCase.verifyEqual(thickness, 0.07);
+            testCase.verifySubstring(messages{1}, 'several planes');
+            testCase.verifySubstring(messages{2}, '2 sections');
+
+            tileSets = testCase.operateMapsDialog(project, defaults, {@(widget) press(widget('cancelButton'))});
+            testCase.verifyEmpty(tileSets);
+
+            function press(button)
+                assert(button.Enable, 'The button "%s" is disabled.', button.Text);
+                button.ButtonPushedFcn(button, []);
+            end
+            function pickRow(sectionTable, row)
+                sectionTable.Selection = row;
+                sectionTable.SelectionChangedFcn(sectionTable, []);      % only a click fires it
+            end
+            function tick(tree, name)
+                tree.CheckedNodes = [tree.CheckedNodes; findall(tree, 'Type', 'uitreenode', 'Text', name)];
+                tree.CheckedNodesChangedFcn(tree, []);
+            end
+            function note(widget)
+                messages{end + 1} = widget('messageLabel').Text;
+            end
+        end
+
+        function mapsDialogTicksARange(testCase)
+            % The right-click menu of the tree ticks and unticks ranges in the
+            % order the tree shows them: Other\Loose, Other\Volume, Sections\S-009,
+            % Sections\S-010.
+            [controller, ~] = testCase.mapsController('Sections');
+            project = utils.stitch.readMapsProject(controller.BatchOpt.InputPath);
+            seen = struct('startEnabled', [], 'rangeText', '', 'boldNode', '', 'rows', []);
+            tileSets = testCase.operateMapsDialog(project, struct(), { ...
+                @(widget) menuOn(widget, 'Loose'), ...
+                @(widget) noteEnabled(widget), ...
+                @(widget) choose(widget('rangeStartMenu')), ...
+                @(widget) noteBold(widget), ...
+                @(widget) menuOn(widget, 'S-010'), ...
+                @(widget) noteRangeText(widget), ...
+                @(widget) choose(widget('tickRangeMenu')), ...
+                @(widget) noteRows(widget), ...
+                @(widget) menuOn(widget, 'Other  (2)'), ...
+                @(widget) choose(widget('untickRangeMenu')), ...
+                @(widget) press(widget('continueButton'))});
+            testCase.verifyEqual(seen.startEnabled, [true false], ...
+                'before a range start: Start a range here only');
+            testCase.verifyEqual(seen.boldNode, 'Loose');
+            testCase.verifyEqual(seen.rangeText, 'Tick from Loose to here');
+            testCase.verifyEqual(seen.rows, 4);
+            testCase.verifyEqual(tileSets, 'Sections');
+
+            function menuOn(widget, nodeText)
+                tree = widget('tileSetTree');
+                node = findall(tree, 'Type', 'uitreenode', 'Text', nodeText);
+                tree.ContextMenu.ContextMenuOpeningFcn(tree.ContextMenu, ...
+                    struct('InteractionInformation', struct('Node', node)));
+            end
+            function choose(menuItem)
+                assert(strcmp(menuItem.Enable, 'on'), 'The menu item "%s" is disabled.', menuItem.Text);
+                menuItem.MenuSelectedFcn(menuItem, []);
+            end
+            function press(button)
+                assert(button.Enable, 'The button "%s" is disabled.', button.Text);
+                button.ButtonPushedFcn(button, []);
+            end
+            function noteEnabled(widget)
+                seen.startEnabled = [strcmp(widget('rangeStartMenu').Enable, 'on'), ...
+                    strcmp(widget('tickRangeMenu').Enable, 'on')];
+            end
+            function noteBold(widget)
+                styles = widget('tileSetTree').StyleConfigurations;
+                seen.boldNode = styles.TargetIndex{1}.Text;
+            end
+            function noteRangeText(widget)
+                seen.rangeText = widget('tickRangeMenu').Text;
+            end
+            function noteRows(widget)
+                seen.rows = size(widget('sectionTable').Data, 1);
+            end
+        end
+
+        function mapsSelectionNamesTheMosaic(testCase)
+            % The dot in "Left-4.5nm" is not an extension.
+            controller = testCase.mapsController('Wafer\Left-4.5nm');
+            testCase.verifyEqual(controller.mapsSelectionName(), 'Left-4.5nm');
+            [~, stitchedName] = fileparts(controller.stitchedFilename());
+            testCase.verifyEqual(stitchedName, 'Left-4.5nm_stitch');
+            controller.BatchOpt.MapsTileSets = sprintf('Sections\\S-010\nSections\\S-009');
+            testCase.verifyEqual(controller.mapsSelectionName(), 'Sections');
+            controller.BatchOpt.MapsTileSets = sprintf('Sections\\S-010\nOther\\Loose');
+            testCase.verifyEqual(controller.mapsSelectionName(), 'MapsProject');
         end
 
         function legacyAtlasImportFieldIsAccepted(testCase)
@@ -1286,6 +1557,52 @@ classdef StitchingControllerTest < matlab.unittest.TestCase
             controller = testCase.newController();
             controller.BatchOpt.LayoutSource{1} = 'Position file';
             controller.BatchOpt.InputPath = montage.mdocPath;
+        end
+
+        function [tileSets, thickness] = operateMapsDialog(testCase, project, defaults, steps)
+            % Open utils.dlgs.selectMapsTileSetsDlg and run steps, each with a
+            % function that finds a widget by its Tag. A window still open after a
+            % minute is closed, so a failure cannot block the test run.
+            stepError = [];
+            hasRun = false;
+            operator = timer('ExecutionMode', 'fixedSpacing', 'Period', 0.2, 'TimerFcn', @(~, ~) operate());
+            guard = timer('StartDelay', 60, 'TimerFcn', @(~, ~) delete(dialogWindow()));
+            start(operator);
+            start(guard);
+            [tileSets, thickness] = utils.dlgs.selectMapsTileSetsDlg([], project, defaults);
+            stop([operator, guard]);
+            delete([operator, guard]);
+            testCase.assertTrue(hasRun, 'the dialog was never operated');
+            testCase.assertEmpty(stepError);
+
+            function window = dialogWindow()
+                window = findall(groot, 'Type', 'figure', 'Tag', 'selectMapsTileSetsDlg');
+            end
+            function operate()
+                window = dialogWindow();
+                % Modal is set last, when the window is complete.
+                if hasRun || isempty(window) || ~strcmp(window.WindowStyle, 'modal'); return; end
+                hasRun = true;
+                try
+                    for stepIdx = 1:numel(steps)
+                        steps{stepIdx}(@(tag) findall(window, 'Tag', tag));
+                    end
+                catch stepError
+                    delete(window);
+                end
+            end
+        end
+
+        function [controller, maps] = mapsController(testCase, tileSets)
+            % Controller pointed at a synthetic Maps project, importing Maps'
+            % seams - see mibtest.helpers.makeMapsProject for its tile sets.
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            maps = mibtest.helpers.makeMapsProject(tmpDir.Folder);
+            controller = testCase.newController();
+            controller.BatchOpt.LayoutSource{1} = 'Position file';
+            controller.BatchOpt.InputPath       = maps.projectPath;
+            controller.BatchOpt.MapsTileSets    = tileSets;
+            controller.BatchOpt.LayoutImport{1} = 'Vendor seam measurements';
         end
 
         function controller = newController(testCase)

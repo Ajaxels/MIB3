@@ -20,6 +20,8 @@ function result = resliceDataset(obj, sliceNumbers, orient, options)
 %
 %     - ``.showWaitbar`` - logical; **true** (default) shows a progress waitbar
 %     - ``.ParentFigure`` - parent figure handle for the waitbar
+%     - ``.sliceExpression`` - [char] text describing the kept slices in the
+%       action log, such as ``'4:5:120'``; default: the list of ``sliceNumbers``
 %
 % Output Arguments:
 %   - **result** - ``1`` on success, ``0`` on failure
@@ -47,6 +49,7 @@ if nargin < 4; options = struct; end
 if nargin < 3 || isempty(orient); orient = obj.orientation; end
 if ~isfield(options, 'showWaitbar');  options.showWaitbar = true;  end
 if ~isfield(options, 'ParentFigure'); options.ParentFigure = [];   end
+if ~isfield(options, 'sliceExpression'); options.sliceExpression = strjoin(string(sliceNumbers), ', '); end
 
 result = 0;
 
@@ -109,8 +112,8 @@ if orient == 3
     obj.image.boundingBox(6) = obj.image.boundingBox(5) + (obj.image.depth - 1) * obj.image.pixSize.z;
 end
 
-obj.image.actionLog{end+1} = sprintf('Reslice dataset: %s slices kept, orient: %d', ...
-    num2str(numel(sliceNumbers)), orient);
+obj.image.actionLog{end+1} = sprintf('Reslice dataset: kept slices %s (%d in total), orient: %d', ...
+    options.sliceExpression, numel(sliceNumbers), orient);
 
 if options.showWaitbar; wb.Value = 1; delete(wb); end
 result = 1;

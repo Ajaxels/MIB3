@@ -14,7 +14,10 @@ function selectInputBtn_Callback(obj)
 %   - **Position file** - file picker for any kind of file that states where the
 %     tiles go: MIB's position text file (whose filename column may point at images
 %     or, with SubfolderMode, at folders), a **Fibics Atlas** mosaic
-%     (``MosaicInfo_*.ve-mif``), or a **SerialEM** montage (``*.mdoc``). Each
+%     (``MosaicInfo_*.ve-mif``), a **SerialEM** montage (``*.mdoc``), or a
+%     **Thermo Fisher Maps** project (``MapsProject.xml``). A Maps project holds
+%     many tile sets, so the user is asked which ones to stitch
+%     (:func:`utils.dlgs.selectMapsTileSetsDlg`). Each
 %     format offers only the ONE file that states where the tiles go: Atlas's
 %     ``.ve-tie`` / ``.ve-updates`` are detected from the ``.ve-mif``, and a
 %     SerialEM ``.mrc`` is reached from its ``.mdoc`` - a bare stack has no
@@ -54,9 +57,9 @@ if strcmp(layoutSource, 'Bio-Formats metadata')
     obj.BatchOpt.InputPath = strjoin(fullPaths, newline);
     obj.refreshInputPathWidget();
 elseif strcmp(layoutSource, 'Position file')
-    % Pick a position text file, a Fibics Atlas mosaic OR a SerialEM montage -
-    % all state where every tile goes, so they share this source and are told
-    % apart by extension.
+    % Pick a position text file, a Fibics Atlas mosaic, a SerialEM montage OR a
+    % Maps project - all state where every tile goes, so they share this source
+    % and are told apart by extension.
     startFolder = firstExistingPath(obj.BatchOpt.InputPath);
     if isempty(startFolder); startFolder = obj.mibModel.currentDirectory; end
     % Only the .ve-mif is offered for Atlas: it is the one file that names the
@@ -67,12 +70,13 @@ elseif strcmp(layoutSource, 'Position file')
     % go - offering it would let the user pick a stack with no .mdoc beside it
     % and get a failure two steps later.
     [selectedFile, selectedFolder] = uigetfile( ...
-        {'*.txt;*.csv;*.tsv;*.ve-mif;*.mdoc', 'Position files, Atlas mosaics and SerialEM montages'; ...
+        {'*.txt;*.csv;*.tsv;*.ve-mif;*.mdoc;*.xml', 'Position files, Atlas mosaics, SerialEM montages and Maps projects'; ...
          '*.txt;*.csv;*.tsv', 'Position files (*.txt, *.csv, *.tsv)'; ...
          '*.ve-mif', 'Fibics Atlas mosaic (MosaicInfo_*.ve-mif)'; ...
          '*.mdoc', 'SerialEM montage (*.mdoc)'; ...
+         '*.xml', 'Thermo Fisher Maps project (MapsProject.xml)'; ...
          '*.*', 'All files'}, ...
-        'Select position file, Atlas mosaic or SerialEM montage', startFolder);
+        'Select position file, Atlas mosaic, SerialEM montage or Maps project', startFolder);
     if isequal(selectedFile, 0)
         return;
     end
@@ -83,7 +87,34 @@ elseif strcmp(layoutSource, 'Position file')
     % them, and they name the same mosaic either way.
     sidecars    = utils.stitch.findAtlasSidecars(inputPath);
     mdocSidecar = utils.stitch.findMdocSidecar(inputPath);
-    if ~isempty(mdocSidecar.mdocPath)
+    if ~isempty(utils.stitch.findMapsProject(inputPath))
+        previousTileSets = obj.BatchOpt.MapsTileSets;
+        try
+            obj.mapsProject = utils.stitch.readMapsProject(inputPath);
+        catch readError
+            utils.dlgs.showErrorDialog(obj.view.gui, readError.message, 'Maps project');
+            return;
+        end
+        if isscalar(obj.mapsProject.tileSets)
+            chosenTileSets   = obj.mapsProject.tileSets.path;      % nothing to choose
+            sectionThickness = obj.BatchOpt.SectionThickness{1};
+        else
+            [chosenTileSets, sectionThickness] = utils.dlgs.selectMapsTileSetsDlg(obj.view.gui, obj.mapsProject, ...
+                struct('tileSets', obj.BatchOpt.MapsTileSets, 'sectionThickness', obj.BatchOpt.SectionThickness{1}));
+            if isempty(chosenTileSets); return; end   % cancelled - leave the previous input untouched
+        end
+        obj.BatchOpt.MapsTileSets = chosenTileSets;
+        if ~obj.askImportMode(inputPath)
+            obj.BatchOpt.MapsTileSets = previousTileSets;
+            return;
+        end
+        obj.BatchOpt.SectionThickness{1} = sectionThickness;
+    elseif strcmpi(extensionOf(inputPath), '.xml')
+        utils.dlgs.showErrorDialog(obj.view.gui, ...
+            'This XML file is not a Thermo Fisher Maps project. Pick the MapsProject.xml of the project folder.', ...
+            'Not a Maps project');
+        return;
+    elseif ~isempty(mdocSidecar.mdocPath)
         if ~mdocSidecar.isMontage
             utils.dlgs.showErrorDialog(obj.view.gui, sprintf([ ...
                 'This SerialEM file records no piece coordinates, so it is not a ' ...
@@ -185,10 +216,17 @@ obj.updateWidgets();
 % Stitch would fuse before pressing it. Other inputs only refresh a preview
 % already on screen.
 importedLayout = ~isempty(utils.stitch.findAtlasSidecars(obj.BatchOpt.InputPath).mifPath) || ...
-                 ~isempty(utils.stitch.findMdocSidecar(obj.BatchOpt.InputPath).mdocPath);
+                 ~isempty(utils.stitch.findMdocSidecar(obj.BatchOpt.InputPath).mdocPath) || ...
+                 ~isempty(obj.mapsInfo);
 if ~isempty(obj.layout) && (importedLayout || ...
         ~isempty(obj.view.handles.previewAxes.Children))
     obj.previewLayoutBtn_Callback();
+end
+
+if ~isempty(obj.mapsInfo) && sum([obj.mapsInfo.sections.numUnplaced]) > 0
+    obj.view.handles.statusLabel.Text = sprintf( ...
+        '%d of %d tiles were not placed by Maps - after Optimize positions check them with Inspect & fix', ...
+        sum([obj.mapsInfo.sections.numUnplaced]), numel(obj.layout));
 end
 
 end

@@ -131,6 +131,9 @@ else
     if isfield(options, 'ParentFigure'); loaderOpts.ParentFigure = options.ParentFigure; end
     if isfield(options, 'mibPath');      loaderOpts.mibPath      = options.mibPath; end
     loaderOpts.showWaitbar = options.showWaitbar;
+    % [IMOD contours] drawn straight onto the grid of this dataset
+    loaderOpts.targetDataset = obj;
+    loaderOpts.batchModeSwitch = options.batchModeSwitch;
 
     try
         loader = io.LoaderFactory.create(options.loaderInfo, loaderOpts);

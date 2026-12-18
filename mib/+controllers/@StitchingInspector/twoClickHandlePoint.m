@@ -58,7 +58,7 @@ if obj.hasWidget('ROIsizeSpinner')
     options.roiSize = obj.view.handles.ROIsizeSpinner.Value;
 end
 tileA = obj.readerFcn(edge.i);
-tileB = obj.readerFcn(edge.j);
+tileB = obj.pairGeometry(obj.currentEdgeIdx).rotateTile(obj.readerFcn(edge.j));   % the frame the clicks were made in
 [refinedOffsetYX, score, confident] = utils.stitch.localCorrelate( ...
     tileA, tileB, clickA, coarseOffsetYX, options);
 

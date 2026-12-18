@@ -12,6 +12,12 @@
 % search path (uap6:LoaderSearchPathOverride, at most 5 folders, package
 % folders only).
 %
+% That is not enough for the launcher inside MIB3.exe, which looks for
+% mclmcrrt*.dll in the folders of PATH only. The package therefore starts
+% MIB3_start.exe (mib3_start.cs), which adds the Runtime folder of the package
+% to PATH and starts MIB3.exe. A PC with MATLAB or the MATLAB Runtime on PATH
+% hides this problem: test as described in win_how_to_sign_mib.md.
+%
 % Requires the Windows SDK (makeappx.exe), found automatically under
 % "Windows Kits\10\bin". GitHub's Windows runners have it preinstalled.
 %
@@ -87,6 +93,15 @@ if robocopyStatus >= 8
     error('packageMsix:layoutCopy', 'robocopy failed with exit code %d', robocopyStatus);
 end
 
+% MIB3_start.exe, the program the package starts; csc.exe is a part of Windows.
+% Compiled after robocopy /MIR, which would remove it from the layout
+cscCompiler = fullfile(getenv('WINDIR'), 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+[status, output] = system(sprintf('"%s" /nologo /target:exe /platform:x64 /optimize /out:"%s" "%s"', ...
+    cscCompiler, fullfile(layoutDir, "MIB3_start.exe"), fullfile(PROJECT_ROOT, "deployment", "mib3_start.cs")));
+if status ~= 0
+    error('packageMsix:startProgram', 'compiling mib3_start.cs failed with exit code %d:\n%s', status, output);
+end
+
 % Tile logos from deployment/mib_logo.png (RGBA, about 300 px): padded with
 % transparent pixels to a square first, so that resizing does not stretch it.
 % The 300x300 copy next to the .msix is for Partner Center -> Store listing.
@@ -138,7 +153,7 @@ manifestText = join([
     "    <Resource Language=""en-us"" />"
     "  </Resources>"
     "  <Applications>"
-    "    <Application Id=""MIB3"" Executable=""MIB3.exe"" EntryPoint=""Windows.FullTrustApplication"">"
+    "    <Application Id=""MIB3"" Executable=""MIB3_start.exe"" EntryPoint=""Windows.FullTrustApplication"">"
     "      <uap:VisualElements DisplayName=""" + DISPLAY_NAME + """ Description=""" + DESCRIPTION + """"
     "                          BackgroundColor=""transparent"""
     "                          Square150x150Logo=""StoreLogos\Square150x150Logo.png"""

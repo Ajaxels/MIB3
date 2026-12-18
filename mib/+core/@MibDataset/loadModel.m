@@ -17,8 +17,24 @@ function result = loadModel(obj, filenames, options)
 % filenames is empty ([]); the loader is bypassed entirely.
 %
 % After the array is obtained the method validates dimensions against the
-% open image, calls createModel(), writes the data, and populates all label
-% metadata properties.
+% open image, writes the model layer, and populates all label metadata
+% properties. The mask and the selection of the dataset are kept.
+%
+% MEMORY. A layer of a large dataset takes tens of GB, so as few copies as
+% possible exist at a time:
+%
+% - a ``.model`` file of version 7.3 stays on disk until its size is known and is
+%   then read in parts (:meth:`io.loaders.MatModelLoader.readModelBlock`). It is read
+%   whole when it has to be cropped or resized in height and width, or when it
+%   replaces a model of the same packed type, which a failed or cancelled reading
+%   would otherwise leave half overwritten
+% - a packed model (types 63 and 16383) is written into the packed layer that the
+%   dataset already has; no new layer is allocated
+% - the memory needed is compared with the free memory before the model is
+%   written. A type-255 model of up to 63 materials that does not fit in the free
+%   physical memory can be opened as type 63 instead: the user is asked, without a
+%   dialog (batch mode or no parent) it is converted with a warning. When the model
+%   does not fit in the page file either, an error is shown and nothing is changed
 %
 % Input Arguments:
 %   - **filenames** - cell array with full file paths, or [] for the import path
@@ -51,6 +67,8 @@ function result = loadModel(obj, filenames, options)
 %     - ``.ParentFigure`` - parent figure handle for dialogs
 %     - ``.mibPath`` - path to MIB installation directory
 %     - ``.showWaitbar`` - [logical, {true}] show progress dialog
+%     - ``.freeMemory`` - [1x2] free bytes of the physical and of the system memory;
+%       measured when missing (Windows only, elsewhere unlimited)
 %
 % Output Arguments:
 %   - **result** - struct with loaded metadata, or [] on error or user cancel
@@ -103,7 +121,8 @@ if ~isfield(options, 'objectClasses');     options.objectClasses = []; end
 
 %% Get raw array and metadata
 
-rawModel         = []; %#ok<NASGU> defensive init; used by isempty check after both code paths
+rawModel         = [];
+modelSource      = [];   % set instead of rawModel while the array is still in the file
 materialNames    = {};
 materialColors   = [];
 modelType        = [];
@@ -152,6 +171,11 @@ else
     % Zarr2/Zarr3 setup loaders to skip the container search and its picker
     if isfield(options, 'ZarrGroupPath'); loaderOpts.ZarrGroupPath = options.ZarrGroupPath; end
     loaderOpts.showWaitbar = options.showWaitbar;
+    % [IMOD contours] drawn straight onto the grid of this dataset
+    loaderOpts.targetDataset = obj;
+    loaderOpts.batchModeSwitch = options.batchModeSwitch;
+    % [.model] keep the array in the file, see MEMORY above
+    loaderOpts.deferModel = true;
 
     try
         loader = io.LoaderFactory.create(options.loaderInfo, loaderOpts);
@@ -173,8 +197,13 @@ else
         return;
     end
 
-    % Load image data
-    [rawModel, ~] = loader.loadImages(files, imginfo, loaderOpts);
+    % Load image data, unless it waits in the file
+    if isfield(files, 'source') && ~isempty(files(1).source)
+        modelSource = files(1).source;
+    else
+        [rawModel, ~] = loader.loadImages(files, imginfo, loaderOpts);
+        files = [];     % a loader may keep the array in there
+    end
 
     % Extract model-specific metadata from imginfo
     if isKey(imginfo, 'modelMaterialNames') && ~isempty(imginfo{"modelMaterialNames"})
@@ -227,7 +256,7 @@ else
     end
 end
 
-if isempty(rawModel)
+if isempty(rawModel) && isempty(modelSource)
     warning('MibDataset:loadModel', 'No model data returned');
     return;
 end
@@ -252,7 +281,7 @@ if isempty(modelType)
 end
 
 % Handle double/single: prompt in GUI mode, auto-convert in batch
-if isa(rawModel, 'double') || isa(rawModel, 'single')
+if isempty(modelSource) && (isa(rawModel, 'double') || isa(rawModel, 'single'))
     if ~options.batchModeSwitch && ~isempty(options.ParentFigure)
         header = 'Convert to uint32?';
         dlgOpt.HeaderLines = 1;
@@ -274,15 +303,26 @@ imgH = obj.image.height;
 imgW = obj.image.width;
 imgD = obj.image.depth;
 
+imgT = obj.image.time;
+
 % Squeeze to remove singleton dims from on-disk 3D format
-rawModel = squeeze(rawModel);
-sz = size(rawModel);
+if isempty(modelSource)
+    rawModel = squeeze(rawModel);
+    sz = size(rawModel);
+else
+    sz = modelSource.size;
+end
 modelH = sz(1);
 modelW = sz(2);
 modelD = 1;
 modelT = 1;
 if numel(sz) >= 3; modelD = sz(3); end
-if numel(sz) >= 5; modelT = sz(5); end
+if numel(sz) >= 4; modelT = prod(sz(4:end)); end
+if modelT > 1 && modelT ~= imgT
+    utils.dlgs.showErrorDialog(parentFigureOf(options), ...
+        sprintf('The model has %d time points, while the image has %d.', modelT, imgT), 'Load model');
+    return;
+end
 % the model's own bounding box describes the dataset only when nothing below
 % has to crop, resize or pad the model
 modelMatchesImage = modelH == imgH && modelW == imgW && modelD == imgD;
@@ -329,87 +369,173 @@ if ~modelMatchesImage && ~options.batchModeSwitch && ~isempty(options.ParentFigu
 end
 
 if modelH ~= imgH || modelW ~= imgW
+    if ~isempty(modelSource)
+        rawModel = loader.loadImages(files, imginfo, loaderOpts);
+        modelSource = [];
+    end
     rawModel = core.MibDataset.applySizeMismatch(rawModel, imgH, imgW, xyAction, offsetY, offsetX);
-    modelH = imgH;
-    modelW = imgW;
 end
 
-% Adjust depth: cut imgD slices from offsetZ when too many, insert at offsetZ
-% when too few
-isPartialImport = false;
-insertStart     = 1;
-insertEnd       = imgD;
+% Slices: cut imgD slices from offsetZ when the model has too many, insert it at
+% offsetZ when too few. A model of one time point goes to the shown one.
+placement = struct('modelFirst', 1, 'imageFirst', 1, 'numSlices', imgD, 'timePoints', 1:imgT);
 if modelD > imgD
-    rawModel = rawModel(:, :, offsetZ + (1:imgD), :, :);
-    modelD = imgD;
+    placement.modelFirst = offsetZ + 1;
 elseif modelD < imgD
-    % Place the sub-stack at the Z offset
-    isPartialImport = true;
-    insertStart  = offsetZ + 1;
-    insertEnd    = min(insertStart + modelD - 1, imgD);
-    insertCount  = insertEnd - insertStart + 1;
-    padded = zeros(modelH, modelW, imgD, 1, modelT, class(rawModel));
-    padded(:, :, insertStart:insertEnd, :, :) = rawModel(:, :, 1:insertCount, :, :);
-    rawModel = padded;
-    modelD = imgD;
+    placement.imageFirst = offsetZ + 1;
+    placement.numSlices  = min(modelD, imgD - offsetZ);
 end
+if modelT < imgT; placement.timePoints = min(obj.slices{5}(1), imgT); end
+isPartialImport = placement.numSlices < imgD || modelT < imgT;
 
-% Ensure 5D: [H W D 1 T]
-rawModel = reshape(rawModel, [modelH, modelW, modelD, 1, modelT]);
-
-% A 16383 model is saved as its unpacked index map; the packed uint16 layout
-% takes it as is (mask and selection bits zero) when every index fits in 14 bits.
-% An index above that would land in the flag bits, so such a file opens as 65535.
-if modelType == 16383
-    if max(rawModel, [], 'all') > 16383; modelType = 65535; end
-    rawModel = uint16(rawModel);
-end
 % A 1073741823 model (packed uint32, BigData only) saved from a BigData store is
-% its index map too; a Standard dataset holds it as the 4294967295 type
-if modelType == 1073741823
-    modelType = 4294967295;
-    rawModel = uint32(rawModel);
+% its index map; a Standard dataset holds it as the 4294967295 type
+if modelType == 1073741823; modelType = 4294967295; end
+
+%% Write the model
+
+% maximum index, filled when the array is examined below
+maxIndex = [];
+numMaterials = numel(materialNames);
+while true
+    isPacked = modelType == 63 || modelType == 16383;
+    switch modelType
+        case {16383, 65535}; layerClass = 'uint16';
+        case 4294967295;     layerClass = 'uint32';
+        otherwise;           layerClass = 'uint8';
+    end
+
+    % an index above the capacity would land in the mask and selection bits of a
+    % packed layer, or be clipped by the class; the file then opens as the next type
+    if isempty(modelSource) && (isPacked || ~isa(rawModel, layerClass))
+        maxIndex = double(max(rawModel, [], 'all'));
+        if maxIndex > modelType
+            modelType = nextModelType(maxIndex);
+            continue;
+        end
+    end
+
+    sameTypeLayer = obj.labels.exists && obj.labels.maxMaterials == modelType && ...
+        isequal(size(obj.labels.data, 1:5), [imgH imgW imgD 1 imgT]);
+    writesInPlace = isPacked && sameTypeLayer && isa(obj.labels, 'core.MibLabels63') && ~strcmp(obj.datasetType, 'BigData');
+    keepsOtherSlices = isPartialImport && obj.modelExist && sameTypeLayer;
+    % the whole array of the right class becomes the layer as it is
+    adoptsArray = ~writesInPlace && ~isPartialImport && modelD == imgD && isempty(modelSource) && isa(rawModel, layerClass);
+
+    % Memory for the arrays that do not exist yet
+    layerBytes = imgH * imgW * imgD * imgT;
+    if writesInPlace
+        newBytes = 0;
+        if ~isempty(modelSource) && obj.modelExist
+            newBytes = prod(modelSource.size) * bytesPerVoxel(modelSource.imgClass);
+        end
+    else
+        newBytes = layerBytes * bytesPerVoxel(layerClass) * ~adoptsArray;
+        if ~isPacked && isa(obj.labels, 'core.MibLabels63') && obj.labels.exists
+            newBytes = newBytes + layerBytes * (1 + obj.maskExist);     % selection and mask get layers of their own
+        end
+    end
+    [physicalBytes, systemBytes] = freeMemory(options);
+
+    if modelType == 255 && newBytes > physicalBytes && isa(obj.labels, 'core.MibLabels63') && ...
+            numMaterials > 0 && numMaterials <= 63 && (isempty(maxIndex) || maxIndex <= 63)
+        if isempty(modelSource) && isempty(maxIndex); maxIndex = double(max(rawModel, [], 'all')); end
+        if isempty(maxIndex) || maxIndex <= 63
+            openAs = askForPackedType(options, numMaterials, newBytes, physicalBytes, newBytes <= systemBytes);
+            if isempty(openAs); return; end
+            if openAs == 63
+                modelType = 63;
+                continue;
+            end
+        end
+    end
+    if newBytes > systemBytes
+        utils.dlgs.showErrorDialog(parentFigureOf(options), sprintf(['There is not enough memory to load this model: ' ...
+            'it needs %.1f GB, while %.1f GB are free.\n\nClose other datasets or programs, or crop the dataset and ' ...
+            'try again. The dataset was not changed.'], newBytes / 1e9, systemBytes / 1e9), 'Load model');
+        return;
+    end
+
+    if adoptsArray
+        modelData = reshape(rawModel, [imgH, imgW, imgD, 1, imgT]);
+        obj.createModel(modelType, [], modelData);
+        break;
+    end
+
+    % Where the voxels come from
+    if ~isempty(modelSource) && writesInPlace && obj.modelExist
+        rawModel = loader.loadImages(files, imginfo, loaderOpts);
+        modelSource = [];
+        continue;   % the array is examined at the top of the loop
+    end
+    if isempty(modelSource)
+        reader = struct('read', @(columns, slices, timePoint) rawModel(:, columns(1):columns(2), slices(1):slices(2), timePoint), ...
+            'splitDimension', 3, 'splitChunk', 1, 'voxelBytes', bytesPerVoxel(class(rawModel)));
+        isRemovable = false;    % nothing can go wrong half way
+    else
+        reader = struct('read', @(columns, slices, ~) loader.readModelBlock(modelSource, columns, slices), ...
+            'splitDimension', modelSource.splitDimension, 'splitChunk', modelSource.splitChunk, ...
+            'voxelBytes', bytesPerVoxel(modelSource.imgClass));
+        isRemovable = writesInPlace;
+    end
+
+    % Where they go: the packed layer of the dataset, or a new array that createModel
+    % puts in place when it is complete
+    if writesInPlace
+        targetLayer = obj.labels;
+    else
+        layerMeta = core.MibImage.initializeImgInfo('pixSize', obj.image.pixSize, ...
+            'Height', imgH, 'Width', imgW, 'Depth', imgD, 'Time', imgT, 'Colors', 1);
+        if keepsOtherSlices
+            targetLayer = core.MibLabels(obj.labels.data, layerMeta);
+        else
+            targetLayer = core.MibLabels(zeros([imgH, imgW, imgD, 1, imgT], layerClass), layerMeta);
+        end
+    end
+
+    [status, maxIndex, ME] = writeModelBlocks(targetLayer, layerClass, reader, placement, modelType, isRemovable, options);
+    switch status
+        case 'cancelled'
+            return;
+        case 'failed'
+            utils.dlgs.showErrorDialog(parentFigureOf(options), ME, 'Load model');
+            return;
+        case 'overflow'
+            modelType = nextModelType(maxIndex);
+            continue;
+    end
+
+    if writesInPlace
+        % what createModel resets for a new model
+        obj.modelExist = true;
+        obj.labels.objectClasses = core.ObjectClasses();
+        obj.labels.maskFilename  = obj.image.maskFilename;
+        obj.selectedMaterial      = 2 + (modelType > 255);
+        obj.selectedAddToMaterial = obj.selectedMaterial;
+    else
+        modelData = targetLayer.data;
+        clear targetLayer reader;
+        rawModel = [];      % copied; createModel may need the memory
+        obj.createModel(modelType, [], modelData);
+    end
+    break;
 end
-
-%% Preserve existing labels on non-imported slices
-
-% When a sub-stack is imported into an existing same-type model, save the
-% current label data before createModel wipes the layer, so the slices
-% outside the insertion window can be restored afterwards.
-existingLabelsData = [];
-if isPartialImport && obj.modelExist && obj.labels.exists && obj.labels.maxMaterials == modelType
-    existingLabelsData = obj.labels.data;
+if strcmp(obj.datasetType, 'BigData')
+    % createModel makes an empty store on disk; an imported array is kept in memory
+    layerMeta = core.MibImage.initializeImgInfo('pixSize', obj.image.pixSize, ...
+        'Height', imgH, 'Width', imgW, 'Depth', imgD, 'Time', imgT, 'Colors', 1);
+    if isPacked
+        obj.labels = core.MibLabels63(modelData, layerMeta);
+        obj.labels.maskFilename = obj.image.maskFilename;
+    else
+        obj.labels = core.MibLabels(modelData, layerMeta);
+        obj.labels.maxMaterials = modelType;
+    end
 end
+if isempty(filenames); obj.labels.filename = 'Labels_none.model'; end   % an imported model is not saved yet
 
-%% Create model and assign data
-
-% createModel handles: layer-type transitions (type-63 ↔ type-255 pack/unpack
-% of sel/mask bits), selectedMaterial, selectedAddToMaterial, lastSegmSelection,
-% and annotations.clearContents().
-obj.createModel(modelType);
-
-% Rebuild the labels object from rawModel using the class constructor so that
-% ALL dimension properties (height, width, depth, colors, time, dim_yxzct,
-% maxInt, dataClass) are derived from the actual data via MibImage.initialize().
-% Direct assignment (obj.labels.data = rawModel) leaves those properties stale
-% when createModel took the type-63 fast path and reused the existing object.
-modelMeta = core.MibImage.initializeImgInfo( ...
-    'pixSize', obj.image.pixSize, ...
-    'Height',  modelH, 'Width', modelW, 'Depth', modelD, 'Time', modelT, 'Colors', 1);
-if modelType == 63 || modelType == 16383
-    % packed; the constructor picks the uint16 layout for the uint16 index map of 16383
-    obj.labels = core.MibLabels63(rawModel, modelMeta);
-    obj.labels.maskFilename = obj.image.maskFilename;
-else
-    obj.labels = core.MibLabels(rawModel, modelMeta);
-    obj.labels.maxMaterials = modelType;
-end
-
-% Merge existing labels back into the slices outside the insertion window
-if ~isempty(existingLabelsData)
-    mergedData = existingLabelsData;
-    mergedData(:, :, insertStart:insertEnd, :, :) = rawModel(:, :, insertStart:insertEnd, :, :);
-    obj.labels.data = mergedData;
+if isempty(maxIndex) && modelType <= 255 && (isempty(materialColors) || isempty(materialNames))
+    maxIndex = double(max(rawModel, [], 'all'));
 end
 
 %% Assign material metadata
@@ -427,7 +553,7 @@ if isempty(materialColors)
         palette = options.preferences.Colors.ModelMaterialColors;
         nMat    = numel(materialNames);
         if nMat == 0
-            nMat = max(0, double(max(rawModel(:))));
+            nMat = max(0, maxIndex);
         end
         nPalette = size(palette, 1);
         if nMat > 0
@@ -436,7 +562,7 @@ if isempty(materialColors)
     else
         % Large model, no preferences, or an empty preference palette: random colors
         nMat = numel(materialNames);
-        if nMat == 0; nMat = max(0, double(max(rawModel(:)))); end
+        if nMat == 0; nMat = max(0, maxIndex); end
         if nMat > 0
             materialColors = rand(nMat, 3);
         end
@@ -446,7 +572,7 @@ end
 % Auto-generate material names if none provided
 if isempty(materialNames)
     nMat = size(materialColors, 1);
-    if nMat == 0; nMat = max(0, double(max(rawModel(:)))); end
+    if nMat == 0; nMat = max(0, maxIndex); end
     if modelType <= 255
         materialNames = arrayfun(@(x) sprintf('mat%d', x), 1:nMat, 'UniformOutput', false);
     else
@@ -566,5 +692,153 @@ for axisIndex = 1:3
             matches = false;
         end
     end
+end
+end
+
+% =========================================================================
+function [status, maxIndex, ME] = writeModelBlocks(targetLayer, layerClass, reader, placement, modelType, isRemovable, options)
+% WRITEMODELBLOCKS - Copy the model into a layer, about 512 MB at a time.
+%
+% targetLayer is a handle (core.MibLabels or core.MibLabels63): its setData method
+% writes a part of the layer in place and, when packed, keeps the mask and selection
+% bits. status is 'done', 'cancelled', 'failed' (ME holds the error) or 'overflow':
+% an index above modelType was met and maxIndex is the highest index so far. Unless
+% done, the blocks already written are zeroed when isRemovable is true.
+status = 'done';
+maxIndex = 0;
+ME = [];
+blockBytes = 512e6;
+
+modelSlices = placement.modelFirst + [0, placement.numSlices - 1];
+sliceShift  = placement.imageFirst - placement.modelFirst;
+columns     = [1, targetLayer.width];
+
+% blocks along the dimension that is the cheapest to divide, in whole file chunks
+if reader.splitDimension == 2; range = columns; otherCount = placement.numSlices; else; range = modelSlices; otherCount = columns(2); end
+unitBytes  = targetLayer.height * otherCount * reader.voxelBytes;
+blockSize  = reader.splitChunk * max(1, floor(blockBytes / unitBytes / reader.splitChunk));
+blockEdges = unique([range(1), (floor((range(1) - 1) / blockSize) + 1) * blockSize + 1 : blockSize : range(2), range(2) + 1]);
+numBlocks  = numel(blockEdges) - 1;
+numTotal   = numBlocks * numel(placement.timePoints);
+
+waitbarHandle = [];
+parentFigure = parentFigureOf(options);
+if options.showWaitbar && numTotal > 1 && ~isempty(parentFigure)
+    waitbarHandle = uiprogressdlg(parentFigure, 'Title', 'Load model', 'Message', 'Loading the model...', 'Cancelable', 'on');
+end
+waitbarCleanup = onCleanup(@() delete(waitbarHandle));
+
+numWritten = 0;
+try
+    for counter = 1:numTotal
+        if ~isempty(waitbarHandle)
+            drawnow limitrate;
+            if waitbarHandle.CancelRequested; status = 'cancelled'; break; end
+        end
+        [blockIndex, timeIndex] = ind2sub([numBlocks, numel(placement.timePoints)], counter);
+        blockRange = [blockEdges(blockIndex), blockEdges(blockIndex + 1) - 1];
+        if reader.splitDimension == 2; columns = blockRange; else; modelSlices = blockRange; end
+
+        block = reader.read(columns, modelSlices, timeIndex);
+        maxIndex = max(maxIndex, double(max(block, [], 'all')));
+        if maxIndex > modelType; status = 'overflow'; break; end
+        numWritten = counter;   % before writing: a write that fails is removed too
+        targetLayer.setData(cast(block, layerClass), 'labels', 3, [], struct('x', columns, ...
+            'z', modelSlices + sliceShift, 't', placement.timePoints([timeIndex timeIndex])));
+        if ~isempty(waitbarHandle); waitbarHandle.Value = counter / numTotal; end
+    end
+catch ME
+    status = 'failed';
+end
+if strcmp(status, 'done') || ~isRemovable; return; end
+
+if ~isempty(waitbarHandle); waitbarHandle.Message = 'Removing the loaded part...'; end
+for counter = 1:numWritten
+    [blockIndex, timeIndex] = ind2sub([numBlocks, numel(placement.timePoints)], counter);
+    blockRange = [blockEdges(blockIndex), blockEdges(blockIndex + 1) - 1];
+    if reader.splitDimension == 2; columns = blockRange; else; modelSlices = blockRange; end
+    targetLayer.setData(zeros([targetLayer.height, diff(columns) + 1, diff(modelSlices) + 1], layerClass), 'labels', 3, [], ...
+        struct('x', columns, 'z', modelSlices + sliceShift, 't', placement.timePoints([timeIndex timeIndex])));
+end
+end
+
+% =========================================================================
+function openAs = askForPackedType(options, numMaterials, newBytes, physicalBytes, fitsSystemMemory)
+% ASKFORPACKEDTYPE - Choose how to open a type-255 model that does not fit in the free memory.
+%
+% Returns 63, 255 or [] when cancelled. 255 is offered only when fitsSystemMemory is
+% true, i.e. the page file can take what the physical memory cannot. Without a dialog
+% the answer is 63, reported as a warning.
+openAs = 63;
+parentFigure = parentFigureOf(options);
+if options.batchModeSwitch || isempty(parentFigure)
+    warning('MibDataset:loadModel:openedAs63', ['The 255-material model needs %.1f GB, while %.1f GB of memory are free. ' ...
+        'It has %d materials and was opened as a 63-material model.'], newBytes / 1e9, physicalBytes / 1e9, numMaterials);
+    return;
+end
+
+packedButton = '63 materials';
+buttons = {packedButton, '255 materials', 'Cancel'};
+slowText = ' Opening it with 255 materials is possible, but MIB will be very slow.';
+if ~fitsSystemMemory
+    buttons(2) = [];
+    slowText = '';
+end
+dlgOpt = struct('Icon', 'puffin_question', 'WindowWidth', 500, 'WindowHeight', 220);
+if isfield(options, 'mibPath'); dlgOpt.mibPath = options.mibPath; end
+answer = utils.dlgs.inputQuestDlg(parentFigure, ...
+    sprintf(['Open this model with 63 materials?\n\nThe model is saved as a 255-material model. It needs %.1f GB of ' ...
+    'memory, while %.1f GB are free.%s\n\nThe model has only %d materials, so nothing is lost when it is opened ' ...
+    'with 63 materials. The file is not changed.'], newBytes / 1e9, physicalBytes / 1e9, slowText, numMaterials), ...
+    'Not enough memory', buttons{:}, packedButton, dlgOpt);
+switch answer
+    case packedButton;    openAs = 63;
+    case '255 materials'; openAs = 255;
+    otherwise;            openAs = [];
+end
+end
+
+% =========================================================================
+function [physicalBytes, systemBytes] = freeMemory(options)
+% FREEMEMORY - Memory that new arrays can take, in bytes.
+%
+% physicalBytes is the installed memory minus everything MATLAB has reserved. The
+% free physical memory reported by Windows is larger: the pages of an array made by
+% zeros, such as the selection layer of a new dataset, are not counted until they are
+% written. systemBytes also counts the page file; arrays above it cannot be made.
+if isfield(options, 'freeMemory') && ~isempty(options.freeMemory)
+    physicalBytes = options.freeMemory(1);
+    systemBytes   = options.freeMemory(2);
+    return;
+end
+try
+    [userView, systemView] = memory();
+    systemBytes   = systemView.SystemMemory.Available;
+    physicalBytes = min(systemView.PhysicalMemory.Total - userView.MemUsedMATLAB, systemBytes);
+catch
+    physicalBytes = Inf;    % memory() is available only on Windows
+    systemBytes   = Inf;
+end
+end
+
+% =========================================================================
+function modelType = nextModelType(maxIndex)
+% NEXTMODELTYPE - Type of an unpacked model that holds maxIndex.
+modelTypes = [255 65535 4294967295];
+modelType = modelTypes(find(modelTypes >= maxIndex, 1));
+end
+
+% =========================================================================
+function numBytes = bytesPerVoxel(className)
+% BYTESPERVOXEL - Bytes of one element of a numeric class.
+numBytes = numel(typecast(cast(0, className), 'uint8'));
+end
+
+% =========================================================================
+function parentFigure = parentFigureOf(options)
+% PARENTFIGUREOF - options.ParentFigure, or [] when missing or deleted.
+parentFigure = [];
+if isfield(options, 'ParentFigure') && ~isempty(options.ParentFigure) && isvalid(options.ParentFigure)
+    parentFigure = options.ParentFigure;
 end
 end

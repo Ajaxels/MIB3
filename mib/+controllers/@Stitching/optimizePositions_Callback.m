@@ -66,6 +66,11 @@ try
     if ~isempty(obj.tforms)
         canvasOptions.tforms = obj.tforms;
     end
+    % Stitch reuses this canvas, so it has to carry the acquisition's scale too
+    layoutPixSize = utils.stitch.layoutPixSize(obj.layout);
+    if ~isempty(layoutPixSize)
+        canvasOptions.pixSize = layoutPixSize;
+    end
     obj.canvas = utils.stitch.planCanvas(obj.layout, obj.positions, canvasOptions);
 catch canvasError
     obj.reportError(canvasError, 'Canvas planning failed');

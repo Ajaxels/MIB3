@@ -151,8 +151,8 @@ function fixModeChanged(obj)
 % the mosaic is Z-aligned; a fix shifts every mosaic slice >= z as one block
 % (the tiles are taken as correctly stitched). It needs a mosaic with more
 % than one slice and slices that belong together: a 2D mosaic, or unrelated
-% slices (Register slices off - stitched one by one on purpose), flips the
-% dropdown back to Fix XY - announced with a DIALOG, since the status line
+% slices (Register slices off, or a stack of Maps tile sets - stitched one by one
+% on purpose), flips the dropdown back to Fix XY - announced with a DIALOG, since the status line
 % alone proved too easy to miss in live testing. Each mode starts from a
 % fitted view, hence the pairZoom reset.
 %
@@ -178,11 +178,23 @@ if strcmp(obj.fixMode(), 'z')
         % Unrelated slices are split into sections with NO section-to-section
         % seams: there is Z, but nothing to align in it - say that rather than
         % call the dataset 2D.
-        if unrelatedSlices
+        % The advice depends on whether the slices CAN be registered here: a stack of
+        % Maps tile sets cannot (Register slices is disabled for it), folder tiles can.
+        dlgOpt.WindowHeight = 210;   % up to four lines and a blank one
+        if unrelatedSlices && obj.stitching.isTileSetStack()
+            statusText = 'Array tomography sections have no Z position - align them after stitching. Staying in Fix XY.';
+            dialogText = sprintf(['This Maps project is array tomography: every section is a separate tile ' ...
+                'set, and Maps records no Z position that relates one section to the next. The sections ' ...
+                'are also rotated and shifted against each other, so Z registration is not offered here ' ...
+                'and the mode stays at Fix XY.\n\n' ...
+                'Stitch the stack, then align its sections with Dataset > Alignment.']);
+            dlgOpt.WindowHeight = 250;   
+        elseif unrelatedSlices
             statusText = 'Slices stitched independently - no Z alignment to fix. Staying in Fix XY.';
-            dialogText = sprintf(['The slices were stitched independently (Register slices is off), so they\n' ...
-                'are not aligned to each other and there is no Z alignment to fix. The mode\n' ...
-                'stays at Fix XY. Tick Register slices to align them.']);
+            dialogText = sprintf(['The slices were stitched independently, so they are not aligned to each ' ...
+                'other and the mode stays at Fix XY.\n\n' ...
+                'To align them: in the Stitching window, tick Register slices on the ' ...
+                'Input tiles tab, then press Measure overlaps and Optimize positions again.']);
         else
             statusText = '2D dataset - no Z slices to align. Staying in Fix XY.';
             dialogText = sprintf(['This dataset is 2D - there are no Z slices to align, so the mode stays at Fix XY.\n' ...
@@ -192,7 +204,6 @@ if strcmp(obj.fixMode(), 'z')
         dlgOpt.MsgBoxOnly = true;
         dlgOpt.Icon = 'puffin_info';
         dlgOpt.HeaderLines = 1;
-        dlgOpt.WindowHeight = 180;
         utils.dlgs.inputUniversalDlg(obj.view.gui, 'Fix Z needs Z slices', {''}, ...
             {dialogText}, 'Fix Z', dlgOpt);
         return;

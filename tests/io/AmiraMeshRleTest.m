@@ -125,6 +125,31 @@ classdef AmiraMeshRleTest < matlab.unittest.TestCase
             testCase.verifyEqual(loaded, labels);
         end
 
+        function labelsWithProgressDialogPatchSize(testCase)
+            % With a parent figure the writer reports progress to a uiprogressdlg. For 74 slices
+            % the last value was 0.1 + 0.9*74/74 = 1.0000000000000002, which uiprogressdlg
+            % rejects: the error skipped the size patch and Amira could not read the file
+            labels = zeros(12, 10, 74, 'uint8');
+            labels(3:8, 2:7, 5:60) = 2;
+            parentFigure = uifigure('Visible', 'off');
+            testCase.addTeardown(@delete, parentFigure);
+            tempFolder = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            outFile = fullfile(tempFolder.Folder, 'labels_rle_progress.am');
+            voxel = struct('x', 1, 'y', 1, 'z', 1, 'minx', 0, 'miny', 0, 'minz', 0);
+            result = io.AmiraMesh.bitmap2amiraLabels(outFile, labels, 'binaryRLE', voxel, ...
+                [1 0 0; 0 1 0], {'A', 'B'}, 1, 1, struct('ParentFigure', parentFigure, 'overwrite', 1));
+            testCase.verifyEqual(result, 1);
+            fid = fopen(outFile, 'r');
+            fileText = char(fread(fid, inf, '*uint8')');
+            fclose(fid);
+            sizeToken = regexp(fileText, 'Lattice \{ byte Labels \} @1\(HxByteRLE,(\d+)\) *\n', 'tokens', 'once');
+            testCase.assertNotEmpty(sizeToken, 'Lattice line with the RLE size');
+            dataStart = strfind(fileText, sprintf('\n@1\n'));
+            dataBytes = dir(outFile).bytes - (dataStart(end) + 3) - 1;   % trailing newline
+            testCase.verifyEqual(str2double(sizeToken{1}), dataBytes);
+            testCase.verifyEqual(io.AmiraMesh.amiraLabels2bitmap(outFile), labels);
+        end
+
         function legacyFormatNameStillSaves(testCase)
             labels = uint8(repmat(magic(8) > 30, 1, 1, 2));
             loaded = testCase.saveAndLoadLabels(labels, 'Amira mesh binary RLE compression SLOW (*.am)');

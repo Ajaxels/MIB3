@@ -91,6 +91,13 @@ classdef Stitching < handle
         % sidecar already carried a complete score set; [] = not scored (yet).
         % Compared against live state rather than explicitly invalidated, so
         % nothing can forget to clear it
+        mapsProject
+        % struct from utils.stitch.readMapsProject of the Maps project in use, so
+        % that a rebuild does not read the file again (2 s for 180 tile sets). Read
+        % anew each time the file is picked; [] for any other input
+        mapsInfo
+        % struct from utils.stitch.buildLayoutMaps: the stacked tile sets and how
+        % much of each Maps had stitched; [] when the layout came from elsewhere
         zarrExportOptions
         % struct of OME-Zarr3 pyramid/chunk/compression settings collected once
         % (io.savers.Zarr3Saver.optionsDialog) for the current output path and
@@ -165,7 +172,8 @@ classdef Stitching < handle
             %   - **fieldNames** - [cell] BatchOpt field names, in dialog order
             %
             fieldNames = { ...
-                'LayoutSource', 'InputPath', 'SubfolderMode', 'RegisterSlices', 'SectionAlignment', 'LayoutImport', ...
+                'LayoutSource', 'InputPath', 'MapsTileSets', 'SectionThickness', ...
+                'SubfolderMode', 'RegisterSlices', 'SectionAlignment', 'LayoutImport', ...
                 'GridRows', 'GridCols', 'TileOrder', 'OverlapX', 'OverlapY', 'EstimateOverlap', ...
                 'TransformType', 'AllowRotation', 'RegistrationMethod', 'FeatureDetectorType', ...
                 'QualityThreshold', 'NominalPositionWeight', 'SubpixelPlacement', ...
@@ -284,6 +292,8 @@ classdef Stitching < handle
             %
 
             obj.mibModel = mibModel;
+            obj.mapsProject = [];
+            obj.mapsInfo    = [];
             obj.layout   = struct('index', {}, 'filename', {}, 'sliceFiles', {}, ...
                 'zLayer', {}, 'gridRC', {}, 'nomOrigin', {}, 'tileSize', {}, 'dataClass', {});
             obj.edges     = struct('i', {}, 'j', {}, 'direction', {}, 'nominal', {});
@@ -309,6 +319,15 @@ classdef Stitching < handle
                 'Grid', 'Position file'};
 
             obj.BatchOpt.InputPath       = '';
+            % Which tile sets of a Thermo Fisher Maps project to stitch; only that
+            % format holds more than one mosaic per file. Newline-joined like
+            % InputPath (a batch protocol and the project sidecar carry a plain
+            % string), in STACK ORDER. A group name stands for every tile set in it.
+            obj.BatchOpt.MapsTileSets    = '';
+            % Distance between stacked Maps tile sets, um. Typed in because Maps'
+            % own depth value is wrong for sections collected on a grid or wafer
+            % (0.01 um or 0 recorded for 0.1 um sections). 0 = in-plane pixel size.
+            obj.BatchOpt.SectionThickness = {0, [0 Inf], 'off'};
             obj.BatchOpt.SubfolderMode   = false;
             % What the slices of a stack tile are to each other - see sectionMode:
             %   RegisterSlices off              - unrelated slices: every slice
@@ -326,12 +345,12 @@ classdef Stitching < handle
 
             % How much of an acquisition's OWN stitch to take. Consulted only
             % when the Position file source is pointed at a file that can carry
-            % one - a Fibics Atlas ``.ve-mif`` or a SerialEM ``.mdoc`` - rather
-            % than a position text file. The GUI asks when the vendor's stitch is
+            % one - a Fibics Atlas ``.ve-mif``, a SerialEM ``.mdoc`` or a Thermo
+            % Fisher ``MapsProject.xml`` - rather than a position text file. The GUI asks when the vendor's stitch is
             % found and records the answer here, so a batch protocol or a reloaded
             % project repeats the same import silently.
             %
-            % Vendor-neutral by design: both formats record the same three stages
+            % Vendor-neutral by design: all these formats record the same three stages
             % (nominal placement, pairwise seam measurements, solved positions),
             % and naming the field after one of them made a SerialEM protocol read
             % as an Atlas import. ``AtlasImport`` is still accepted on input.
@@ -419,10 +438,12 @@ classdef Stitching < handle
             obj.BatchOpt.mibBatchTooltip.LayoutSource    = sprintf([ ...
                 'Where the tile arrangement comes from:\n' ...
                 '  - Grid: a regular grid you describe with Rows/Cols and overlap\n' ...
-                '  - Position file: a file stating where each tile goes - MIB text, a Fibics Atlas ".ve-mif" mosaic, or a SerialEM ".mdoc" montage\n' ...
-                '  - Filename pattern: grid indices read from "_Z##-X##-Y##" in the names\n' ...
+                '  - Position file: a file stating where each tile goes - MIB text, a Fibics Atlas ".ve-mif" mosaic, a SerialEM ".mdoc" montage, or a Thermo Fisher "MapsProject.xml"\n' ...
+                '  - Filename pattern: grid position read from the X, Y and optional Z numbers in the names, as in "tile_X01-Y02"\n' ...
                 '  - Bio-Formats metadata: stage coordinates embedded in the image files']);
-            obj.BatchOpt.mibBatchTooltip.InputPath       = 'Path to the tile folder, position file, Atlas .ve-mif mosaic, SerialEM .mdoc/.mrc montage, or folder of tile files';
+            obj.BatchOpt.mibBatchTooltip.InputPath       = 'Path to the tile folder, position file, Atlas .ve-mif mosaic, SerialEM .mdoc/.mrc montage, Thermo Fisher MapsProject.xml, or folder of tile files';
+            obj.BatchOpt.mibBatchTooltip.MapsTileSets    = '[Maps project] Tile sets to stitch, one per line in stack order, as in "Group\Tile set"; a group name takes every tile set in it';
+            obj.BatchOpt.mibBatchTooltip.SectionThickness = '[Maps project] Distance in um between stacked tile sets; 0 uses the pixel size';
             obj.BatchOpt.mibBatchTooltip.SubfolderMode   = 'Each tile is a folder of slice images (a Z-stack) instead of a single image file - works with any layout source';
             obj.BatchOpt.mibBatchTooltip.SectionAlignment = sprintf([ ...
                 'How the slices of each tile are aligned to each other:\n' ...
@@ -431,7 +452,7 @@ classdef Stitching < handle
                 '  - Trust stage positions: every slice is stitched and kept near its tile''s stage position, correcting only the stage jitter; for acquisitions without sample drift']);
             obj.BatchOpt.mibBatchTooltip.RegisterSlices  = 'Untick when the slices are unrelated to each other: every slice is then stitched on its own and the slices are not aligned in Z. Needs folder tiles, every folder with the same number of images';
             obj.BatchOpt.mibBatchTooltip.LayoutImport    = sprintf([ ...
-                'How much of the acquisition''s own stitch to reuse. Applies to a Fibics Atlas ".ve-mif" or SerialEM ".mdoc"; ignored for a plain position text file:\n' ...
+                'How much of the acquisition''s own stitch to reuse. Applies to a Fibics Atlas ".ve-mif", SerialEM ".mdoc" or Thermo Fisher "MapsProject.xml"; ignored for a plain position text file:\n' ...
                 '  - Nominal grid only: ignore it, register everything from scratch\n' ...
                 '  - Vendor seam measurements: take the recorded pairwise shifts, let MIB run the global solve\n' ...
                 '  - Vendor seams + solved positions: also take the final placement, so Stitch fuses with nothing recomputed']);
@@ -537,13 +558,14 @@ classdef Stitching < handle
             % field list, so "what counts as a user setting" is defined once
             % (controllers.Stitching.projectSettingFields).
             %
-            % The two paths are skipped deliberately: InputPath names the tiles
+            % The paths are skipped deliberately: InputPath names the tiles
             % of the *previous* job, and a restored OutputPath would aim the
-            % next Stitch at the mosaic already written there.
+            % next Stitch at the mosaic already written there. MapsTileSets goes
+            % with InputPath.
             if isstruct(obj.mibModel.sessionSettings) && ...
                     isfield(obj.mibModel.sessionSettings, 'stitching')
                 obj.applyProjectSettings(obj.mibModel.sessionSettings.stitching, ...
-                    {'InputPath', 'OutputPath'});
+                    {'InputPath', 'MapsTileSets', 'OutputPath'});
             end
 
             obj.view = core.ChildView(obj, 'views.StitchingGUI');
@@ -638,11 +660,80 @@ classdef Stitching < handle
             % file (whose entries may name folders). Shared by
             % :meth:`updateWidgets` (enable state) and
             % :meth:`updateBatchOptFromGUI` (falls back to Prealigned when the
-            % source stops offering folders).
+            % source stops offering folders). A stack of Maps tile sets has no
+            % choice to offer (:meth:`isTileSetStack`).
             %
+            if obj.isTileSetStack(); tf = false; return; end
             tf = strcmp(obj.BatchOpt.LayoutSource{1}, 'Position file') || ...
                 (ismember(obj.BatchOpt.LayoutSource{1}, {'Grid', 'Filename pattern'}) && ...
                 obj.BatchOpt.SubfolderMode);
+        end
+
+        % ---------------------------------------------------------------
+        function tf = isTileSetStack(obj)
+            % ISTILESETSTACK - Is the layout a stack of separate Maps tile sets?
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      tf = obj.isTileSetStack()
+            %
+            % Each section of such a stack is a mosaic of its own, placed by hand
+            % at the microscope: neighbours are rotated by a few degrees and
+            % shifted by up to a whole field, which section-to-section seams
+            % (shifts only) cannot describe. They are therefore always stitched
+            % one by one (:meth:`sectionMode`) and the fused stack is aligned
+            % afterwards with MIB's alignment tool.
+            %
+            % Read from the LAYOUT, not from BatchOpt: ``RegisterSlices`` stays
+            % what the user set it to for the next input, and a layout restored
+            % from a project sidecar is recognised as well. The tiles carry
+            % ``.stageTile`` like the pieces of split folder tiles, but are single
+            % files, while those pieces keep their one image in ``.sliceFiles``.
+            %
+            tf = numel(obj.layout) > 1 && isfield(obj.layout, 'stageTile') && ...
+                ~any(cellfun(@isempty, {obj.layout.stageTile})) && ...
+                all(cellfun(@isempty, {obj.layout.sliceFiles}));
+        end
+
+        % ---------------------------------------------------------------
+        function name = mapsSelectionName(obj)
+            % MAPSSELECTIONNAME - Short name of the chosen Maps tile sets.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      name = obj.mapsSelectionName()
+            %
+            % Every mosaic of a Maps project comes from the same
+            % ``MapsProject.xml``, so the input file cannot name the result: the
+            % second group stitched would overwrite the project sidecar of the
+            % first. Used by :meth:`stitchedFilename` and
+            % :meth:`stitchBtn_Callback`.
+            %
+            % Output Arguments:
+            %   - **name** - [char] the tile set or group when one entry is chosen,
+            %     the group the entries share when there are several, otherwise the
+            %     project file name; ``''`` when the input is not a Maps project
+            %
+            name = '';
+            if ~strcmp(obj.BatchOpt.LayoutSource{1}, 'Position file') || ...
+                    isempty(utils.stitch.findMapsProject(obj.BatchOpt.InputPath))
+                return;
+            end
+            [~, name] = fileparts(obj.BatchOpt.InputPath);
+            entries = strtrim(strsplit(strrep(obj.BatchOpt.MapsTileSets, '/', '\'), newline));
+            entries = strip(entries(~cellfun(@isempty, entries)), 'right', '\');
+            if isempty(entries); return; end
+            entryParts = cellfun(@(entry) strsplit(entry, '\'), entries, 'UniformOutput', false);
+            if isscalar(entryParts)
+                name = entryParts{1}{end};
+                return;
+            end
+            parentGroups = cellfun(@(parts) strjoin(parts(1:end-1), '\'), entryParts, 'UniformOutput', false);
+            if numel(entryParts{1}) > 1 && isscalar(unique(parentGroups))
+                name = entryParts{1}{end-1};
+            end
         end
 
         % ---------------------------------------------------------------
@@ -658,8 +749,8 @@ classdef Stitching < handle
             % into behaviour, so the layout build, the pairing and the solve
             % cannot disagree:
             %
-            % - ``'unrelated'`` (RegisterSlices off) - every slice stitched on its
-            %   own: tiles split into one piece per slice
+            % - ``'unrelated'`` (RegisterSlices off, and always for a stack of Maps
+            %   tile sets, :meth:`isTileSetStack`) - every slice stitched on its own: tiles split into one piece per slice
             %   (:func:`utils.stitch.splitLayoutIntoSections`), only in-plane
             %   pairs, each section solved as its own component.
             % - ``'prealigned'`` (on, ``Prealigned``) - a stack tile is one block,
@@ -672,7 +763,7 @@ classdef Stitching < handle
             % Output Arguments:
             %   - **mode** - [char] ``'unrelated'``, ``'prealigned'`` or ``'aligned'``
             %
-            if ~obj.BatchOpt.RegisterSlices
+            if ~obj.BatchOpt.RegisterSlices || obj.isTileSetStack()
                 mode = 'unrelated';
             elseif strcmp(obj.BatchOpt.SectionAlignment{1}, 'Prealigned')
                 mode = 'prealigned';
@@ -939,11 +1030,12 @@ classdef Stitching < handle
                         'overlap (or tick Estimate overlap); Tile order sets the scan pattern.']);
                 case 'Position file'
                     description = sprintf(['A file stating where each tile goes: TrakEM2 format,\n' ...
-                        'a Fibics Atlas mosaic ("*.ve-mif") or a SerialEM montage ("*.mdoc")\n' ...
-                        '- the last two can import their own stitch.']);
+                        'Fibics Atlas ("*.ve-mif"), SerialEM ("*.mdoc") or Thermo Fisher Maps\n' ...
+                        '("MapsProject.xml"). The last three can import their own stitch.']);
                 case 'Filename pattern'
-                    description = sprintf(['Grid indices are read as pattern:\n   "_Z##-X##-Y##"\nfrom file or ' ...
-                        'folder names. The order of letters is not important but it should contain 2 digits.']);
+                    description = sprintf(['Column (X) and row (Y) are read from file or folder names,\n' ...
+                        'for example "tile_X01-Y02" or "tile_x01_y02".\n' ...
+                        'Add Z for several layers: "tile_Z01-X01-Y02".']);
                 case 'Bio-Formats metadata'
                     description = sprintf('Tile positions are based on embedded microscope stage coordinates.');
                 otherwise

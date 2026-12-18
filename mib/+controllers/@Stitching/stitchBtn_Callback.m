@@ -374,7 +374,7 @@ end
 % Save sidecar project
 if obj.BatchOpt.SaveProject
     try
-        projectPath = resolveProjectPath(obj.BatchOpt.InputPath);
+        projectPath = resolveProjectPath(obj.BatchOpt.InputPath, obj.mapsSelectionName());
 
         outputInfo.outputMode = outputMode;
         outputInfo.blendMode  = blendMode;
@@ -407,11 +407,13 @@ notify(obj.mibModel, 'UpdateUserScore', eventdata);
 end
 
 % =========================================================================
-function projectPath = resolveProjectPath(inputPath)
+function projectPath = resolveProjectPath(inputPath, mapsSelectionName)
 % RESOLVEPROJECTPATH - Pick a valid sidecar path from InputPath, which may be a
 % single folder / file, a position/Bio-Formats file, OR a newline-joined list of
 % tile folders (multi-select). fileparts on the whole multi-line string yields a
 % bogus folder, so pick the first EXISTING entry and derive the folder from it.
+% mapsSelectionName ('' for other inputs) names the sidecar of a Maps project,
+% whose mosaics all come from one file.
 projectBase = 'stitch_project';
 
 entries = {};
@@ -438,6 +440,7 @@ elseif isfolder(firstExisting)
     end
 elseif isscalar(entries)                               % a single file (position/Bio-Formats)
     [projectFolder, projectBase, ~] = fileparts(firstExisting);
+    if ~isempty(mapsSelectionName); projectBase = mapsSelectionName; end
 else                                                   % multi-select tile FILES → their folder,
     projectFolder = fileparts(firstExisting);          % generic project name (not tile_01…)
 end

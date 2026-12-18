@@ -47,6 +47,7 @@ classdef ImreadLoader < io.loaders.BaseImageLoader
             obj.Options.Font = struct('Name', 'Helvetica', 'Size', 12);
 
             if nargin < 1; options = struct(); end
+            if ~isfield(options, 'ParentFigure'); options.ParentFigure = []; end
             obj.Options = options;
             obj.initBaseProps(options);
         end
@@ -215,14 +216,20 @@ classdef ImreadLoader < io.loaders.BaseImageLoader
                                 prompt = {sprintf('This is pyramidal TIF that has %d sub-images\nPlease choose the one to get:', numel(info))};
                                 dlgOptions.LabelPosition = 'top';
                                 dlgOptions.mibPath = options.mibPath;
-                                [answer, selectedIndex] = utils.dlgs.inputUniversalDlg(options.ParentFigure, '', prompt, {defAns}, 'title', dlgOptions);
+                                [answer, selectedIndex] = utils.dlgs.inputUniversalDlg(options.ParentFigure, '', prompt, {defAns}, 'Pyramidal TIF', dlgOptions);
                                 if isempty(answer)
+                                    imginfo = dictionary();     % cancelled
                                     if ~isempty(pwb); pwb.deletePoolWaitbar(); end
                                     return;
                                 end
                                 files(fnIndex).level = selectedIndex;
                                 files(fnIndex).levelMagScale = info(1).Width / info(files(fnIndex).level).Width; % store magnification scaling factor
                             else
+                                if options.BioFormatsIndices > numel(info)
+                                    if ~isempty(pwb); pwb.deletePoolWaitbar(); end
+                                    error('io:ImreadLoader:missingLevel', 'The pyramidal TIF has %d levels, level %d was requested:\n%s', ...
+                                        numel(info), options.BioFormatsIndices, files(fnIndex).filename);
+                                end
                                 files(fnIndex).level = options.BioFormatsIndices;
                                 files(fnIndex).levelMagScale = info(1).Width / info(files(fnIndex).level).Width;
                             end
@@ -640,7 +647,13 @@ classdef ImreadLoader < io.loaders.BaseImageLoader
                 end
 
                 % Load each layer
-                for subLayer = 1:files(fnIndex).noLayers
+                % pages to load; with a custom section noLayers is their number, not the last page
+                pages = 1:files(fnIndex).noLayers;
+                if isfield(files, 'zMin') && ~isempty(files(fnIndex).zMin) && ~isfield(files, 'level')
+                    pages = files(fnIndex).zMin:files(fnIndex).zMax;
+                end
+                isMultiPage = files(fnIndex).noLayers > 1 || pages(1) > 1;
+                for subLayer = pages
                     % Determine imread parameters based on custom sections
                     if ~isfield(files, 'xMin')
                         if files(fnIndex).noLayers == 1
@@ -653,7 +666,7 @@ classdef ImreadLoader < io.loaders.BaseImageLoader
                             I = imread(files(fnIndex).filename, subLayer);
                         end
                     else
-                        if files(fnIndex).noLayers == 1
+                        if ~isMultiPage
                             if ~isfield(files, 'level')
                                 I = imread(files(fnIndex).filename, ...
                                     'PixelRegion', ...
@@ -666,9 +679,6 @@ classdef ImreadLoader < io.loaders.BaseImageLoader
                                     [files(fnIndex).xMin files(fnIndex).xyStep files(fnIndex).xMax]});
                             end
                         else
-                            if subLayer < files(fnIndex).zMin || subLayer > files(fnIndex).zMax
-                                continue;
-                            end
                             I = imread(files(fnIndex).filename, subLayer, ...
                                 'PixelRegion', ...
                                 {[files(fnIndex).yMin files(fnIndex).xyStep files(fnIndex).yMax], ...
@@ -720,6 +730,14 @@ classdef ImreadLoader < io.loaders.BaseImageLoader
             [img, imginfo] = obj.finalizeImageLoading(img, imginfo, options);
 
             if ~isempty(pwb); pwb.deletePoolWaitbar(); end
+        end
+    end
+
+    methods (Access = protected)
+        function tf = readsSliceRanges(obj, file, options)
+            % READSSLICERANGES - See :meth:`io.loaders.BaseImageLoader.readsSliceRanges`.
+            % Multi-page TIFF; a level of a pyramidal TIFF is one image, an animated GIF is not seekable.
+            tf = ismember(file.extension, {'.tif', '.tiff'}) && ~isfield(file, 'level') && obj.keepsIntensities(file, options);
         end
     end
 end

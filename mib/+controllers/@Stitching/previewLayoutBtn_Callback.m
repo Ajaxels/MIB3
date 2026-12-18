@@ -101,30 +101,25 @@ end
 
 % =========================================================================
 function drawStaticTiles(previewAxes, layout, firstLayerTiles, colorMap, origins)
-% DRAWSTATICTILES - Read-only patch rectangles + index labels (two passes so the
-% numbers stay on top of overlapping tiles). ``origins`` is [numTiles x 2]
-% ``[y x]`` - solved or nominal, the caller decides.
-for tileIdx = firstLayerTiles
-    originX = origins(tileIdx, 2);
-    originY = origins(tileIdx, 1);
-    tileW   = layout(tileIdx).tileSize(2);
-    tileH   = layout(tileIdx).tileSize(1);
-    rectangleColor = colorMap(tileIdx, :);
-    patch(previewAxes, ...
-        'XData',     [originX, originX + tileW, originX + tileW, originX], ...
-        'YData',     [originY, originY, originY + tileH, originY + tileH], ...
-        'EdgeColor', rectangleColor, ...
-        'FaceColor', rectangleColor, ...
-        'FaceAlpha', 0.15, ...
-        'LineWidth', 1.5);
-end
-for tileIdx = firstLayerTiles
-    centerX = origins(tileIdx, 2) + layout(tileIdx).tileSize(2) / 2;
-    centerY = origins(tileIdx, 1) + layout(tileIdx).tileSize(1) / 2;
-    text(previewAxes, centerX, centerY, num2str(tileIdx), ...
-        'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', ...
-        'FontSize', 9, 'FontWeight', 'bold', 'Color', colorMap(tileIdx, :));
-end
+% DRAWSTATICTILES - Read-only rectangles + index labels, the numbers on top of
+% overlapping tiles. ``origins`` is [numTiles x 2] ``[y x]`` - solved or nominal,
+% the caller decides. One patch holds all rectangles (four vertices each, so every
+% one keeps its own colour): an object per tile is slow on mosaics of hundreds.
+numDrawn = numel(firstLayerTiles);
+tileSizes = reshape([layout(firstLayerTiles).tileSize], [], numDrawn)';
+x0 = origins(firstLayerTiles, 2);
+y0 = origins(firstLayerTiles, 1);
+x1 = x0 + tileSizes(:, 2);
+y1 = y0 + tileSizes(:, 1);
+tileColors = colorMap(firstLayerTiles, :);
+patch(previewAxes, 'Faces', reshape(1:4 * numDrawn, 4, [])', ...
+    'Vertices', [reshape([x0, x1, x1, x0]', [], 1), reshape([y0, y0, y1, y1]', [], 1)], ...
+    'FaceVertexCData', repelem(tileColors, 4, 1), 'FaceColor', 'flat', 'EdgeColor', 'flat', ...
+    'FaceAlpha', 0.15, 'LineWidth', 1.5);
+labels = text(previewAxes, (x0 + x1) / 2, (y0 + y1) / 2, compose('%d', firstLayerTiles(:)), ...
+    'Clipping', 'on', ...   % off by default for text
+    'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', 'FontSize', 9, 'FontWeight', 'bold');
+set(labels, {'Color'}, num2cell(tileColors, 2));
 axis(previewAxes, 'equal');
 axis(previewAxes, 'tight');
 end

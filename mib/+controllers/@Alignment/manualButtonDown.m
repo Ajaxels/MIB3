@@ -42,7 +42,7 @@ function manualButtonDown(obj)
 %
 % **The drag** moves the point of the moving slice under the press ``s`` to the
 % current point ``p`` (reference data coordinates) from the transform ``P0`` at
-% the press, by :func:`manualDragMatrix`: a shift with no anchor (or in
+% the press, by :func:`utils.align.anchoredDragMatrix`: a shift with no anchor (or in
 % ``translation``), a rotation about anchor A - with scaling in ``similarity`` and
 % ``affine`` - with one anchor, an affine map keeping A and B with two
 % (``affine``). So each type is reached through its minimal point set: one pair of points
@@ -183,7 +183,7 @@ end
                     obj.manual.graphics.roiBox.Visible = 'off';
                 end
             end
-            newMatrix = manualDragMatrix(transformationType, startMatrix, pressPoint, toData(imViewAxes, dataToAxes), anchors);
+            newMatrix = utils.align.anchoredDragMatrix(transformationType, startMatrix, pressPoint, toData(imViewAxes, dataToAxes), anchors);
             if isempty(newMatrix); return; end
             obj.manual.pairs.matrix{pair} = newMatrix;
             manualPlaceMoving(obj, newMatrix);

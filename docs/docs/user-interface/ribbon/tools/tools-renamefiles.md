@@ -31,6 +31,10 @@ ensuring standardized naming conventions.
 Start the tool from:
 `Ribbon → Tools → Files → Rename files`.
 
+To start it with files already listed, select several files in the
+[Directory contents](../../panels/dircontents/index.md) panel, right-click them and choose
+**Rename selected file**.
+
 Follow these steps to rename files:
 
 <div class="h4-like">Select Files</div>

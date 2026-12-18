@@ -576,7 +576,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
             end
             if ~isempty(wb); delete(wb); end
 
-            if trackMaxLabel && maxLabel > 0
+            if trackMaxLabel && maxLabel > 0 && maxLabel <= 65535   % uint32 object indices get no names
                 attrStruct.mibMaterials = struct('materialNames', ...
                     {arrayfun(@(k) sprintf('Material %d', k), (1:maxLabel)', 'UniformOutput', false)});
             end
@@ -992,7 +992,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
             runSeconds = toc(runTimer);
 
             maxLabel = max([0; values(finishedTasks)]);
-            if trackMaxLabel && maxLabel > 0
+            if trackMaxLabel && maxLabel > 0 && maxLabel <= 65535   % uint32 object indices get no names
                 attrStruct.mibMaterials = struct('materialNames', ...
                     {arrayfun(@(k) sprintf('Material %d', k), (1:maxLabel)', 'UniformOutput', false)});
             end

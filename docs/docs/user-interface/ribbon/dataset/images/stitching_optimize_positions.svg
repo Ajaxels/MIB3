@@ -1,0 +1,74 @@
+<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 830 360' width='830' height='360' font-family='Segoe UI, Helvetica, Arial, sans-serif'>
+<defs><marker id='arr2' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='6' markerHeight='6' orient='auto'><path d='M0,0 L10,5 L0,10 z' fill='#555'/></marker></defs>
+<rect x='1' y='1' width='828' height='358' rx='10' fill='#ffffff' stroke='#d8d8d8'/>
+<text x='20' y='34' font-size='15' font-weight='bold' text-anchor='start' fill='#333333'>1. Every measured seam pulls on two tiles</text>
+<rect x='40' y='78' width='84' height='84' fill='#f3f6fa' fill-opacity='0.6' stroke='#777' stroke-width='1.5' stroke-dasharray='5 4'/>
+<text x='48' y='98' font-size='13' font-weight='bold' text-anchor='start' fill='#555'>1</text>
+<rect x='116' y='78' width='84' height='84' fill='#f3f6fa' fill-opacity='0.6' stroke='#777' stroke-width='1.5' stroke-dasharray='5 4'/>
+<text x='124' y='98' font-size='13' font-weight='bold' text-anchor='start' fill='#555'>2</text>
+<rect x='192' y='78' width='84' height='84' fill='#f3f6fa' fill-opacity='0.6' stroke='#777' stroke-width='1.5' stroke-dasharray='5 4'/>
+<text x='200' y='98' font-size='13' font-weight='bold' text-anchor='start' fill='#555'>3</text>
+<rect x='40' y='154' width='84' height='84' fill='#f3f6fa' fill-opacity='0.6' stroke='#777' stroke-width='1.5' stroke-dasharray='5 4'/>
+<text x='48' y='174' font-size='13' font-weight='bold' text-anchor='start' fill='#555'>4</text>
+<rect x='116' y='154' width='84' height='84' fill='#f3f6fa' fill-opacity='0.6' stroke='#777' stroke-width='1.5' stroke-dasharray='5 4'/>
+<text x='124' y='174' font-size='13' font-weight='bold' text-anchor='start' fill='#555'>5</text>
+<rect x='192' y='154' width='84' height='84' fill='#f3f6fa' fill-opacity='0.6' stroke='#777' stroke-width='1.5' stroke-dasharray='5 4'/>
+<text x='200' y='174' font-size='13' font-weight='bold' text-anchor='start' fill='#555'>6</text>
+<polyline fill='none' stroke='#2e8b57' stroke-width='2.2' points='82.0,120.0 95.7,120.0 99.2,124.5 102.6,115.5 106.1,124.5 109.6,115.5 113.1,124.5 116.5,115.5 120.0,124.5 123.5,115.5 126.9,124.5 130.4,115.5 133.9,124.5 137.4,115.5 140.8,124.5 144.3,120.0 158.0,120.0'/>
+<polyline fill='none' stroke='#2e8b57' stroke-width='2.2' points='158.0,120.0 171.7,120.0 175.2,124.5 178.6,115.5 182.1,124.5 185.6,115.5 189.1,124.5 192.5,115.5 196.0,124.5 199.5,115.5 202.9,124.5 206.4,115.5 209.9,124.5 213.4,115.5 216.8,124.5 220.3,120.0 234.0,120.0'/>
+<polyline fill='none' stroke='#2e8b57' stroke-width='2.2' points='82.0,196.0 95.7,196.0 99.2,200.5 102.6,191.5 106.1,200.5 109.6,191.5 113.1,200.5 116.5,191.5 120.0,200.5 123.5,191.5 126.9,200.5 130.4,191.5 133.9,200.5 137.4,191.5 140.8,200.5 144.3,196.0 158.0,196.0'/>
+<polyline fill='none' stroke='#2e8b57' stroke-width='2.2' points='82.0,120.0 82.0,133.7 77.5,137.2 86.5,140.6 77.5,144.1 86.5,147.6 77.5,151.1 86.5,154.5 77.5,158.0 86.5,161.5 77.5,164.9 86.5,168.4 77.5,171.9 86.5,175.4 77.5,178.8 82.0,182.3 82.0,196.0'/>
+<polyline fill='none' stroke='#c0392b' stroke-width='2.2' points='158.0,120.0 158.0,133.7 153.5,137.2 162.5,140.6 153.5,144.1 162.5,147.6 153.5,151.1 162.5,154.5 153.5,158.0 162.5,161.5 153.5,164.9 162.5,168.4 153.5,171.9 162.5,175.4 153.5,178.8 158.0,182.3 158.0,196.0'/>
+<line x1='234.0' y1='120.0' x2='234.0' y2='196.0' stroke='#9a9a9a' stroke-width='2' stroke-dasharray='3 4'/>
+<line x1='158.0' y1='196.0' x2='234.0' y2='196.0' stroke='#9a9a9a' stroke-width='2' stroke-dasharray='3 4'/>
+<text x='20' y='262' font-size='12' font-weight='normal' text-anchor='start' fill='#333333'>Each seam says how far apart its two tiles should be.</text>
+<text x='20' y='278' font-size='12' font-weight='normal' text-anchor='start' fill='#333333'>Seam 2-5 (red) disagrees with the others around it.</text>
+<text x='20' y='294' font-size='12' font-weight='normal' text-anchor='start' fill='#333333'>Tile 6 has no seam that passed the Quality threshold.</text>
+<text x='440' y='34' font-size='15' font-weight='bold' text-anchor='start' fill='#333333'>2. All positions are calculated together</text>
+<rect x='470' y='78' width='84' height='84' fill='none' stroke='#bbbbbb' stroke-width='1.2' stroke-dasharray='5 4'/>
+<rect x='546' y='78' width='84' height='84' fill='none' stroke='#bbbbbb' stroke-width='1.2' stroke-dasharray='5 4'/>
+<rect x='622' y='78' width='84' height='84' fill='none' stroke='#bbbbbb' stroke-width='1.2' stroke-dasharray='5 4'/>
+<rect x='470' y='154' width='84' height='84' fill='none' stroke='#bbbbbb' stroke-width='1.2' stroke-dasharray='5 4'/>
+<rect x='546' y='154' width='84' height='84' fill='none' stroke='#bbbbbb' stroke-width='1.2' stroke-dasharray='5 4'/>
+<rect x='622' y='154' width='84' height='84' fill='none' stroke='#bbbbbb' stroke-width='1.2' stroke-dasharray='5 4'/>
+<rect x='470' y='78' width='84' height='84' fill='#e9f2ea' fill-opacity='0.75' stroke='#333333' stroke-width='1.8'/>
+<text x='478' y='98' font-size='13' font-weight='bold' text-anchor='start' fill='#333333'>1</text>
+<rect x='552' y='73' width='84' height='84' fill='#e9f2ea' fill-opacity='0.75' stroke='#333333' stroke-width='1.8'/>
+<text x='560' y='93' font-size='13' font-weight='bold' text-anchor='start' fill='#333333'>2</text>
+<rect x='635' y='80' width='84' height='84' fill='#e9f2ea' fill-opacity='0.75' stroke='#333333' stroke-width='1.8'/>
+<text x='643' y='100' font-size='13' font-weight='bold' text-anchor='start' fill='#333333'>3</text>
+<rect x='465' y='162' width='84' height='84' fill='#e9f2ea' fill-opacity='0.75' stroke='#333333' stroke-width='1.8'/>
+<text x='473' y='182' font-size='13' font-weight='bold' text-anchor='start' fill='#333333'>4</text>
+<rect x='550' y='161' width='84' height='84' fill='#e9f2ea' fill-opacity='0.75' stroke='#333333' stroke-width='1.8'/>
+<text x='558' y='181' font-size='13' font-weight='bold' text-anchor='start' fill='#333333'>5</text>
+<rect x='622' y='154' width='84' height='84' fill='#e9f2ea' fill-opacity='0.75' stroke='#333333' stroke-width='1.8'/>
+<text x='630' y='174' font-size='13' font-weight='bold' text-anchor='start' fill='#333333'>6</text>
+<line x1='588.0' y1='120.0' x2='594.0' y2='115.0' stroke='#555' stroke-width='1.6' marker-end='url(#arr2)'/>
+<circle cx='588.0' cy='120.0' r='2' fill='#555'/>
+<line x1='664.0' y1='120.0' x2='677.0' y2='122.0' stroke='#555' stroke-width='1.6' marker-end='url(#arr2)'/>
+<circle cx='664.0' cy='120.0' r='2' fill='#555'/>
+<line x1='512.0' y1='196.0' x2='507.0' y2='204.0' stroke='#555' stroke-width='1.6' marker-end='url(#arr2)'/>
+<circle cx='512.0' cy='196.0' r='2' fill='#555'/>
+<line x1='588.0' y1='196.0' x2='592.0' y2='203.0' stroke='#555' stroke-width='1.6' marker-end='url(#arr2)'/>
+<circle cx='588.0' cy='196.0' r='2' fill='#555'/>
+<polyline fill='none' stroke='#2e8b57' stroke-width='2.2' points='512.0,120.0 526.8,119.1 530.8,123.4 534.0,114.2 538.3,122.9 541.5,113.7 545.8,122.4 549.0,113.2 553.3,122.0 556.5,112.8 560.8,121.5 564.0,112.3 568.3,121.1 571.5,111.9 575.8,120.6 579.2,115.9 594.0,115.0'/>
+<polyline fill='none' stroke='#2e8b57' stroke-width='2.2' points='594.0,115.0 608.9,116.3 612.4,121.1 616.9,112.4 619.9,121.7 624.5,113.1 627.5,122.3 632.1,113.7 635.1,123.0 639.7,114.3 642.7,123.6 647.3,115.0 650.3,124.3 654.8,115.6 657.9,124.9 662.1,120.7 677.0,122.0'/>
+<polyline fill='none' stroke='#2e8b57' stroke-width='2.2' points='507.0,204.0 522.3,203.8 526.2,208.3 530.0,199.2 534.0,208.2 537.8,199.1 541.8,208.1 545.6,199.0 549.6,208.0 553.3,199.0 557.3,207.9 561.1,198.9 565.1,207.8 568.9,198.8 572.9,207.7 576.7,203.2 592.0,203.0'/>
+<polyline fill='none' stroke='#2e8b57' stroke-width='2.2' points='512.0,120.0 511.1,135.1 506.4,138.7 515.1,143.1 505.9,146.4 514.7,150.7 505.5,154.1 514.2,158.4 505.0,161.7 513.8,166.1 504.6,169.4 513.3,173.8 504.1,177.1 512.8,181.5 503.6,184.8 507.9,188.9 507.0,204.0'/>
+<polyline fill='none' stroke='#c0392b' stroke-width='2.2' points='594.0,115.0 593.6,130.8 589.0,134.8 598.0,139.0 588.9,142.8 597.8,147.0 588.7,150.9 597.6,155.1 588.5,158.9 597.4,163.1 588.3,166.9 597.2,171.2 588.1,175.0 597.0,179.2 588.0,183.0 592.4,187.2 592.0,203.0'/>
+<line x1='677.0' y1='122.0' x2='664.0' y2='196.0' stroke='#9a9a9a' stroke-width='2' stroke-dasharray='3 4'/>
+<line x1='592.0' y1='203.0' x2='664.0' y2='196.0' stroke='#9a9a9a' stroke-width='2' stroke-dasharray='3 4'/>
+<text x='440' y='262' font-size='12' font-weight='normal' text-anchor='start' fill='#333333'>The tiles move so that the seams agree as well as possible.</text>
+<text x='440' y='278' font-size='12' font-weight='normal' text-anchor='start' fill='#333333'>Seam 2-5 is outvoted by the loops around it.</text>
+<text x='440' y='294' font-size='12' font-weight='normal' text-anchor='start' fill='#333333'>Tile 6 stays at its rough position (Nominal position weight).</text>
+<polyline fill='none' stroke='#2e8b57' stroke-width='2.2' points='20.0,326.0 27.6,326.0 29.5,330.5 31.4,321.5 33.3,330.5 35.2,321.5 37.2,330.5 39.1,321.5 41.0,330.5 42.9,321.5 44.8,330.5 46.8,321.5 48.7,330.5 50.6,321.5 52.5,330.5 54.4,326.0 62.0,326.0'/>
+<text x='68' y='331' font-size='12' font-weight='normal' text-anchor='start' fill='#333333'>accepted seam</text>
+<polyline fill='none' stroke='#c0392b' stroke-width='2.2' points='170.0,326.0 177.6,326.0 179.5,330.5 181.4,321.5 183.3,330.5 185.2,321.5 187.2,330.5 189.1,321.5 191.0,330.5 192.9,321.5 194.8,330.5 196.8,321.5 198.7,330.5 200.6,321.5 202.5,330.5 204.4,326.0 212.0,326.0'/>
+<text x='218' y='331' font-size='12' font-weight='normal' text-anchor='start' fill='#333333'>seam that disagrees</text>
+<line x1='345' y1='326' x2='387' y2='326' stroke='#9a9a9a' stroke-width='2' stroke-dasharray='3 4'/>
+<text x='393' y='331' font-size='12' font-weight='normal' text-anchor='start' fill='#333333'>rejected seam</text>
+<rect x='495' y='317' width='26' height='18' fill='none' stroke='#777' stroke-dasharray='5 4'/>
+<text x='528' y='331' font-size='12' font-weight='normal' text-anchor='start' fill='#333333'>rough position</text>
+<rect x='640' y='317' width='26' height='18' fill='#e9f2ea' stroke='#333333' stroke-width='1.5'/>
+<text x='673' y='331' font-size='12' font-weight='normal' text-anchor='start' fill='#333333'>solved position</text>
+</svg>

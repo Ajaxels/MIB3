@@ -88,6 +88,9 @@
         <loc>https://mib.helsinki.fi/user-interface/ribbon/home/home-batchprocessing.html</loc>
       </url>
       <url>
+        <loc>https://mib.helsinki.fi/user-interface/ribbon/home/home-imageconverter.html</loc>
+      </url>
+      <url>
         <loc>https://mib.helsinki.fi/user-interface/ribbon/home/home-choppedimages.html</loc>
       </url>
       <url>
@@ -211,6 +214,9 @@
         <loc>https://mib.helsinki.fi/user-interface/ribbon/tools/tools-wound.html</loc>
       </url>
       <url>
+        <loc>https://mib.helsinki.fi/user-interface/ribbon/tools/tools-renamefiles.html</loc>
+      </url>
+      <url>
         <loc>https://mib.helsinki.fi/user-interface/ribbon/plugins/index.html</loc>
       </url>
       <url>
@@ -323,15 +329,6 @@
       </url>
       <url>
         <loc>https://mib.helsinki.fi/plugins/index.html</loc>
-      </url>
-      <url>
-        <loc>https://mib.helsinki.fi/plugins/file-processing/index.html</loc>
-      </url>
-      <url>
-        <loc>https://mib.helsinki.fi/plugins/file-processing/image-converter.html</loc>
-      </url>
-      <url>
-        <loc>https://mib.helsinki.fi/plugins/file-processing/multi-rename-tool.html</loc>
       </url>
       <url>
         <loc>https://mib.helsinki.fi/plugins/intensity-analysis/index.html</loc>

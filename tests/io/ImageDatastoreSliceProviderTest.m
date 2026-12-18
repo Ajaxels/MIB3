@@ -46,15 +46,23 @@ classdef ImageDatastoreSliceProviderTest < matlab.unittest.TestCase
             if numel(details.size) >= 4; depth = details.size(4); end
         end
 
-        function block = matFileSlices(filename, first, last)
+        function source = openMatFile(filename, canRead)
+            % What a range reader returns for a file: [] = single image, or to be read whole.
+            source = [];
+            depth = ImageDatastoreSliceProviderTest.matFileDepth(filename);
+            if depth > 1 && canRead(filename); source = struct('filename', filename, 'depth', depth); end
+        end
+
+        function block = matFileSlices(source, first, last)
             % Slices first..last of a file written by writeVolumes, as [H W C n].
-            fileContents = matfile(filename);
+            fileContents = matfile(source.filename);
             block = fileContents.volume(:, :, :, first:last);
         end
 
         function rangeReader = matRangeReader(canRead)
             % A range reader over writeVolumes files; canRead(filename) decides per file.
-            rangeReader = struct('canRead', canRead, 'read', @ImageDatastoreSliceProviderTest.matFileSlices);
+            rangeReader = struct('open', @(filename) ImageDatastoreSliceProviderTest.openMatFile(filename, canRead), ...
+                'read', @ImageDatastoreSliceProviderTest.matFileSlices);
         end
 
         function ds = withoutWholeReads(ds)
@@ -210,13 +218,18 @@ classdef ImageDatastoreSliceProviderTest < matlab.unittest.TestCase
             end
         end
 
-        function rangeReaderWithoutDepth_errors(testCase)
+        function rangeReaderWithoutDepthFcn(testCase)
+            % the depth of a volume read in parts comes from the range reader
             tmp = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
-            ds = ImageDatastoreSliceProviderTest.writeVolumes(tmp.Folder, {zeros(4, 4, 1, 3, 'uint8')});
+            volume = reshape(uint8(1:4*3*1*3), [4 3 1 3]);
+            ds = ImageDatastoreSliceProviderTest.writeVolumes(tmp.Folder, {volume});
+            ds = ImageDatastoreSliceProviderTest.withoutWholeReads(ds);
 
-            testCase.verifyError(@() io.savers.ImageDatastoreSliceProvider(ds, [], ...
-                ImageDatastoreSliceProviderTest.matRangeReader(@(filename) true)), ...
-                'io:ImageDatastoreSliceProvider:rangeNeedsDepth');
+            provider = io.savers.ImageDatastoreSliceProvider(ds, [], ...
+                ImageDatastoreSliceProviderTest.matRangeReader(@(filename) true));
+
+            testCase.verifyEqual(provider.NumSlices, 3);
+            testCase.verifyEqual(provider.getSlice(2, 1), volume(:, :, :, 2));
         end
 
     end

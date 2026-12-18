@@ -71,7 +71,8 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
         FirstSliceOfFile     % [numFiles x 1] output Z of the first slice of each file
         CachedFileIndex = 0  % file held in CachedVolume, 0 = none
         CachedVolume = []    % [H W C Z] the volume being streamed
-        RangeReader = []     % struct with canRead / read, or [] (see the constructor)
+        RangeReader = []     % struct with open / read, or [] (see the constructor)
+        FileSources          % {numFiles x 1} what RangeReader.open returned, [] = the file is read whole
         FileReadsInParts     % [numFiles x 1] logical, the file is read by slice range
     end
 
@@ -91,38 +92,32 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
             %   - **fileDepthFcn** - *(optional)* function handle, ``depth =
             %     fileDepthFcn(filename)``, the number of Z-slices in a file without
             %     reading its pixels. Used when the first file is a volume and
-            %     there are more files, and with ``rangeReader``; default ``[]`` =
-            %     read the files to count.
+            %     there are more files, for those ``rangeReader`` does not open;
+            %     default ``[]`` = read the files to count.
             %   - **rangeReader** - *(optional)* struct reading a part of a volume
             %     file, default ``[]`` = every file is read whole. Fields:
             %
-            %     - ``canRead`` - function handle, ``tf = canRead(filename)``: the
-            %       file can be read by slice range cheaply (without decoding the
-            %       whole file); asked once per volume file, in the constructor
-            %     - ``read`` - function handle, ``block = read(filename, first,
+            %     - ``open`` - function handle, ``source = open(filename)``: ``[]``
+            %       when the file is a single image or has to be read whole, else a
+            %       struct for ``read`` whose field ``depth`` is the number of slices.
+            %       Reads the metadata only; called once per volume file, in the
+            %       constructor, so the pool workers do not repeat it
+            %     - ``read`` - function handle, ``block = read(source, first,
             %       last)``: slices ``first..last`` of the file as ``[H W C n]``
             %
-            %     Requires ``fileDepthFcn``: the depth of the first file is taken
-            %     from it, so that a volume read in parts is never read whole, not
-            %     even for the probe of size and class, which then reads its first
-            %     slice. A file with one slice is read whole as before.
+            %     A volume read in parts is never read whole, not even for the
+            %     probe of size and class, which then reads its first slice.
             if nargin < 2; fileDepthFcn = []; end
             if nargin < 3; rangeReader = []; end
-            if ~isempty(rangeReader) && isempty(fileDepthFcn)
-                error('io:ImageDatastoreSliceProvider:rangeNeedsDepth', ...
-                    'Reading volumes in parts needs the depth of each file from its metadata (fileDepthFcn).');
-            end
             obj.Datastore = copy(imgDS);   % isolate read position from the caller
             obj.RangeReader = rangeReader;
 
             numFiles = numel(obj.Datastore.Files);
-            fileReadsInParts = false(numFiles, 1);
+            obj.FileSources = cell(numFiles, 1);
             fileDepths = ones(numFiles, 1);
-            if ~isempty(rangeReader)
-                fileDepths(1) = fileDepthFcn(obj.Datastore.Files{1});
-                fileReadsInParts(1) = fileDepths(1) > 1 && rangeReader.canRead(obj.Datastore.Files{1});
-            end
-            if fileReadsInParts(1)
+            if ~isempty(rangeReader); obj.FileSources{1} = rangeReader.open(obj.Datastore.Files{1}); end
+            if ~isempty(obj.FileSources{1})
+                fileDepths(1) = obj.FileSources{1}.depth;
                 probe = obj.readRange(1, 1, 1);
             else
                 probe = obj.readFile(1);
@@ -139,17 +134,18 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
 
             if fileDepths(1) > 1
                 for fileIndex = 2:numFiles
-                    if isempty(fileDepthFcn)
+                    if ~isempty(rangeReader); obj.FileSources{fileIndex} = rangeReader.open(obj.Datastore.Files{fileIndex}); end
+                    if ~isempty(obj.FileSources{fileIndex})
+                        fileDepths(fileIndex) = obj.FileSources{fileIndex}.depth;
+                    elseif isempty(fileDepthFcn)
                         fileDepths(fileIndex) = size(obj.readFile(fileIndex), 4);
                     else
                         fileDepths(fileIndex) = fileDepthFcn(obj.Datastore.Files{fileIndex});
                     end
-                    if ~isempty(rangeReader) && fileDepths(fileIndex) > 1
-                        fileReadsInParts(fileIndex) = rangeReader.canRead(obj.Datastore.Files{fileIndex});
-                    end
                 end
                 % the probe is not kept: the provider goes to the pool workers whole
             end
+            fileReadsInParts = ~cellfun(@isempty, obj.FileSources);
             obj.FileReadsInParts = fileReadsInParts;
             obj.ReadsVolumesInParts = any(fileDepths > 1) && all(fileReadsInParts(fileDepths > 1));
             obj.FileDepths = fileDepths;
@@ -170,8 +166,10 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
                     % a few rows suffice to catch a converting reader, and do not
                     % hold a second copy of a slice that may be huge
                     checkRows = min(16, H);
+                    fileInfo = imfinfo(obj.Datastore.Files{1});     % the reader may return a lower level of a pyramidal TIFF
                     firstRows = imread(obj.Datastore.Files{1}, 'PixelRegion', {[1 checkRows], [1 W]});
-                    obj.SupportsRowReads = isequal(firstRows, probe(1:checkRows, :, :));
+                    obj.SupportsRowReads = fileInfo(1).Height == H && fileInfo(1).Width == W && ...
+                        isa(firstRows, obj.DataClass) && isequal(firstRows, probe(1:checkRows, :, :));
                 catch
                     obj.SupportsRowReads = false;
                 end
@@ -283,7 +281,7 @@ classdef ImageDatastoreSliceProvider < io.savers.SliceProvider
 
         function block = readRange(obj, fileIndex, first, last)
             % READRANGE - Read slices first..last of a file read in parts, as [H W C n].
-            block = obj.RangeReader.read(obj.Datastore.Files{fileIndex}, first, last);
+            block = obj.RangeReader.read(obj.FileSources{fileIndex}, first, last);
             if size(block, 4) ~= last - first + 1
                 error('io:ImageDatastoreSliceProvider:depthMismatch', ...
                     'Slices %d-%d of the file returned %d slice(s), %d were expected:\n%s', ...

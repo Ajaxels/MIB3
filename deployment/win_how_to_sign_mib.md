@@ -20,6 +20,12 @@ Image Browser", Store ID `9NPH3CQ79HL6`. Findings and background:
    Get-AppxPackage *MicroscopyImageBrowser* | Remove-AppxPackage
    Add-AppxPackage -Register "C:\MATLAB\MIB3\deployed\win_runtime\msix\layout\AppxManifest.xml"
    ```
+   Then start it once more as on a PC without MATLAB (MATLAB or the Runtime on `PATH` hides a
+   Runtime that is not found):
+   ```powershell
+   $package = Get-AppxPackage *MicroscopyImageBrowser*
+   Invoke-CommandInDesktopPackage -PackageFamilyName $package.PackageFamilyName -AppId MIB3 -Command cmd.exe -Args "/k set PATH=C:\Windows\system32;C:\Windows&& `"$($package.InstallLocation)\MIB3_start.exe`""
+   ```
 5. Partner Center -> **Update** (a new submission copies all pages of the last one): Packages ->
    remove the old `.msix`, upload the new one; Store listings -> "What's new in this version";
    Submit for certification. Certification takes up to a few days. Other pages: change only when
@@ -44,6 +50,20 @@ The ordinary installer still comes from `deploymentScript_Win.m`.
       2026-12-15; the web link https://apps.microsoft.com/detail/restricted/9NPH3CQ79HL6 is the
       alternative). It opens the Store app, which must be signed in with that account (Store app
       -> profile icon, not only the browser). New group members can take up to a day to get access
+- [x] Store install on a PC with Smart App Control **off**: works (2026-12-16). The Runtime loads only
+      from the package, an installed MATLAB is not used. To test it, remove the local test copy
+      first (`Remove-AppxPackage`, step 4 above): `(Get-AppxPackage *MicroscopyImageBrowser*).InstallLocation`
+      must show `...\WindowsApps\...`
+- [x] Version 2026.11.43 closed at once on a PC without MATLAB: "Could not find version 26.1 of the
+      MATLAB Runtime". Not Smart App Control: the launcher in MIB3.exe looks for the Runtime on
+      `PATH` only. Fixed 2026-12-17: the package starts `MIB3_start.exe` (`mib3_start.cs`), which
+      adds the Runtime of the package to `PATH`
+- [ ] Rebuild and submit the fixed version (steps 3-5 above)
+- [ ] Expected next problem: MIB's own MEX files are unsigned and unpacked outside the package
+      (`%LOCALAPPDATA%\MathWorks\MatlabRuntimeCache`), so Smart App Control may block them.
+      Start does not depend on them since 2026-12-17: `utils.getInstallationPath` uses .NET instead
+      of `GetExeLocation.mexw64`, and `io.zarr.pinNativeLibrary` continues without its MEX files.
+      To test: zarr, supervoxels, random forest, StarDist, fast marching, region growing
 - [ ] Test on a PC with Smart App Control **on**: add the reporting user's Microsoft account to the
       private audience, or use a fresh Windows 11 VM. Check: starts, opens an image, zarr, DeepMIB
 - [ ] Decision: Store route works or not - record in `mib3_exe_signing.md`

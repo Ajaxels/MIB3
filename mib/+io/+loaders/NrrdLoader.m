@@ -351,7 +351,11 @@ classdef NrrdLoader < io.loaders.BaseImageLoader
 
                 % Read NRRD
                 try
-                    if ~ismac
+                    isSection = isfield(files, 'zMin') && ~isempty(files(fnIndex).zMin);
+                    if isSection && obj.isRawEncoded(files(fnIndex).filename)
+                        I.data = obj.readRawSlices(files(fnIndex).filename, files(fnIndex).zMin, files(fnIndex).zMax);
+                        isSection = false;
+                    elseif ~ismac
                         % Windows/Linux, faster
                         I = nrrdLoadWithMetadata(files(fnIndex).filename);
                     else
@@ -374,6 +378,13 @@ classdef NrrdLoader < io.loaders.BaseImageLoader
                     % Color stack [C, X, Y, Z] -> [Y, X, Z, C]
                     I.data = permute(I.data, [3 2 4 1]);
                 end
+                if isSection    % the file had to be read whole
+                    I.data = I.data(:, :, files(fnIndex).zMin:files(fnIndex).zMax, :);
+                end
+                if isfield(files, 'xMin') && ~isempty(files(fnIndex).xMin)
+                    I.data = I.data(files(fnIndex).yMin:files(fnIndex).xyStep:files(fnIndex).yMax, ...
+                        files(fnIndex).xMin:files(fnIndex).xyStep:files(fnIndex).xMax, :, :);
+                end
 
                 img(1:maxY,1:maxX, layerId:layerId+files(fnIndex).noLayers-1, 1:maxC) = I.data;
 
@@ -393,6 +404,47 @@ classdef NrrdLoader < io.loaders.BaseImageLoader
             imginfo{'Time'} = time;
 
             [img, imginfo] = obj.finalizeImageLoading(img, imginfo, options);
+        end
+    end
+
+    methods (Access = protected)
+        function tf = readsSliceRanges(obj, file, options)
+            % READSSLICERANGES - See :meth:`io.loaders.BaseImageLoader.readsSliceRanges`.
+            %
+            % Compressed encodings have to be decoded from the start, so only ``raw`` qualifies.
+            tf = obj.keepsIntensities(file, options) && obj.isRawEncoded(file.filename);
+        end
+    end
+
+    methods (Static, Access = private)
+        function tf = isRawEncoded(filename)
+            % ISRAWENCODED - True when the voxels follow the header uncompressed, in the same file.
+            meta = get_nrrd_metadata(filename);
+            tf = strcmpi(strtrim(meta.encoding), 'raw') && ...
+                ~any(isfield(meta, {'datafile', 'lineskip', 'byteskip'}));
+        end
+
+        function data = readRawSlices(filename, first, last)
+            % READRAWSLICES - Slices first..last of a raw NRRD file, in the axis order of the file.
+            %
+            % Seeks to the first slice after the header, which ends with an empty line.
+            % The order is that of ``nrrdLoadWithMetadata``: ``[x y z]`` or ``[c x y z]``.
+            [meta, dataClass] = get_nrrd_metadata(filename);
+            sizes = sscanf(meta.sizes, '%d')';
+            byteOrder = 'ieee-le';
+            if isfield(meta, 'endian') && strcmpi(strtrim(meta.endian), 'big'); byteOrder = 'ieee-be'; end
+            fileId = fopen(filename, 'r', byteOrder);
+            closeFile = onCleanup(@() fclose(fileId));
+            while ~isempty(fgetl(fileId)); end
+            valuesPerSlice = prod(sizes(1:end - 1));
+            bytesPerValue = numel(typecast(cast(0, dataClass), 'uint8'));
+            fseek(fileId, (first - 1) * valuesPerSlice * bytesPerValue, 'cof');
+            numSlices = last - first + 1;
+            data = fread(fileId, valuesPerSlice * numSlices, ['*' dataClass]);
+            if numel(data) < valuesPerSlice * numSlices
+                error('io:NrrdLoader:truncated', 'The file is shorter than its header says.');
+            end
+            data = reshape(data, [sizes(1:end - 1) numSlices]);
         end
     end
 end

@@ -17,8 +17,8 @@ worst-first, and gives you the tools to correct the ones the automatic pass got 
 a landmark, dragging the overlay, or matching two points.
 
 Open it with <span class="widget widget-button">Inspect and fix...</span> in the
-[Stitching](dataset-stitch.md) window - enabled once *Measure overlaps* and *Optimize positions*
-have run. Both windows stay open and usable side by side. The overlay mode, Fix mode, ROI size,
+[Stitching](dataset-stitch.md) window. It is available once the seams are measured; if the tile
+positions are not calculated yet, it runs *Optimize positions* first. Both windows stay open and usable side by side. The overlay mode, Fix mode, ROI size,
 search radius and Auto re-solve are remembered until MIB is closed.
 
 <div class="clear-float"></div>
@@ -85,6 +85,7 @@ the main window all come from this one measurement.
 ![Seams table](images/stitching_inspector_seams_table.png){.on-glb align=right width="300"}
 
 Each row of the **Seams (worst first)** table is one measured seam (tile pair), in six columns.
+The seam shown in the pair view is the row in white bold text on blue.
 
 <div class="clear-float"></div>
 
@@ -181,6 +182,10 @@ The **complete tile pair** composited at the solved offset - not just the overla
 that is badly out of place is still visible and still fixable. Large tiles are downsampled for
 display only; every fix is computed at full resolution.
 
+After a *Rigid*, *Similarity* or *Affine* solve, the second tile is shown turned the way it will be
+in the mosaic, and the seam score compares the tiles that way too. A fix changes only the position
+of the tile; its rotation is kept.
+
 Which tile is which colour is stated in the axes title (*e.g. Cyan: tile 2; Magenta: tile 4 (on
 top)*), along with the browsed slices on 3D pairs. The tile on top - the one
 **Overwrite** blend mode keeps in the mosaic, see
@@ -232,6 +237,7 @@ Solved offset [dy dx] = [2760 -4]  |  measured [2761.5 -3.5]  |  seam score 0.69
 ```
 
 - **Solved offset** - where the pair actually sits after the global solve.
+- **rotation** - shown only when the second tile is turned against the first: the angle in degrees.
 - **measured** - what this seam's own measurement asked for. A large gap between the two is the same
   information as the *Residual px* column: other seams outvoted this one.
 - **seam score**, **quality**, **source** - as in the table, for the seam on screen.
@@ -328,6 +334,26 @@ finish with ++shift++ + click.
 
 A click that does not move is deliberately a **no-op** - stray clicks never move a tile.
 
+### Turn the tile
+
+When the second tile sits at a wrong angle, turn it the way the
+[Manual mode of the Alignment tool](dataset-alignment.md#manual) turns a slice. This needs
+*Transform type* **Rigid**, **Similarity** or **Affine** with
+<label class="widget widget-checkbox">Allow rotation</label> ticked on the
+[Registration tab](dataset-stitch.md#registration-tab) of the Stitching window.
+
+1. Find a spot where the two tiles already match, <mouse class="right"></mouse> click it and choose
+   **Pin a turning point here**. A yellow circle marks the point.
+2. <mouse class="left"></mouse> drag the second tile somewhere far from that point: it turns about the
+   point instead of moving. With *Similarity* it is also scaled. *Affine* uses two turning points.
+   To turn without scaling, tick **Lock scaling (override with Shift)** in the same menu. Holding
+   ++shift++ during the drag switches scaling back on (or off, when the lock is not ticked).
+3. Or hold ++shift++ and click a spot far from the turning point: MIB finds the match there and turns
+   the tile about the point so that both places match.
+
+++esc++ removes the last turning point; **Remove turning points** in the same menu removes all of them,
+and the drag moves the tile again.
+
 ### Two-click match
 
 <span class="widget widget-button">Two-click match</span> is for offsets beyond any search radius -
@@ -420,7 +446,8 @@ The <span class="widget widget-dropdown">Fix mode</span> dropdown decides what a
 | ++shift++ + wheel | Resizes the correlation ROI box |
 | Wheel | Zooms the pair view at the cursor |
 | <mouse class="right"></mouse> drag | Pans the view (no zoom change); clamped to the rendered tile extent |
-| <mouse class="right"></mouse> click, no movement | Opens the [tile order](#tile-order) menu (not in the Fix Z view) |
+| <mouse class="right"></mouse> click, no movement | Opens the [tile order](#tile-order) menu (not in the Fix Z view), which also pins a [turning point](#turn-the-tile) |
+| <mouse class="left"></mouse> drag *(turning point pinned)* | [Turns](#turn-the-tile) tile *j* about the turning point |
 | <mouse class="left"></mouse> click *(two-click match armed)* | Sets a landmark point on whichever tile was clicked |
 
 Elsewhere in the window:
@@ -443,7 +470,7 @@ Elsewhere in the window:
 | ++z++ | Undo the fix on the current seam, restoring the original automatic measurement (Fix Z: removes the boundary correction on screen) |
 | ++ctrl+z++ | *Fix Z*: step back one action - after ++ctrl++ + ++shift++ + click every boundary gets its previous correction back, after a drag or ++shift++ + click the one boundary does; press again to go further back |
 | ++f++ | Fit the pair view, resetting the mouse-wheel zoom |
-| ++esc++ | While dragging a tile: cancel the drag - nothing is changed |
+| ++esc++ | While dragging a tile: cancel the drag - nothing is changed. Otherwise: remove the last [turning point](#turn-the-tile) |
 | ++space++ | Flicker A/B (*Flicker* overlay mode) |
 
 ??? info "The keyboard never moves a tile"

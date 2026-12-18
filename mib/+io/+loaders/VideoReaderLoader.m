@@ -460,4 +460,11 @@ classdef VideoReaderLoader < io.loaders.BaseImageLoader
             if ~isempty(pwb); pwb.deletePoolWaitbar(); end
         end
     end
+
+    methods (Access = protected)
+        function tf = readsSliceRanges(obj, file, options)
+            % READSSLICERANGES - See :meth:`io.loaders.BaseImageLoader.readsSliceRanges`.
+            tf = obj.keepsIntensities(file, options);
+        end
+    end
 end

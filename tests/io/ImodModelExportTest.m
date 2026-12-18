@@ -52,14 +52,14 @@ classdef ImodModelExportTest < matlab.unittest.TestCase
         end
 
         function contourPointsLieOnTheRegionBoundary(testCase)
-            % x = column, y = MIB row (both 1-based), as MIB 2 wrote them
+            % pixel centres in IMOD coordinates: x = column - 0.5, y = height - row + 0.5
             labels = zeros(20, 30, 1, 'uint8');
             labels(4:9, 11:18) = 1;
             filename = fullfile(testCase.TempDir, 'square.mod');
             io.IMOD.mibExportModelToImodModel(labels, ImodModelExportTest.options(filename, xyScaleFactor=1));
             points = ImodModelExportTest.readMod(filename).objects.contours{1};
-            onBoundary = (points(1, :) == 11 | points(1, :) == 18 | points(2, :) == 4 | points(2, :) == 9) & ...
-                points(1, :) >= 11 & points(1, :) <= 18 & points(2, :) >= 4 & points(2, :) <= 9;
+            onBoundary = (points(1, :) == 10.5 | points(1, :) == 17.5 | points(2, :) == 11.5 | points(2, :) == 16.5) & ...
+                points(1, :) >= 10.5 & points(1, :) <= 17.5 & points(2, :) >= 11.5 & points(2, :) <= 16.5;
             testCase.verifyTrue(all(onBoundary));
             testCase.verifyEqual(numel(unique(points(1:2, :)', 'rows')), 2 * 2 * (6 + 8 - 2));
         end

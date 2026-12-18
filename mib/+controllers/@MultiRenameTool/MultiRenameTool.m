@@ -284,20 +284,38 @@ classdef MultiRenameTool < handle
             drawnow;
             figure(obj.view.gui);
             if isequal(file, 0); return; end
-            
-            [~, file, ext] = fileparts(file);
-            ext = strrep(ext, '.', '');     % remove leading dot
-            if ~iscell(file)
-                obj.fileListInput.fn = {file};
-                obj.fileListInput.ext = {ext};
-            else
-                obj.fileListInput.fn = file;
-                obj.fileListInput.ext = ext;
-            end
-            if path(end)==filesep; path = path(1:end-1); end    % remove ending slash
-            obj.fileListInput.path = path;
-            
-            obj.view.handles.PathToFiles.Value = path;
+            obj.setFileList(path, cellstr(file));
+        end
+
+        function setFileList(obj, folderPath, filenames)
+            % SETFILELIST - Replace the list of files to rename.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      obj.setFileList(folderPath, filenames)
+            %
+            % Fills the file table from a folder and the names of files in it, as
+            % the Select files button does. Called by selectFiles and by
+            % ``controllers.MibDirContents.fileList_ContextMenu`` (Rename selected file
+            % with several files selected), which starts the tool prefilled with the
+            % selection of the file list.
+            %
+            % Input Arguments:
+            %   - **folderPath** - [char] folder of the files, with or without the ending file separator
+            %   - **filenames** - [cell array of char] names of the files with their extensions, without the folder; folders cannot be renamed by this tool and must not be passed
+            %
+            % Output Arguments:
+            %   None
+            %
+            [~, names, extensions] = fileparts(filenames);
+            extensions = strrep(extensions, '.', '');     % remove leading dot
+            obj.fileListInput.fn = reshape(cellstr(names), 1, []);    % row, as updateFileListTable transposes it
+            obj.fileListInput.ext = reshape(cellstr(extensions), 1, []);
+            if folderPath(end) == filesep; folderPath = folderPath(1:end-1); end    % remove ending slash
+            obj.fileListInput.path = folderPath;
+
+            obj.view.handles.PathToFiles.Value = folderPath;
             obj.updateFileListTable();
         end
 

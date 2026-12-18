@@ -25,7 +25,8 @@ function keyPress_Callback(obj, evnt)
 %     its previous correction, a drag / Shift+click / Z the one boundary it
 %     touched; repeatable. In Fix XY it is the same as ``Z``
 %   - ``F``      - fit the pair view (reset the mouse-wheel zoom)
-%   - ``Esc``    - cancel a tile drag in progress; nothing is applied
+%   - ``Esc``    - cancel a tile drag in progress; nothing is applied. Without a
+%     drag: remove the last turning point of the seam on screen (turnState)
 %   - ``Ctrl`` / ``Shift`` held - modifier state for the pair view: Shift+click
 %     correlates one spot, Ctrl+Shift+click (Fix Z) every Z boundary there
 %
@@ -43,6 +44,10 @@ switch evnt.Key
         % Abandon a left drag in progress (pairViewButtonDown): nothing applied.
         if ~isempty(obj.dragCancelFcn)
             obj.dragCancelFcn();
+        elseif ~isempty(obj.turnState().anchors)
+            obj.turnAnchors.points(end, :) = [];
+            obj.drawTurnAnchors();
+            obj.setStatus(sprintf('Turning point removed - %d left', size(obj.turnAnchors.points, 1)));
         end
     case 'space'
         % Flicker toggle: swap which strip is visible.
@@ -118,6 +123,7 @@ switch evnt.Key
         % Shift held: the pair-view cursor becomes the correlation ROI box
         % (Shift+click = automated fine-tune within the box).
         obj.shiftDown = true;
+        if ~isempty(obj.dragCancelFcn); return; end   % mid-drag: Shift inverts Lock scaling only
         obj.view.gui.Pointer = 'crosshair';
         obj.pairViewMotion();
 end
@@ -158,6 +164,7 @@ if obj.boundaryModeActive()
                         scroll(obj.view.handles.seamTable, 'row', rankPos);
                     end
                 end
+                obj.markCurrentSeamRow();
                 break;
             end
         end

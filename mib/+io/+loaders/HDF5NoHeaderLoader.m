@@ -10,6 +10,13 @@ classdef HDF5NoHeaderLoader < io.loaders.BaseImageLoader
     %   - HDF5 files with 'axistags' attributes
     %   - Custom region loading
 
+    properties (Access = private)
+        DatasetSelection = []
+        % The last answer of the dataset dialog: ``.seriesName``, ``.transMatrix``,
+        % ``.numberOfDimensions``. Used with the option ``reuseDataset``. Not
+        % Transient: a loader sent to a parallel worker has to bring it along.
+    end
+
     methods
         function obj = HDF5NoHeaderLoader(options)
             % HDF5NOHEADERLOADER - Constructor for HDF5NoHeaderLoader class.
@@ -31,6 +38,7 @@ classdef HDF5NoHeaderLoader < io.loaders.BaseImageLoader
             %     - ``verbose`` - [logical] show timing information; default: ``false``
             %     - ``Font`` - [struct] font settings for dialogs
             %     - ``ParentFigure`` - handle of the main MIB window (parent for uiprogressdlg)
+            %     - ``reuseDataset`` - [logical] see ``loadMetadata``; default: ``false``
             %
             % Output Arguments:
             %   - **obj** - instance of the HDF5NoHeaderLoader class
@@ -45,6 +53,8 @@ classdef HDF5NoHeaderLoader < io.loaders.BaseImageLoader
             % default Options settings
             obj.Options = struct();
             obj.Options.Font = struct('FontName', 'Helvetica', 'FontSize', 12);
+            obj.Options.ParentFigure = [];
+            obj.Options.reuseDataset = false;
 
             if nargin < 1; options = struct(); end
             obj.Options = obj.mergeOptions(obj.Options, options);
@@ -72,6 +82,13 @@ classdef HDF5NoHeaderLoader < io.loaders.BaseImageLoader
             %     - ``waitbar`` - [logical] show or not the waitbar; default: ``false``
             %     - ``customSections`` - [logical] load part of the dataset; default: ``false``
             %     - ``Font`` - [struct] font settings for dialogs
+            %     - ``reuseDataset`` - [logical] ask for the dataset once per loader object
+            %       and take the dataset of that name, with the same axis order, from every
+            %       later file. For tools that read many files, also on parallel workers,
+            %       where nobody can answer the dialog: ask on the client first, the answer
+            %       travels with the loader. A file without such a dataset, or with another
+            %       number of dimensions, raises ``io:HDF5NoHeaderLoader:datasetMismatch``.
+            %       Default: ``false``, every file is asked for
             %
             % Output Arguments:
             %   - **imginfo** - dictionary with image metadata containing fields:
@@ -164,14 +181,34 @@ classdef HDF5NoHeaderLoader < io.loaders.BaseImageLoader
                 % We need a helper method to select the dataset inside the HDF5 file
                 % This corresponds to selectHDFSeries in original code
                 
-                controller = utils.dlgs.SelectHDFSeries(cellstr(files(fnIndex).filename), obj.Options.ParentFigure, obj.Options.Font);
-                [files(fnIndex).seriesName, metadatasw, dim_yxzct, transMatrix] = controller.run();
-                if strcmp(files(fnIndex).seriesName, 'Cancel')
-                    imginfo = dictionary();
-                    if ~isempty(pwb); pwb.deletePoolWaitbar(); end
-                    return;
+                if options.reuseDataset && ~isempty(obj.DatasetSelection)
+                    files(fnIndex).seriesName = obj.DatasetSelection.seriesName;
+                    transMatrix = obj.DatasetSelection.transMatrix;
+                    try
+                        datasetSize = h5info(files(fnIndex).filename, files(fnIndex).seriesName).Dataspace.Size;
+                    catch
+                        datasetSize = [];
+                    end
+                    if numel(datasetSize) ~= obj.DatasetSelection.numberOfDimensions
+                        if ~isempty(pwb); pwb.deletePoolWaitbar(); end
+                        error('io:HDF5NoHeaderLoader:datasetMismatch', ...
+                            'The file has no dataset "%s" with %d dimensions, as selected for the first file:\n%s', ...
+                            files(fnIndex).seriesName, obj.DatasetSelection.numberOfDimensions, files(fnIndex).filename);
+                    end
+                    dim_yxzct = zeros(1, 5);
+                    dim_yxzct(1:numel(datasetSize)) = datasetSize;
+                else
+                    controller = utils.dlgs.SelectHDFSeries(cellstr(files(fnIndex).filename), options.ParentFigure, obj.Options.Font);
+                    [files(fnIndex).seriesName, metadatasw, dim_yxzct, transMatrix] = controller.run();
+                    if strcmp(files(fnIndex).seriesName, 'Cancel')
+                        imginfo = dictionary();
+                        if ~isempty(pwb); pwb.deletePoolWaitbar(); end
+                        return;
+                    end
+                    pause(0.1);
+                    obj.DatasetSelection = struct('seriesName', files(fnIndex).seriesName, ...
+                        'transMatrix', transMatrix, 'numberOfDimensions', nnz(dim_yxzct));
                 end
-                pause(0.1);
 
                 if ~isnan(transMatrix(1))
                     % dataset should be transposed
@@ -443,7 +480,16 @@ classdef HDF5NoHeaderLoader < io.loaders.BaseImageLoader
 
                 % Read HDF5
                 try
-                     hdf5image = h5read(files(fnIndex).filename, files(fnIndex).seriesName);
+                     if isfield(files, 'zMin') && ~isempty(files(fnIndex).zMin)
+                         axisPosition = 1:5;     % dimension of the dataset that holds y, x, z, c, t
+                         if ~isempty(files(fnIndex).transMatrix) && ~isnan(files(fnIndex).transMatrix(1))
+                             axisPosition = files(fnIndex).transMatrix;
+                         end
+                         hdf5image = io.HDF5.readSection(files(fnIndex).filename, files(fnIndex).seriesName, ...
+                             axisPosition(1:3), files(fnIndex));
+                     else
+                         hdf5image = h5read(files(fnIndex).filename, files(fnIndex).seriesName);
+                     end
                 catch err
                      if ~isempty(pwb); pwb.deletePoolWaitbar(); end
                      utils.dlgs.showErrorDialog(options.ParentFigure, ...
@@ -516,6 +562,13 @@ classdef HDF5NoHeaderLoader < io.loaders.BaseImageLoader
              imginfo{'Time'} = maxT;
 
              [img, imginfo] = obj.finalizeImageLoading(img, imginfo, options);
+        end
+    end
+
+    methods (Access = protected)
+        function tf = readsSliceRanges(obj, file, options)
+            % READSSLICERANGES - See :meth:`io.loaders.BaseImageLoader.readsSliceRanges`.
+            tf = obj.keepsIntensities(file, options);
         end
     end
 end

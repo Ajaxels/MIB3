@@ -23,7 +23,7 @@ function appliedFields = applyProjectSettings(obj, settings, skipFields)
 %   - **settings** - struct as returned by :func:`utils.stitch.loadProject`
 %     (8th output); an empty struct applies nothing
 %   - **skipFields** *(optional)* - [cell] field names to leave untouched.
-%     Pass ``{'InputPath', 'OutputPath'}`` for the "settings only" load, where
+%     Pass ``{'InputPath', 'MapsTileSets', 'OutputPath'}`` for the "settings only" load, where
 %     the parameters are reused on a DIFFERENT set of tiles.
 %
 % Output Arguments:
@@ -34,7 +34,7 @@ function appliedFields = applyProjectSettings(obj, settings, skipFields)
 %   .. code-block:: matlab
 %
 %      [~, ~, ~, ~, ~, ~, ~, settings] = utils.stitch.loadProject(projectPath);
-%      obj.applyProjectSettings(settings, {'InputPath', 'OutputPath'});
+%      obj.applyProjectSettings(settings, {'InputPath', 'MapsTileSets', 'OutputPath'});
 %      obj.buildLayoutFromBatchOpt();
 %
 

@@ -251,7 +251,9 @@ elseif strcmp(format,'binaryRLE')
                     fprintf('bitmap2amiraLabels: canceled, %s was not saved\n', filename);
                     return;
                 end
-                wb.Value = 0.1 + 0.9*sliceIndex/numSlices;
+                % min: 0.1 + 0.9*74/74 is 1.0000000000000002, which uiprogressdlg rejects;
+                % the error skipped the size patch and fclose, leaving "(HxByteRLE,0)"
+                wb.Value = min(1, 0.1 + 0.9*sliceIndex/numSlices);
             elseif mod(sliceIndex, ceil(numSlices/20)) == 0
                 waitbar(0.1 + 0.9*sliceIndex/numSlices, wb);
             end

@@ -185,6 +185,9 @@ function correction = estimateIntensityCorrection(layout, options)
 %     - ``.showWaitbar`` / ``.parentFigure`` - progress reporting.
 %     - ``.cacheSizeBytes`` - [double] tile-reader cache budget (default 256 MB;
 %       tiles are read once each, so a big cache buys nothing here).
+%     - ``.keepWithinRange`` - [logical] darken the whole corrected mosaic by
+%       one factor when the correction would push integer pixels past their
+%       maximum (default: ``true``). Not applied to ``'Re-exposure damage'``.
 %
 % Output Arguments:
 %   - **correction** - struct of PLAIN NUMERICS (no handles), so it survives both
@@ -201,6 +204,9 @@ function correction = estimateIntensityCorrection(layout, options)
 %       candidate scored (overlap-solved method)
 %     - ``.mosaicPlane`` - ``[dx dy]`` the log-brightness plane removed from the
 %       assembled mosaic, ``[0 0]`` when none was
+%     - ``.brightnessScale`` - [double] factor already folded into ``.gain`` so
+%       the corrected tiles stay within their integer range, ``1`` when nothing
+%       had to be darkened (see ``keepWithinRange``)
 %     - ``.damage`` - ``[]``, or for ``'Re-exposure damage'`` a struct:
 %
 %       - ``.gain`` / ``.offset`` - the plateau damage, ``observed = gain * truth +
@@ -256,11 +262,13 @@ if ~isfield(options, 'edgeGuard');        options.edgeGuard = 25; end
 if ~isfield(options, 'minDarkening');     options.minDarkening = 0.02; end
 if ~isfield(options, 'previous');         options.previous = []; end
 if ~isfield(options, 'maxReuseShift');    options.maxReuseShift = 20; end
+if ~isfield(options, 'keepWithinRange');  options.keepWithinRange = true; end
 
 numTiles = numel(layout);
 correction = struct('method', 'None', 'field', [], ...
     'gain', ones(numTiles, 1), 'offset', zeros(numTiles, 1), 'tileSize', [0 0], ...
-    'degree', [], 'degreeReport', [], 'mosaicPlane', [0 0], 'damage', []);
+    'degree', [], 'degreeReport', [], 'mosaicPlane', [0 0], 'damage', [], ...
+    'brightnessScale', 1);
 
 if strcmp(options.method, 'None') || numTiles == 0
     return;
@@ -300,6 +308,9 @@ end
 if strcmp(options.method, 'Flat-field (overlap-solved)')
     correction = solveFieldFromOverlaps(layout, options, readerFcn, ...
         tileHeight, tileWidth, correction, waitbarHandle);
+    if options.keepWithinRange
+        correction = keepWithinRange(correction, layout, readerFcn, waitbarHandle);
+    end
     return;
 end
 if strcmp(options.method, 'Re-exposure damage')
@@ -369,6 +380,69 @@ switch options.method
             'Unknown intensity-correction method: %s', options.method);
 end
 
+if options.keepWithinRange
+    correction = keepWithinRange(correction, layout, readerFcn, waitbarHandle);
+end
+
+end
+
+% =========================================================================
+function correction = keepWithinRange(correction, layout, readerFcn, waitbarHandle)
+% KEEPWITHINRANGE - Darken the whole corrected mosaic just enough that the
+% correction pushes (almost) no pixel past the integer maximum.
+%
+% Every method here normalises the field to mean 1 and the gains to geometric
+% mean 1, so the correction BRIGHTENS the dimmer half of every tile. On bright
+% 16-bit data that runs off the top of the range and the reader's integer cast
+% clips it to white: measured on a Maps SEM stack (median ~55 000 of 65 535),
+% Flat-field (overlap-solved) clipped 1-5 % of each tile's pixels that were not
+% saturated in the raw tile, with a 99.9th percentile of up to 69 569. One
+% factor on every gain fixes that and keeps every relative brightness, seams
+% included, because the reader applies the gain last.
+%
+% How it measures: a sample of up to 12 tiles, spread across the layout, is read
+% through a PROBE reader whose gains are a quarter of the real ones, so the
+% corrected values cannot saturate while being measured (up to a 4x brightening),
+% and multiplied back by 4. Pixels already at the maximum in the raw tile are
+% left out: the detector clipped them, they stay white whatever is done, and
+% darkening the mosaic only to turn them grey would cost every other pixel.
+% The target is the 99.9th percentile of what remains, so a handful of bright
+% outliers does not darken everything.
+%
+% Not used for 'Re-exposure damage', which brightens only the darkened patches
+% back to their surroundings and so does not reach above the raw maximum.
+dataClass = layout(1).dataClass;
+if ~isinteger(zeros(1, 1, dataClass)); return; end
+if isempty(correction.field) && all(correction.gain <= 1) && all(correction.offset >= 0)
+    return;   % nothing brightens
+end
+maxValue = double(intmax(dataClass));
+probeScale = 0.25;
+
+if ~isempty(waitbarHandle); waitbarHandle.Message = 'Checking the brightness range...'; end
+probe = correction;
+probe.gain = correction.gain * probeScale;
+probeReader = utils.stitch.makeTileReader(layout, ...
+    struct('cacheSizeBytes', 0, 'correction', probe));
+
+numTiles = numel(layout);
+sampledTiles = unique(round(linspace(1, numTiles, min(numTiles, 12))));
+sampledValues = cell(numel(sampledTiles), 1);
+for sampleIdx = 1:numel(sampledTiles)
+    tileIdx = sampledTiles(sampleIdx);
+    rawTile = readerFcn(tileIdx);
+    probeTile = probeReader(tileIdx);
+    unclipped = find(double(rawTile) < maxValue);
+    unclipped = unclipped(1:7:end);   % every 7th pixel is ample for a percentile
+    sampledValues{sampleIdx} = single(probeTile(unclipped)) / probeScale;
+end
+sampledValues = vertcat(sampledValues{:});
+if isempty(sampledValues); return; end
+
+brightest = double(prctile(sampledValues, 99.9));
+if ~isfinite(brightest) || brightest <= maxValue; return; end
+correction.brightnessScale = maxValue / brightest;
+correction.gain = correction.gain * correction.brightnessScale;
 end
 
 % =========================================================================
@@ -1247,6 +1321,20 @@ function correction = levelMosaicPlane(correction, layout, positions, ...
 %    here can tell the two apart, and by construction nothing measurable can. It
 %    is levelled because a montage that shades from one side to the other reads
 %    as an artefact whatever its cause. Pass ``levelMosaic = false`` to keep it.
+%
+% **Each section is its own mosaic.** In a serial-section stack (several
+% ``zLayer`` values) the tiles of different sections are never side by side, so
+% the plane is fitted to brightness differences WITHIN a section: one intercept
+% per section, one slope shared by all (the field is shared, so is its plane).
+%
+% **A direction the tiles do not span gets no slope.** A column of tiles varies
+% left/right only by stage jitter; a slope fitted to that jitter is pure noise
+% amplification. Measured on a Maps stack of 5 sections x 2 vertically stacked
+% 4096 x 6144 tiles (x jitter 77..96 px): one plane across all sections, fitted
+% with ``lsqminnorm`` (which only drops EXACTLY rank-deficient directions), gave
+% an x slope of 10.3, a field of 0.05..23.7 and a mosaic 85 % saturated. The
+% tile centres are therefore centred per section and only principal directions
+% whose rms spread reaches ``minSpread`` (1/8 of a tile) are fitted.
 
 numTiles = numel(layout);
 if numTiles < 3; return; end
@@ -1267,19 +1355,42 @@ end
 usable = isfinite(correctedLogMeans);
 if sum(usable) < 3; return; end
 
+if isfield(layout, 'zLayer')
+    zLayers = reshape([layout.zLayer], [], 1);
+else
+    zLayers = ones(numTiles, 1);
+end
+
 % Tile centres on the SAME scale the field's coordinates use, so the fitted
 % slope can be added straight to the field.
 centres = [(positions(:, 2) + (tileWidth  - 1) / 2) / (tileWidth  / 2), ...
            (positions(:, 1) + (tileHeight - 1) / 2) / (tileHeight / 2)];
 
+% Centres relative to their own section's mean: the intercepts below absorb each
+% section's overall brightness, so only differences within a section shape the
+% slope.
+[~, ~, sectionIdx] = unique(zLayers(usable));
+numSections = max(sectionIdx);
+usedCentres = centres(usable, :);
+sectionMeans = [accumarray(sectionIdx, usedCentres(:, 1), [], @mean), ...
+                accumarray(sectionIdx, usedCentres(:, 2), [], @mean)];
+centredCentres = usedCentres - sectionMeans(sectionIdx, :);
+
+% Keep only the directions the tiles really span (field units: 2 = one tile).
+minSpread = 0.25;
+[~, singularValues, directions] = svd(centredCentres, 'econ');
+spread = diag(singularValues) / sqrt(size(centredCentres, 1));
+fittedDirections = directions(:, spread >= minSpread);
+if isempty(fittedDirections) || ...
+        sum(usable) < numSections + size(fittedDirections, 2); return; end
+
 % Plain least squares, deliberately: each point is already a mean over millions
 % of pixels, so this is not noise-limited but specimen-limited, and down-weighting
-% a tile that disagrees would be down-weighting real specimen. lsqminnorm keeps a
-% single-row or single-column montage well posed - the unobservable direction then
-% simply gets zero slope.
-designMatrix = [ones(sum(usable), 1), centres(usable, :)];
-planeCoefficients = lsqminnorm(designMatrix, correctedLogMeans(usable));
-planeXY = planeCoefficients(2:3);
+% a tile that disagrees would be down-weighting real specimen.
+sectionColumns = full(sparse(1:sum(usable), sectionIdx, 1, sum(usable), numSections));
+designMatrix = [sectionColumns, centredCentres * fittedDirections];
+planeCoefficients = designMatrix \ correctedLogMeans(usable);
+planeXY = fittedDirections * planeCoefficients(numSections + 1:end);
 if ~all(isfinite(planeXY)) || all(planeXY == 0); return; end
 
 [allCols, allRows] = meshgrid(1:tileWidth, 1:tileHeight);
@@ -1411,7 +1522,6 @@ end
 function [fieldCoefficients, logGains] = fitSeamModel(samples, degree, numTiles, includeMask, robustIterations)
 % FITSEAMMODEL - Robust least squares for the field coefficients + per-tile gains.
 
-numBasis = polynomialTermCount(degree);
 basisI = polynomialBasis(samples.coordsI(includeMask, :), degree);
 basisJ = polynomialBasis(samples.coordsJ(includeMask, :), degree);
 observed = samples.logRatio(includeMask);
@@ -1423,7 +1533,26 @@ rowIdx = (1:numSamples)';
 gainColumns = sparse([rowIdx; rowIdx], [tileI; tileJ], ...
     [ones(numSamples, 1); -ones(numSamples, 1)], numSamples, numTiles);
 
-designMatrix = [basisI - basisJ, full(gainColumns)];
+% ---- Only the field shapes the seams can see ----
+% A term whose value barely differs between the two sides of any seam is
+% unobservable: in a single column of tiles, x and x^2 change only by the few
+% pixels of sideways stage jitter, so any value fits. Left free, such a term
+% bows the tile centre, the interior check rejects the WHOLE degree, and with it
+% the terms that are well measured - x*y, the brightness step tilting along a
+% horizontal seam. Measured on a Maps stack of 5 sections x 2 vertically stacked
+% tiles: degree 2 bowed by 51 % and was rejected, leaving a seam step of +5 %
+% at one end and -6.5 % at the other. The field is therefore fitted in the
+% principal directions whose rms seam difference reaches ``minTermSpread``
+% (a unit coefficient = a factor e on the field), and is zero in the rest. On a
+% grid with steps in both axes every direction passes, so nothing changes there.
+minTermSpread = 0.1;
+fieldDifference = basisI - basisJ;
+[~, singularValues, termDirections] = svd(fieldDifference, 'econ');
+termSpread = diag(singularValues) / sqrt(max(1, numSamples));
+observedTerms = termDirections(:, termSpread >= minTermSpread);
+numFitted = size(observedTerms, 2);
+
+designMatrix = [fieldDifference * observedTerms, full(gainColumns)];
 
 % ---- Gauge: three directions the seams genuinely cannot see ----
 % 1. A common offset on every log gain (it cancels in every difference).
@@ -1451,7 +1580,7 @@ designMatrix = [basisI - basisJ, full(gainColumns)];
 % internal gradient in place - the sawtooth this gauge exists to avoid. Degree is
 % the honest lever, and it is now chosen by chooseFieldDegree.
 ridgeWeight = 1e-3 * sqrt(numSamples);
-designMatrix = [designMatrix; zeros(numTiles, numBasis), ridgeWeight * eye(numTiles)];
+designMatrix = [designMatrix; zeros(numTiles, numFitted), ridgeWeight * eye(numTiles)];
 observed     = [observed; zeros(numTiles, 1)];
 numGaugeRows = numTiles;
 
@@ -1459,7 +1588,7 @@ numGaugeRows = numTiles;
 % and genuinely non-overlapping content (debris, a charged patch) would otherwise
 % pull the field toward a handful of blocks.
 weights = ones(size(observed));
-solution = zeros(numBasis + numTiles, 1);
+solution = zeros(numFitted + numTiles, 1);
 for iteration = 1:max(1, robustIterations)
     weighted = designMatrix .* weights;
     solution = weighted \ (observed .* weights);
@@ -1471,8 +1600,8 @@ for iteration = 1:max(1, robustIterations)
     weights(end - numGaugeRows + 1:end) = 1;    % never down-weight the gauge rows
 end
 
-fieldCoefficients = solution(1:numBasis);
-logGains          = solution(numBasis + 1:end);
+fieldCoefficients = observedTerms * solution(1:numFitted);
+logGains          = solution(numFitted + 1:end);
 
 end
 

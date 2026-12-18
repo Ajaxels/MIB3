@@ -28,7 +28,8 @@ handles.SubfolderMode.Enable = ismember(obj.BatchOpt.LayoutSource{1}, {'Grid', '
 % position file may name folders itself. Unticked, the slices are unrelated
 % and Section alignment has nothing to decide.
 if isfield(handles, 'RegisterSlices')
-    handles.RegisterSlices.Value  = obj.BatchOpt.RegisterSlices;
+    % A stack of Maps tile sets is always stitched section by section
+    handles.RegisterSlices.Value  = obj.BatchOpt.RegisterSlices && ~obj.isTileSetStack();
     handles.RegisterSlices.Enable = obj.registerSlicesAvailable();
 end
 if isfield(handles, 'SectionAlignment')
@@ -136,9 +137,10 @@ else
     handles.OutputPath.Tooltip = 'Destination OME-Zarr3 store for the fused mosaic';
 end
 
-% The seam inspector needs a measured + solved state to review.
+% The seam inspector needs seams to review; it solves the positions itself
+% when they are missing (inspectSeams_Callback).
 if isfield(handles, 'inspectSeamsBtn')   % widget may not exist in the mlapp yet
-    handles.inspectSeamsBtn.Enable = ~isempty(obj.edges) && ~isempty(obj.positions);
+    handles.inspectSeamsBtn.Enable = ~isempty(obj.edges);
 end
 
 % ---- Status labels reflecting cached state ----

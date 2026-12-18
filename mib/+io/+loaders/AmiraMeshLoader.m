@@ -515,4 +515,52 @@ classdef AmiraMeshLoader < io.loaders.BaseImageLoader
             [img, imginfo] = obj.finalizeImageLoading(img, imginfo, options);
         end
     end
+
+    methods
+        function block = readSliceRange(obj, source, first, last, options)
+            % READSLICERANGE - See :meth:`io.loaders.BaseImageLoader.readSliceRange`.
+            %
+            % ``io.AmiraMesh.amiraMesh2bitmap`` takes the range in fields of its own, the
+            % ones the import dialog for a part of an AmiraMesh dataset sets.
+            source.file.depth_start = first;
+            source.file.depth_end = last;
+            source.file.depth_step = 1;
+            source.file.xy_step = 1;
+            source.file.resizeMethod = 'bicubic';   % unused without binning
+            block = readSliceRange@io.loaders.BaseImageLoader(obj, source, first, last, options);
+        end
+    end
+
+    methods (Access = protected)
+        function tf = readsSliceRanges(obj, file, options)
+            % READSSLICERANGES - See :meth:`io.loaders.BaseImageLoader.readsSliceRanges`.
+            %
+            % ``io.AmiraMesh.amiraMesh2bitmap`` seeks to the first slice, which is right
+            % only for a binary file with a single uncompressed data block. An HxByteRLE
+            % block cannot be seeked (the whole block would be decoded for every part),
+            % Labels are refused for partial reads (with a message box), an ASCII file is
+            % seeked by a binary offset, and with several data blocks the seek of the
+            % second block starts from the wrong place. Those files are read whole. The
+            % header is scanned up to ``# Data section follows``.
+            tf = false;
+            if ~obj.keepsIntensities(file, options); return; end
+            fileId = fopen(file.filename, 'r', 'n', 'UTF-8');
+            if fileId < 0; return; end
+            closeFile = onCleanup(@() fclose(fileId));
+            firstLine = fgetl(fileId);
+            if ~ischar(firstLine) || ~(startsWith(firstLine, '# AmiraMesh BINARY-L') || startsWith(firstLine, '# AmiraMesh 3D BINAR'))
+                return;
+            end
+            dataDefinitions = {};
+            headerLine = fgetl(fileId);
+            while ischar(headerLine) && ~contains(headerLine, '# Data section follows')
+                if ~isempty(regexp(headerLine, '^\s*Lattice\s*\{.*\}\s*@\d+', 'once'))
+                    dataDefinitions{end+1} = headerLine; %#ok<AGROW>
+                end
+                headerLine = fgetl(fileId);
+            end
+            if ~ischar(headerLine) || ~isscalar(dataDefinitions); return; end
+            tf = ~contains(dataDefinitions{1}, 'Labels') && ~contains(dataDefinitions{1}, 'HxByteRLE');
+        end
+    end
 end

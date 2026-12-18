@@ -41,6 +41,16 @@ classdef StitchingInspector < handle
         % true once the current right-button press has moved >= 3 screen px, i.e.
         % turned into a pan (pairViewButtonDown); fillTileOrderMenu then leaves the
         % menu empty so a pan does not end with a menu popping up
+        turnAnchors = []
+        % turning points pinned in the pair view (right-click menu, filled by
+        % fillTileOrderMenu): struct .edgeIdx (the seam they belong to) and
+        % .points ([n x 2] [x y] in tile i's frame, full-resolution pixels).
+        % With them a left drag or Shift+click turns tile j about them instead of
+        % shifting it (turnState, utils.align.anchoredDragMatrix). [] = none
+        lockTurnScale = false
+        % "Lock scaling" of the pair view's right-click menu: a turn about one
+        % turning point keeps the tile's scale (turnState .lockedType); Shift
+        % held during the drag inverts it. Session only, off when opened
         dragCancelFcn = []
         % while a LEFT press in the pair view is in progress (pairViewButtonDown,
         % from press to release): a handle that abandons it - restores the view,
@@ -803,6 +813,36 @@ classdef StitchingInspector < handle
             edge = obj.stitching.edges(edgeIdx);
             if ~strcmp(edge.direction, 'z'); return; end
             zBoundary = viewCanvas.tilePlacement(edge.j, 3);
+        end
+
+        % ---------------------------------------------------------------
+        function markCurrentSeamRow(obj)
+            % MARKCURRENTSEAMROW - Show the seam on screen in the seam table.
+            %
+            % The rows are coloured by seam score (updateWidgets), and a row
+            % style hides the table's own selection highlight, so the current
+            % seam is given a style of its own: white bold text on blue. It is
+            % the only bold row style of the table; the previous one is removed
+            % first, so this is called whenever the current seam changes
+            % (selectSeam, Q/W through section boundaries) and after every
+            % table refill (updateWidgets). Not used while the table lists the
+            % slice boundaries (no score colours there, the selection shows).
+            if ~obj.hasWidget('seamTable') || obj.listsSliceBoundaries(); return; end
+            seamTable = obj.view.handles.seamTable;
+            try   % row styling is cosmetic only
+                styles = seamTable.StyleConfigurations;
+                if ~isempty(styles)
+                    marked = find(arrayfun(@(style) strcmp(style.FontWeight, 'bold'), styles.Style));
+                    if ~isempty(marked); removeStyle(seamTable, marked(:)'); end
+                end
+                rankPos = [];
+                if ~isempty(obj.currentEdgeIdx); rankPos = obj.rowOfEdge(obj.currentEdgeIdx); end
+                if ~isempty(rankPos)
+                    addStyle(seamTable, uistyle('BackgroundColor', [0.15 0.35 0.75], ...
+                        'FontColor', [1 1 1], 'FontWeight', 'bold'), 'row', rankPos);
+                end
+            catch
+            end
         end
 
         % ---------------------------------------------------------------

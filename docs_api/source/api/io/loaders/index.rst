@@ -14,6 +14,7 @@ Standard loaders
    BioFormatsStdLoader
    HDF5NoHeaderLoader
    HDF5HeaderLoader
+   ImodContourLoader
    ImodLoader
    ImreadLoader
    MatModelLoader

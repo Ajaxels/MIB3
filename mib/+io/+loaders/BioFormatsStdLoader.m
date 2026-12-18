@@ -643,4 +643,23 @@ classdef BioFormatsStdLoader < io.loaders.BaseImageLoader
             [img, imginfo] = obj.finalizeImageLoading(img, imginfo, options);
         end
     end
+
+    methods (Access = protected)
+        function tf = readsSliceRanges(obj, file, options)
+            % READSSLICERANGES - See :meth:`io.loaders.BaseImageLoader.readsSliceRanges`.
+            %
+            % ``io.BioFormats.bfopen5`` reads a slice range as consecutive planes of the
+            % file. They are the planes of those slices when there is one color, or when
+            % the colors of a slice are stored one after another as separate planes; a
+            % plane with interleaved colors (RGB) does not qualify.
+            tf = file.time == 1 && obj.keepsIntensities(file, options);
+            if ~tf || file.color == 1; return; end
+            reader = loci.formats.Memoizer(bfGetReader(), 0, java.io.File(file.bioFormatsMemoizerMemoDir));
+            reader.setId(file.origFilename);
+            closeReader = onCleanup(@() reader.close());
+            reader.setSeries(file.seriesName - 1);
+            tf = startsWith(file.dimensionOrder, 'XYC') && reader.getSizeZ() == file.noLayers && ...
+                reader.getImageCount() == file.noLayers * file.color;
+        end
+    end
 end

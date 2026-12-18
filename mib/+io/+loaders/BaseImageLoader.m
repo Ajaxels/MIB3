@@ -59,8 +59,142 @@ classdef (Abstract) BaseImageLoader < handle
         %   - **img** - [matrix] loaded image dataset ``[height, width, colors, depth]``
         %   - **imginfo** - [dictionary] updated with final metadata
     end
+
+    methods
+        function source = openSliceRange(obj, filename, options)
+            % OPENSLICERANGE - Examine a volume file that is to be read a few slices at a time.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      source = loader.openSliceRange(filename, options)
+            %
+            % Reads only the metadata, once: ``source`` holds all that
+            % :meth:`readSliceRange` needs, so it can be sent to parallel workers and a
+            % loader that asks the user something (the dataset of an HDF5 file) asks
+            % one time per file.
+            %
+            % A file qualifies when its format can be read by slice range without
+            % decoding the rest (:meth:`readsSliceRanges` of the loader) *and* every
+            % part gets the intensities of a whole read. Floating point and uint32
+            % images are scaled to 16 bit by the range of the loaded part, so they do
+            % not qualify, except for MRC files with the range in their header and
+            % uint32 images with ``options.intensityRange`` or ``options.imgStretch = false``.
+            %
+            % Input Arguments:
+            %   - **filename** - [char] path of the file
+            %   - **options** - [struct] as for :meth:`loadMetadata`, and the
+            %     ``intensityRange`` and ``imgStretch`` later given to :meth:`readSliceRange`
+            %
+            % Output Arguments:
+            %   - **source** - [struct] for :meth:`readSliceRange`; ``.depth`` is the
+            %     number of slices. ``[]`` - the file is a single image or has to be
+            %     read whole
+            %
+            % **Example** - the first 16 slices of a volume:
+            %
+            %   .. code-block:: matlab
+            %
+            %      source = loader.openSliceRange('stack.mrc', struct('waitbar', false));
+            %      block = loader.readSliceRange(source, 1, 16, struct('silentMode', true));
+            source = [];
+            [imginfo, files] = obj.loadMetadata({filename}, options);
+            if ~isa(imginfo, 'dictionary') || ~isConfigured(imginfo) || ~isKey(imginfo, 'Height'); return; end
+            if ~isscalar(files) || files.noLayers < 2 || ~obj.readsSliceRanges(files, options); return; end
+            source = struct('file', files, 'imginfo', imginfo, 'depth', files.noLayers);
+        end
+
+        function block = readSliceRange(obj, source, first, last, options)
+            % READSLICERANGE - Read slices first..last of a file examined by :meth:`openSliceRange`.
+            %
+            % Uses the custom section fields of :meth:`loadImages` (``zMin``, ``zMax``,
+            % full width and height), so the pixels are those of a whole read.
+            %
+            % Input Arguments:
+            %   - **source** - [struct] from :meth:`openSliceRange`
+            %   - **first**, **last** - [double] 1-based slices of the file
+            %   - **options** - [struct] as for :meth:`loadImages`
+            %
+            % Output Arguments:
+            %   - **block** - ``[height width last-first+1 colors time]``
+            file = source.file;
+            file.xMin = 1; file.xMax = file.width;
+            file.yMin = 1; file.yMax = file.height;
+            file.zMin = first; file.zMax = last;
+            file.xyStep = 1;
+            file.noLayers = last - first + 1;
+            options.waitbar = false;
+            block = obj.loadImages(file, source.imginfo, options);
+            if isempty(block)
+                error('io:BaseImageLoader:cannotReadSlices', 'Slices %d-%d cannot be read from the file:\n%s', ...
+                    first, last, file.filename);
+            end
+        end
+
+        function range = askIntensityRange(obj, parentFigure, range, limits, header)
+            % ASKINTENSITYRANGE - Ask for the uint32 intensities that become 0 and 65535.
+            %
+            % Input Arguments:
+            %   - **parentFigure** - parent window of the dialog or ``[]``
+            %   - **range** - [1x2 double] suggested minimum and maximum
+            %   - **limits** - [1x2 double] lowest and highest value that can be entered
+            %   - **header** - [char] text above the fields, ``''`` for none
+            %
+            % Output Arguments:
+            %   - **range** - [1x2 double] minimum and maximum, ``[]`` when cancelled
+            prompt = {sprintf('Enter minimal intensity value\n(this value will be set to 0)'); ...
+                      sprintf('Enter maximal intensity value\n(this value will be set to 65535)')};
+            defAns = {struct('Spinner', true, 'Value', range(1), 'Limits', [limits(1) limits(2)-1], 'Step', 1, 'Round', true); ...
+                      struct('Spinner', true, 'Value', range(2), 'Limits', [limits(1)+1 limits(2)], 'Step', 1, 'Round', true)};
+
+            mibInputMultiDlgOpt.WindowWidth = 400;
+            mibInputMultiDlgOpt.WindowHeight = 180;
+            if ~isempty(header)
+                mibInputMultiDlgOpt.WindowWidth = 480;
+                mibInputMultiDlgOpt.WindowHeight = 250;
+                mibInputMultiDlgOpt.HeaderLines = 3;
+            end
+            mibInputMultiDlgOpt.SectionsColumnWidths = {'fit', 100};
+            mibInputMultiDlgOpt.mibPath = obj.mibPath;
+            answer = utils.dlgs.inputUniversalDlg(parentFigure, ...
+                header, prompt, defAns, 'Conversion to 16bit format', mibInputMultiDlgOpt);
+            range = [];
+            if isempty(answer); return; end
+            range = [answer{1}, max(answer{2}, answer{1} + 1)];
+        end
+    end
     
     methods (Access = protected)
+        function tf = readsSliceRanges(~, ~, ~)
+            % READSSLICERANGES - True when :meth:`loadImages` reads only ``zMin..zMax`` of this file.
+            %
+            % Overridden by the loaders that can; ``false`` here. The answer must also
+            % be ``false`` when a part would get other intensities than the whole
+            % volume, see :meth:`keepsIntensities`.
+            %
+            % Input Arguments:
+            %   - **file** - [struct] element of ``files`` from :meth:`loadMetadata`
+            %   - **options** - [struct] from :meth:`openSliceRange`
+            %
+            % Output Arguments:
+            %   - **tf** - [logical]
+            tf = false;
+        end
+
+        function tf = keepsIntensities(~, file, options)
+            % KEEPSINTENSITIES - True when a part of the file is loaded with the intensities of a whole read.
+            %
+            % Float and uint32 images are converted to 16 bit with the minimum and
+            % maximum of the loaded part (:meth:`convertFloatImage`,
+            % :meth:`stretch32bitImage`), so their parts would not match, unless
+            % a uint32 image is scaled with a given range or not at all.
+            tf = ~ismember(file.imgClass, {'uint32', 'single', 'double'});
+            if strcmp(file.imgClass, 'uint32')
+                tf = (isfield(options, 'intensityRange') && ~isempty(options.intensityRange)) || ...
+                    (isfield(options, 'imgStretch') && ~options.imgStretch);
+            end
+        end
+
         function initBaseProps(obj, options)
             % INITBASEPROPS - Extract mibPath and ParentFigure from options struct into properties.
             %
@@ -638,6 +772,7 @@ classdef (Abstract) BaseImageLoader < handle
             %   - **options** - [struct] settings:
             %
             %     - ``.imgStretch`` - [logical] apply uint32-to-uint16 conversion; default: ``false``
+            %     - ``.intensityRange`` - *(optional)* see ``stretch32bitImage``
             %     - ``.ParentFigure`` - [handle] parent window for dialogs
             %
             % Output Arguments:
@@ -646,7 +781,7 @@ classdef (Abstract) BaseImageLoader < handle
 
             % Handle uint32 to uint16 conversion
             if isa(img, 'uint32') && options.imgStretch
-                [img, imginfo] = obj.stretch32bitImage(img, imginfo);
+                [img, imginfo] = obj.stretch32bitImage(img, imginfo, options);
                 if isempty(img); return; end
             elseif isfloat(img)
                 % MIB operates with integer images, so floating point data is
@@ -684,17 +819,21 @@ classdef (Abstract) BaseImageLoader < handle
             end
         end
 
-        function [img, imginfo] = stretch32bitImage(obj, img, imginfo)
+        function [img, imginfo] = stretch32bitImage(obj, img, imginfo, options)
             % STRETCH32BITIMAGE - Stretch uint32 image into uint16 container.
             %
             % Syntax:
             %   .. code-block:: matlab
             %
-            %      [img, imginfo] = obj.stretch32bitImage(img, imginfo)
+            %      [img, imginfo] = obj.stretch32bitImage(img, imginfo, options)
             %
             % Prompts the user to specify min/max intensity values for the stretch operation,
             % then rescales the uint32 image to the 0-65535 range of uint16. Used when loading
             % uint32 images that need to be converted to uint16 for compatibility.
+            %
+            % With ``options.intensityRange`` nothing is asked. Tools that read many files,
+            % also on parallel workers, where nobody can answer, ask beforehand with
+            % :meth:`askIntensityRange` and give the same range to every read.
             %
             % Input Arguments:
             %   - **img** - [matrix] uint32 image data to be converted
@@ -703,32 +842,29 @@ classdef (Abstract) BaseImageLoader < handle
             %     - ``'MaxInt'`` - [numeric] max possible value (set to ``65535`` for uint16)
             %     - ``'imgClass'`` - [char] image class name (set to ``'uint16'``)
             %
+            %   - **options** - [struct] ``.intensityRange``, *(optional)* [1x2 double] the
+            %     intensities that become 0 and 65535. Absent: ask. Empty: the caller did
+            %     not expect a uint32 image and cannot ask, an error
+            %     (``io:BaseImageLoader:noIntensityRange``)
+            %
             % Output Arguments:
             %   - **img** - [matrix] uint16 image data (rescaled), or ``[]`` if user cancels
             %   - **imginfo** - [dictionary] updated with finalized ``MaxInt`` and ``imgClass``
             %
-           
-
-            minVal = double(min(img(:)));
-            maxVal = double(max(img(:)));
-            if maxVal <= minVal; maxVal = minVal + 1; end     % guard against a flat image
-
-            prompt = {sprintf('Enter minimal intensity value\n(this value will be set to 0)'); ...
-                      sprintf('Enter maximal intensity value\n(this value will be set to 65535)')};
-            defAns = {struct('Spinner', true, 'Value', minVal, 'Limits', [minVal maxVal-1], 'Step', 1, 'Round', true); ...
-                      struct('Spinner', true, 'Value', maxVal, 'Limits', [minVal+1 maxVal], 'Step', 1, 'Round', true)};
-
-            mibInputMultiDlgOpt.WindowWidth = 400;
-            mibInputMultiDlgOpt.WindowHeight = 180;
-            mibInputMultiDlgOpt.SectionsColumnWidths = {'fit', 100};
-            mibInputMultiDlgOpt.mibPath = obj.mibPath;
-            answer = utils.dlgs.inputUniversalDlg(obj.ParentFigure, ...
-                '', prompt, defAns, 'Conversion to 16bit format', mibInputMultiDlgOpt);
-            if isempty(answer); img = []; return; end
-            %drawnow;  % prevent crashes
-
-            minVal = answer{1};
-            maxVal = answer{2};
+            if isfield(options, 'intensityRange')
+                range = options.intensityRange;
+                if isempty(range)
+                    error('io:BaseImageLoader:noIntensityRange', ...
+                        'The file has 32-bit intensities, unlike the first file, so their range was not asked for.');
+                end
+            else
+                range = [double(min(img(:))), double(max(img(:)))];
+                range(2) = max(range(2), range(1) + 1);     % guard against a flat image
+                range = obj.askIntensityRange(obj.ParentFigure, range, range, '');
+                if isempty(range); img = []; return; end
+            end
+            minVal = range(1);
+            maxVal = range(2);
 
             % Convert to uint16; the rescaling has to be done in a floating point
             % class, because a division of an integer array rounds the result to

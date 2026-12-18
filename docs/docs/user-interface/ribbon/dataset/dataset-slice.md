@@ -66,6 +66,10 @@ This action extracts every N-th slice to create a new dataset:
 - <span class="widget widget-dropdown">Dimensions</span> select re-slicing dimension: ***depth*, **height**, **width**
 - <span class="widget widget-edit">Slice index(es) to keep</span> provide the step size 
 (e.g., `1:2:end` to keep every second slice, `1:5:end` to keep every fifth slice).
+- <span class="widget widget-checkbox">Random start</span> start from a randomly picked slice 
+instead of the specified one. For example, `1:5:end` starts from any of the slices 1 to 5 and 
+then keeps every fifth slice. A message shows the picked slice. Use it when the slices are sampled for measurements and 
+the first slice should be picked by chance.
 
 The current dataset is replaced with the selected slices, reducing the selected dimension.
 This is useful for downsampling a stack to reduce data size, focusing on key slices, 

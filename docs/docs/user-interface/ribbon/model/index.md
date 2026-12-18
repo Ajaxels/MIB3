@@ -125,6 +125,7 @@ Loads a model from disk. By default, MIB reads models in MATLAB format (`.model`
 - [x] **AM, Amira Mesh**: Amira Mesh label field for models from [Amira](http://www.vsg3d.com/amira/overview).
 - [x] **NRRD, Nearly Raw Raster Data**: Compatible with [3D Slicer](https://www.slicer.org).
 - [x] **MRC, Medical Research Council format**: Compatible with [IMOD](http://bio3d.colorado.edu/imod). Can load multiple MRC files, each encoding an object, and merge them into a single model.
+- [x] **MOD, IMOD contours**: Contour models made in [IMOD](http://bio3d.colorado.edu/imod), see [below](#imod-contours).
 - [x] **PNG, PNG format**: Saves models as 2D slices in Portable Network Graphic format.
 - [x] **TIF, TIF format**: Saves models as 2D slices or 3D volumes in Tag Image File format.
 
@@ -141,6 +142,37 @@ Alternatively, use the <span class="widget widget-button">Load</span> button in 
     Zarr, may or may not embed names), materials are auto-named `mat1`, `mat2`, … For models with more
     than 255 materials, plain numeric names are used instead, since the number *is* the material index
     - see the note on working with such models in [Convert type](#convert-type) above.
+
+<div class="h4-like" id="imod-contours">IMOD contours (*.mod)</div>
+
+Open the image first, then load the `*.mod` file. The image can be the whole volume that was used in IMOD,
+a cropped part of it, or a binned copy. MIB uses the voxel size and the bounding box of the image to find
+the right place for the contours, so do not change them before loading the model.
+
+Each IMOD object becomes a material with the same name and color:
+
+- Closed contours are filled. A contour inside another contour of the same object makes a hole.
+- Open contours become lines.
+- Scattered points become [annotations](../../panels/segm/segm-annotations.md). Points that have a size
+  are also drawn as spheres.
+
+Where two objects overlap, the smaller one stays on top, for example a nucleus inside a cell.
+
+When a structure was traced only on some of the slices, for example on every 10th, MIB asks whether to fill
+the gaps. Enter the longest gap to fill, or 0 to load only the contours that are in the file. Do not use a
+number much larger than the distance between the traced slices: a long gap can connect two different
+structures that lie above each other.
+
+MIB may ask in which program the image was cropped. Select *IMOD* or *MIB*: the answer decides the vertical
+position of the contours.
+
+When none of the contours are on the open image, MIB offers to shift them. To use this, show the place where
+the model should be before you load it: MIB suggests a shift that moves the contours into the shown area, and
+you can change the numbers. If the model is still not in the right place, load it again with another shift.
+
+!!! warning
+    Models that were exported as `*.mod` from earlier versions of MIB are upside down, both in IMOD and when
+    they are loaded back to MIB. Export them again from the original model.
 
 ---
 

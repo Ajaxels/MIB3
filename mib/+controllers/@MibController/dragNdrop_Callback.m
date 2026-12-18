@@ -70,7 +70,7 @@ end
 % - ambiguousExts  : can be image or model; decide by current dataset state
 %                    (empty dataset -> image; dataset loaded -> ask user)
 % everything else goes through loadImages
-modelOnlyExts  = {'.model', '.mibcat'};
+modelOnlyExts  = {'.model', '.mibcat', '.mod'};
 ambiguousExts  = {'.am', '.h5', '.hdf5', '.mat', '.mrc', '.rec', '.st', ...
                   '.nrrd', '.tif', '.png', '.tiff', '.xml'};
 

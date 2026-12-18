@@ -26,6 +26,19 @@ function pairViewButtonDown(obj, evnt)
 % before the press and the release applies nothing - the button may still be
 % held, so the release handler is detached rather than told to skip.
 %
+% With **turning points** pinned on the seam (:meth:`turnState`, right-click
+% menu), the left drag TURNS tile j instead of shifting it, as in the Manual mode
+% of the Alignment tool: about the one point for Rigid (turn) and Similarity
+% (turn and scale), with the two points fixed for Affine
+% (:func:`utils.align.anchoredDragMatrix`). Tile j is then drawn as a textured
+% surface whose four corners follow the transform, so every motion event only
+% moves the corners; the release applies the whole pair transform
+% (:meth:`applyUserFix`). A move that is undefined (the press on a turning point)
+% leaves the tile where it was. With *Lock scaling* (``obj.lockTurnScale``) a turn
+% about one point keeps the tile's scale (``turn.lockedType``); Shift held during
+% the drag inverts the lock, read on every motion event so it can be pressed and
+% released mid-drag (Shift at the PRESS is a Shift+click instead).
+%
 % A **right-click released without moving** opens the tile-order menu
 % (``obj.tileOrderMenu``, the pair view's ``ContextMenu``, filled by
 % :meth:`fillTileOrderMenu`). All this function does for it is record whether
@@ -73,6 +86,7 @@ end
 
 edge = obj.stitching.edges(obj.currentEdgeIdx);
 deltaYX = obj.pairStrip.deltaYX;
+geometry = [];   % Fix XY: tile j as the pair view draws it (pairGeometry); set when a drag starts
 displayScale = obj.pairStrip.scale;
 % Axes data units are full-res pixels: keep the click-vs-drag threshold at
 % ~3 SCREEN pixels regardless of the display downsampling.
@@ -81,6 +95,11 @@ dragThreshold = 3 * displayScale;
 dragActive = false;
 imageJ = [];
 baseX = []; baseY = [];
+turn = obj.turnState();
+turning = ~isempty(turn.anchors);   % turning points pinned: the drag turns tile j
+startPairTform = [];                % pair transform before the drag (turning)
+pairTform = [];                     % pair transform the drag has reached (turning)
+cornersJ = [];                      % tile j corners, tile j local [x; y; 1] (turning)
 
 figureHandle.WindowButtonMotionFcn = @(~, ~) onMotion();
 figureHandle.WindowButtonUpFcn = @(~, ~) onRelease();
@@ -150,7 +169,15 @@ obj.dragCancelFcn = @cancelDrag;
             if max(abs(point - startPoint)) < dragThreshold; return; end
             beginDrag();
         end
-        if ~isempty(imageJ) && isvalid(imageJ)
+        if isempty(imageJ) || ~isvalid(imageJ); return; end
+        if turning
+            dragType = turn.type;
+            if xor(obj.lockTurnScale, obj.shiftDown); dragType = turn.lockedType; end
+            newTform = utils.align.anchoredDragMatrix(dragType, startPairTform, startPoint, point, turn.anchors);
+            if isempty(newTform); return; end   % on the turning point: undefined, keep the last
+            pairTform = newTform;
+            placeCorners();
+        else
             shift = point - startPoint;
             imageJ.XData = baseX + shift(1);
             imageJ.YData = baseY + shift(2);
@@ -181,12 +208,22 @@ obj.dragCancelFcn = @cancelDrag;
             return;   % plain click without movement: intentionally a no-op
         end
         shift = axesPoint() - startPoint;               % [dx dy] in full-res px
+        if turning
+            if isequal(pairTform, startPairTform)
+                obj.renderPairView();   % nothing turned: back to the normal view
+                return;
+            end
+            linearPart = pairTform(1:2, 1:2);
+            obj.applyUserFix(pairTform, sprintf('turned by %.2f deg', ...
+                atan2d(linearPart(2, 1), linearPart(1, 1)) - geometry.rotationDeg));
+            return;
+        end
         if obj.boundaryModeActive()
             % Fix Z boundary view: the drag re-aligns mosaic slice z to z-1.
             newDelta = deltaYX + [shift(2), shift(1)];
             obj.applyZBoundaryFix(newDelta, sprintf('drag [%.1f %.1f]', shift(2), shift(1)));
         else
-            newOffsetYX = obj.currentOffsetYX(obj.currentEdgeIdx) + [shift(2), shift(1)];
+            newOffsetYX = geometry.deltaYX + [shift(2), shift(1)];
             obj.applyUserFix([newOffsetYX, obj.fixDz(obj.currentEdgeIdx)], ...
                 sprintf('drag [%.1f %.1f]', shift(2), shift(1)));
         end
@@ -210,8 +247,12 @@ obj.dragCancelFcn = @cancelDrag;
             tileI = obj.zMosaicCrops.sliceA;
             tileJ = obj.zMosaicCrops.sliceB;
         else
+            geometry = obj.pairGeometry(obj.currentEdgeIdx);
             tileI = takeSlice(obj.readerFcn(edge.i), sliceA);
             tileJ = takeSlice(obj.readerFcn(edge.j), sliceB);
+            if ~turning
+                tileJ = geometry.rotateTile(tileJ);   % turned as drawn; the surface turns itself
+            end
         end
         if displayScale > 1
             tileI = imresize(tileI, 1 / displayScale);
@@ -229,10 +270,32 @@ obj.dragCancelFcn = @cancelDrag;
         yJ = yI + deltaYX(1);
         image(pairAxes, 'XData', xI, 'YData', yI, ...
             'CData', repmat((tileI - low) / (high - low), 1, 1, 3));
-        imageJ = image(pairAxes, 'XData', xJ, 'YData', yJ, ...
-            'CData', repmat((tileJ - low) / (high - low), 1, 1, 3));
-        imageJ.AlphaData = 0.5;
-        baseX = xJ; baseY = yJ;
+        if turning
+            % Pixel EDGES of tile j, full resolution, in its own frame: the surface
+            % spans them exactly as the image would, and a parallelogram textured
+            % surface shows the affine warp exactly.
+            sizeJ = obj.stitching.layout(edge.j).tileSize;
+            cornersJ = [0.5, sizeJ(2) + 0.5, 0.5, sizeJ(2) + 0.5; ...
+                        0.5, 0.5, sizeJ(1) + 0.5, sizeJ(1) + 0.5; 1 1 1 1];
+            startPairTform = geometry.pairTform;
+            pairTform = startPairTform;
+            hold(pairAxes, 'on');
+            imageJ = surface(pairAxes, zeros(2), zeros(2), ones(2), ...
+                'CData', repmat((tileJ - low) / (high - low), 1, 1, 3), ...
+                'FaceColor', 'texturemap', 'EdgeColor', 'none', 'FaceAlpha', 0.5, ...
+                'HitTest', 'off', 'PickableParts', 'none');
+            hold(pairAxes, 'off');
+            placeCorners();
+            placed = pairTform * cornersJ;
+            xJ = [min(placed(1, :)), max(placed(1, :))];
+            yJ = [min(placed(2, :)), max(placed(2, :))];
+            obj.drawTurnAnchors();
+        else
+            imageJ = image(pairAxes, 'XData', xJ, 'YData', yJ, ...
+                'CData', repmat((tileJ - low) / (high - low), 1, 1, 3));
+            imageJ.AlphaData = 0.5;
+            baseX = xJ; baseY = yJ;
+        end
         set(pairAxes, 'YDir', 'reverse', 'XTick', [], 'YTick', []);
         if ~isempty(obj.pairZoom) && isequal(obj.pairZoom.edgeIdx, obj.currentEdgeIdx)
             % Keep the user's wheel zoom - fine drags are done zoomed in.
@@ -245,13 +308,24 @@ obj.dragCancelFcn = @cancelDrag;
                 [min(yI(1), yJ(1)) - 1, max(yI(2), yJ(2)) + 1]);
             set(pairAxes, 'XLim', dragXLim, 'YLim', dragYLim);
         end
-        if obj.boundaryModeActive()
+        if turning
+            title(pairAxes, sprintf('Turning tile %d (50%% alpha) about the turning point - release to fix, Esc to cancel', ...
+                edge.j));
+        elseif obj.boundaryModeActive()
             title(pairAxes, sprintf(['Dragging slice %d (50%% alpha) over slice %d - ' ...
                 'release to shift the mosaic above, Esc to cancel'], sliceB, sliceA));
         else
             title(pairAxes, sprintf('Dragging tile %d (50%% alpha) over tile %d - release to fix, Esc to cancel', ...
                 edge.j, edge.i));
         end
+    end
+
+    % -----------------------------------------------------------------
+    function placeCorners()
+        % PLACECORNERS - Put the turning surface where pairTform takes tile j.
+        placed = pairTform * cornersJ;   % columns: top-left, top-right, bottom-left, bottom-right
+        imageJ.XData = [placed(1, 1), placed(1, 2); placed(1, 3), placed(1, 4)];
+        imageJ.YData = [placed(2, 1), placed(2, 2); placed(2, 3), placed(2, 4)];
     end
 end
 

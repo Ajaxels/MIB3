@@ -402,8 +402,18 @@ try
     end
     if BatchOpt.showWaitbar && exist('wb', 'var'); wb.Value = 1; close(wb); end
 catch err
-    utils.dlgs.showErrorDialog(obj.mibModel.getProgressBarParent(), err, 'Problem', '', ...
-        'Try to copy yaml configs to the specified SAM2 directory');
+    if contains(err.message, 'no kernel image is available')
+        % the installed PyTorch has no kernels for the architecture of this GPU, e.g.
+        % a cu121 build on RTX 50xx (sm_120). Switching the environment to "cpu" does
+        % not help: PositionEmbeddingSine of SAM2 warms up its cache on the GPU
+        % whenever torch.cuda.is_available(), regardless of the requested device
+        hintText = ['The installed PyTorch does not support this GPU. ' ...
+            'Reinstall PyTorch with a CUDA version that supports it: ' ...
+            'CUDA 12.8 or newer for NVIDIA RTX 50xx, CUDA 12.6 for GTX 10xx and older'];
+    else
+        hintText = 'Try to copy yaml configs to the specified SAM2 directory';
+    end
+    utils.dlgs.showErrorDialog(obj.mibModel.getProgressBarParent(), err, 'Problem', '', hintText);
     obj.mibModel.pythonEnv = [];
     if BatchOpt.showWaitbar && exist('wb', 'var'); close(wb); end
     return;

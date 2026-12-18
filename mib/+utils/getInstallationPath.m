@@ -8,7 +8,8 @@ function path = getInstallationPath(softwareName)
 %      path = getInstallationPath(softwareName)
 %
 % In the development environment, uses ``which(softwareName)`` to locate the file.
-% In deployed mode, uses ``ctfroot`` / process-inspection fallbacks.
+% In deployed mode, returns the folder of the running executable: taken from .NET on Windows and from
+% the MEX file ``utils.GetExeLocation`` on macOS and Linux, with process-inspection fallbacks.
 %
 % Input Arguments:
 %   - **softwareName** - [char] name of the software entry-point m-file (e.g. ``'mib3'``)
@@ -34,7 +35,14 @@ path = [];
 % ---- obtain path to the software
 try
     if isdeployed()
-        path = fileparts(utils.GetExeLocation());
+        if ispc
+            % .NET and not GetExeLocation.mexw64: MEX files are unpacked unsigned outside
+            % the installation folder, where Smart App Control of Windows may block them
+            mibProcess = System.Diagnostics.Process.GetProcessById(int32(matlabProcessID));
+            path = fileparts(char(mibProcess.MainModule.FileName));
+        else
+            path = fileparts(utils.GetExeLocation());
+        end
         
         if ismac
             % fix  path = '/Applications/MIB3/application/MIB3.app/Contents/MacOS'

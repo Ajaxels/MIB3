@@ -38,10 +38,13 @@ function [edges, ranking, cancelled] = scoreSeams(layout, edges, positions, opti
 % (``valid = false``) edges first, then by seam score ascending with ``NaN``
 % scores leading.
 %
-% Non-translation solves: the strips are cut by the TRANSLATION between the
-% solved origins; the residual rotation/scale of an otherwise good seam lowers
-% its absolute score slightly, but the ranking (relative scores) remains
-% meaningful. Transform-aware strip warping is a later refinement.
+% **Rigid / Similarity / Affine solves** (``options.tforms``): the overlap is read
+% from tile i as usual, and tile j is SAMPLED where the transforms put it - every
+% strip pixel of tile i is mapped into tile j (``inv(T_j) * T_i``) and read there by
+% linear interpolation, so the score rates what the fusers will write. Strip pixels
+% that fall outside tile j are left out of the correlation. A pair whose relative
+% linear part moves no corner of tile j by half a pixel is scored as a translation
+% (by its offset in tile i's frame), exactly as without ``tforms``.
 %
 % Input Arguments:
 %   - **layout** - [struct array] tile layout (``.tileSize``, reader fields).
@@ -61,6 +64,9 @@ function [edges, ranking, cancelled] = scoreSeams(layout, edges, positions, opti
 %       one by this much before it is hinted (default: ``0.05``)
 %     - ``.cacheSizeBytes`` - [double] LRU tile-cache budget (default: ``2*1024^3``)
 %     - ``.readerFcn`` - [function_handle] reuse an existing tile reader (optional)
+%     - ``.tforms`` - [N x 1 cell] per-tile 3x3 tile-local -> global xy transforms
+%       of a Rigid / Similarity / Affine solve (:func:`utils.stitch.solveGlobalAffine`);
+%       ``{}`` (default) = translation, from ``positions``
 %     - ``.showWaitbar`` / ``.parentFigure`` - progress dialog (default: off).
 %       The dialog is ``Cancelable``: scoring re-reads every overlap from disk,
 %       which on a large mosaic is the slowest advisory step in the tool.
@@ -96,6 +102,7 @@ if ~isfield(options, 'dzScanRadius');   options.dzScanRadius = 2; end
 if ~isfield(options, 'dzHintMargin');   options.dzHintMargin = 0.05; end
 if ~isfield(options, 'cacheSizeBytes'); options.cacheSizeBytes = 2 * 1024^3; end
 if ~isfield(options, 'correction');      options.correction = []; end
+if ~isfield(options, 'tforms');         options.tforms = {}; end
 if ~isfield(options, 'showWaitbar');    options.showWaitbar = false; end
 if ~isfield(options, 'parentFigure');   options.parentFigure = []; end
 
@@ -161,6 +168,21 @@ deltaYXZ = round(positions(edge.j, :) - positions(edge.i, :));
 deltaYX = deltaYXZ(1:2);
 solvedDz = 0;
 if numel(deltaYXZ) >= 3; solvedDz = deltaYXZ(3); end
+pairTform = [];   % tile j-local -> tile i-local, only when the pair is turned
+if ~isempty(options.tforms)
+    pairTform = double(options.tforms{edge.i}) \ double(options.tforms{edge.j});
+    % in tile i's frame: with tile i itself turned, the global offset is not the local one
+    cornerXY = pairTform(1:2, :) * [1; 1; 1] - [1; 1];
+    deltaYX = round([cornerXY(2), cornerXY(1)]);
+    cornerMove = (pairTform(1:2, 1:2) - eye(2)) * [sizeJ(2), sizeJ(2); sizeJ(1), -sizeJ(1)] / 2;
+    if max(abs(cornerMove(:))) < 0.5
+        pairTform = [];
+    else
+        centreJ = [(sizeJ(2) + 1) / 2; (sizeJ(1) + 1) / 2];   % overlap of the turned footprint
+        centreShift = pairTform(1:2, 1:2) * centreJ + pairTform(1:2, 3) - centreJ;
+        deltaYX = round([centreShift(2), centreShift(1)]);
+    end
+end
 
 % Overlap in tile-i local coordinates: pixel (r, c) of tile i is pixel
 % (r - dy, c - dx) of tile j.
@@ -172,16 +194,24 @@ if rowRange(2) - rowRange(1) < 3 || colRange(2) - colRange(1) < 3
 end
 
 bboxA = [rowRange; colRange];
-bboxB = [rowRange - deltaYX(1); colRange - deltaYX(2)];
 stripA = reduceChannels(readerFcn(edge.i, bboxA), options.colorChannel);
-stripB = reduceChannels(readerFcn(edge.j, bboxB), options.colorChannel);
-
-% Downsample long strips (XY only) for speed - both by the same factor.
-longestSide = max([size(stripA, 1), size(stripA, 2)]);
-if longestSide > options.maxStripPx
-    ratio = options.maxStripPx / longestSide;
-    stripA = imresize(stripA, ratio, 'bilinear');
-    stripB = imresize(stripB, ratio, 'bilinear');
+if isempty(pairTform)
+    bboxB = [rowRange - deltaYX(1); colRange - deltaYX(2)];
+    stripB = reduceChannels(readerFcn(edge.j, bboxB), options.colorChannel);
+    % Downsample long strips (XY only) for speed - both by the same factor.
+    longestSide = max([size(stripA, 1), size(stripA, 2)]);
+    if longestSide > options.maxStripPx
+        ratio = options.maxStripPx / longestSide;
+        stripA = imresize(stripA, ratio, 'bilinear');
+        stripB = imresize(stripB, ratio, 'bilinear');
+    end
+else
+    [stripA, stripB] = sampleTurnedPair(stripA, bboxA, edge.j, sizeJ, pairTform, ...
+        readerFcn, options);
+    if isempty(stripA)
+        seamScore = NaN;   % the turned tile j covers (nearly) none of the overlap
+        return;
+    end
 end
 
 seamScore = slabScore(stripA, stripB, solvedDz, options.maxScoreSlices);
@@ -210,6 +240,45 @@ if isZEdge && options.dzScanRadius > 0 && max(size(stripA, 3), size(stripB, 3)) 
         dzHint = bestDz - solvedDz;
     end
 end
+end
+
+% =====================================================================
+function [stripA, stripB] = sampleTurnedPair(stripA, bboxA, tileJ, sizeJ, pairTform, readerFcn, options)
+% SAMPLETURNEDPAIR - The overlap strip of tile i and tile j sampled at the same
+% points, tile j turned by pairTform (j-local -> i-local). Points outside tile j
+% are NaN in both; [] when fewer than 64 remain.
+ratio = min(1, options.maxStripPx / max(size(stripA, 1), size(stripA, 2)));
+if ratio < 1
+    stripA = imresize(stripA, ratio, 'bilinear');
+end
+% centres of the (downsampled) strip pixels, in tile-i pixels
+rowsA = bboxA(1, 1) - 1 + ((1:size(stripA, 1))' - 0.5) / ratio + 0.5;
+colsA = bboxA(2, 1) - 1 + ((1:size(stripA, 2)) - 0.5) / ratio + 0.5;
+[gridX, gridY] = meshgrid(colsA, rowsA);
+pointsJ = pairTform \ [gridX(:)'; gridY(:)'; ones(1, numel(gridX))];
+inside = pointsJ(1, :) >= 1 & pointsJ(1, :) <= sizeJ(2) & pointsJ(2, :) >= 1 & pointsJ(2, :) <= sizeJ(1);
+if nnz(inside) < 64
+    stripA = []; stripB = [];
+    return;
+end
+bboxB = [max(1, floor(min(pointsJ(2, inside)))), min(sizeJ(1), ceil(max(pointsJ(2, inside)))); ...
+         max(1, floor(min(pointsJ(1, inside)))), min(sizeJ(2), ceil(max(pointsJ(1, inside))))];
+regionB = reduceChannels(readerFcn(tileJ, bboxB), options.colorChannel);
+% the same smoothing as tile i: downsample the region, then sample it
+regionRatio = min(1, ratio);
+if regionRatio < 1
+    regionB = imresize(regionB, regionRatio, 'bilinear');
+end
+sampleX = (pointsJ(1, :) - bboxB(2, 1) + 0.5) * regionRatio + 0.5;
+sampleY = (pointsJ(2, :) - bboxB(1, 1) + 0.5) * regionRatio + 0.5;
+stripB = nan(size(stripA), 'single');
+for slice = 1:size(regionB, 3)
+    sampled = interp2(regionB(:, :, slice), sampleX, sampleY, 'linear', NaN);
+    stripB(:, :, slice) = reshape(sampled, size(stripA, 1), size(stripA, 2));
+end
+stripB = stripB(:, :, 1:size(regionB, 3));
+outside = reshape(~inside, size(stripA, 1), size(stripA, 2));
+stripA(repmat(outside, 1, 1, size(stripA, 3))) = NaN;
 end
 
 % =====================================================================
@@ -277,8 +346,11 @@ end
 % =====================================================================
 function ncc = zeroMeanNcc(a, b)
 % ZEROMEANNCC - Zero-mean normalised cross-correlation of two equal-size strips.
-a = double(a(:)) - mean(a(:));
-b = double(b(:)) - mean(b(:));
+a = double(a(:));
+b = double(b(:));
+known = ~isnan(a) & ~isnan(b);   % a turned tile j leaves NaN where it does not reach
+a = a(known) - mean(a(known));
+b = b(known) - mean(b(known));
 denom = norm(a) * norm(b);
 if denom < eps
     ncc = 0;   % flat strips: no evidence either way

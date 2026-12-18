@@ -135,6 +135,10 @@ classdef LoaderFactory
                     opts.datasetMode = char(loaderInfo.mode);
                     loader = io.loaders.ImodLoader(opts);
 
+                case "ImodContour"
+                    % IMOD contour model (.mod), drawn onto options.targetDataset
+                    loader = io.loaders.ImodContourLoader(options);
+
                 case "nrrd"
                     % NRRD format (Nearly Raw Raster Data)
                     loader = io.loaders.NrrdLoader(options);
@@ -243,6 +247,11 @@ classdef LoaderFactory
             loaderList(idx).loaderId = 'imod';
             loaderList(idx).description = 'MRC format (IMOD, SerialEM), standard and virtual mode';
             loaderList(idx).extensions = {'mrc', 'rec', 'st', 'ali', 'preali'};
+            idx = idx + 1;
+
+            loaderList(idx).loaderId = 'ImodContour';
+            loaderList(idx).description = 'IMOD contour model';
+            loaderList(idx).extensions = {'mod'};
             idx = idx + 1;
 
             loaderList(idx).loaderId = 'nrrd';

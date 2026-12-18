@@ -1,5 +1,5 @@
 function layout = buildLayoutFilenamePattern(filenames, options)
-% BUILDLAYOUTFILENAMEPATTERN - Build a tile layout from MIB2 chop filename tokens.
+% BUILDLAYOUTFILENAMEPATTERN - Build a tile layout from the X / Y / Z numbers in tile names.
 %
 % Syntax:
 %   .. code-block:: matlab
@@ -7,25 +7,30 @@ function layout = buildLayoutFilenamePattern(filenames, options)
 %      layout = utils.stitch.buildLayoutFilenamePattern(filenames)
 %      layout = utils.stitch.buildLayoutFilenamePattern(filenames, options)
 %
-% Parses the ``Z##`` / ``X##`` / ``Y##`` tokens embedded in each tile filename
-% (the format produced by MIB2's rechop tool), e.g.
-% ``myStack_Z01-X02-Y03.tif`` → Z=1, X=2, Y=3.
+% Reads the grid position of every tile from the numbers that follow the letters
+% ``X`` (column), ``Y`` (row) and, optionally, ``Z`` (layer) in its name, e.g.
+% ``myStack_Z01-X02-Y03.tif`` (the MIB chunk export format) or ``A_x02_y03``.
 %
-% The three tokens are located INDEPENDENTLY (last occurrence of each letter in
-% the base name), so their ORDER and the separators between them do not matter -
-% ``_Z01-X02-Y03``, ``_X02-Y03-Z01`` and ``Y03X02Z01`` all parse identically.
-% Constraints that DO matter:
+% The numbers are located INDEPENDENTLY, so their ORDER and the separators
+% between them do not matter - ``_Z01-X02-Y03``, ``_X02-Y03-Z01`` and
+% ``Y03X02Z01`` all parse identically. Rules:
 %
-%   - the letter must be upper case and followed by EXACTLY two digits: exactly
-%     two characters are read, so ``Z1`` errors and ``Z001`` silently parses as
-%     ``00`` (a rename to two-digit tokens is required above 99 tiles per axis);
-%   - indices are 1-based (``Z01-X01-Y01`` is the first tile);
-%   - because the LAST occurrence wins, ``Z``/``X``/``Y`` may appear before the
-%     tokens (``XYZstack_Z01-X01-Y01``) but not after (``..._Y01_XY``).
+%   - the letters may be upper or lower case, and a number may have any number of
+%     digits (``X1``, ``X01`` and ``X001`` are the same column);
+%   - ``X`` and ``Y`` are required. ``Z`` is optional, but for the whole set: when
+%     NO name has it all tiles go to layer 1, when only SOME do an error is raised;
+%   - indices are 1-based (``X01-Y01`` is the first tile);
+%   - when a letter is followed by digits more than once, the LAST one is used.
+%
+% A name with all three letters in upper case is read by those alone, whatever
+% else it contains, so ``_Z01-X02-Y03_x20`` is column 2. Any other name is read
+% by the letters (either case) that are not the tail of a word, which is what
+% keeps ``fix2`` or ``MAX01`` from being taken for a column; an upper-case letter
+% glued to a word (``stackX02Y03``) is accepted only when nothing better is found.
 %
 % Each entry may name a single image file OR a FOLDER holding the tile's
 % Z-stack (auto-detected per entry by :func:`utils.stitch.resolveTileEntry`) -
-% for folder tiles the tokens live in the FOLDER name and follow the same rules.
+% for folder tiles the numbers are read from the FOLDER name by the same rules.
 %
 % Nominal origins are computed from the grid indices and the (uniform) tile size,
 % with an optional XY overlap (default 0% = abutting chunks, the MIB2-rechop
@@ -44,7 +49,7 @@ function layout = buildLayoutFilenamePattern(filenames, options)
 % Output Arguments:
 %   - **layout** - struct array per contract (see ``buildLayoutGrid`` for field list)
 %
-% **Example** - parse a set of MIB2-chopped tiles with 12% overlap:
+% **Example** - build the layout of tiles exported in chunks with 12% overlap:
 %
 %   .. code-block:: matlab
 %
@@ -73,31 +78,37 @@ yNumber = zeros(numFiles, 1);
 xNumber = zeros(numFiles, 1);
 
 for fileIdx = 1:numFiles
-    [~, baseName, ~] = fileparts(filenames{fileIdx});
+    [~, baseName, extension] = fileparts(filenames{fileIdx});
+    % A folder has no extension: what follows its last dot belongs to the name.
+    if isfolder(filenames{fileIdx}); baseName = [baseName, extension]; end %#ok<AGROW>
 
-    % Find last occurrence of Z, X, Y tokens and read the 2-digit number
-    zIndices = strfind(baseName, 'Z');
-    yIndices = strfind(baseName, 'Y');
-    xIndices = strfind(baseName, 'X');
+    tileIndices = readTileIndices(baseName);
+    zNumber(fileIdx) = tileIndices(1);
+    yNumber(fileIdx) = tileIndices(2);
+    xNumber(fileIdx) = tileIndices(3);
 
-    if isempty(zIndices) || isempty(yIndices) || isempty(xIndices)
+    if isnan(xNumber(fileIdx)) || isnan(yNumber(fileIdx))
+        missingLetters = {'X', 'Y'};
+        missingLetters = missingLetters(isnan([xNumber(fileIdx), yNumber(fileIdx)]));
         error('utils:stitch:buildLayoutFilenamePattern:missingToken', ...
-            'File %s does not contain _Z##-X##-Y## tokens.', filenames{fileIdx});
+            ['No %s number found in the name "%s".\n' ...
+             'Every tile name needs an X (column) and a Y (row) number, for example ' ...
+             '"tile_X01-Y02"; add a Z number, "tile_Z01-X01-Y02", when there are several layers.'], ...
+            strjoin(missingLetters, ' and '), baseName);
     end
-
-    zPos = zIndices(end);
-    yPos = yIndices(end);
-    xPos = xIndices(end);
-
-    zNumber(fileIdx) = str2double(baseName(zPos+1 : zPos+2));
-    yNumber(fileIdx) = str2double(baseName(yPos+1 : yPos+2));
-    xNumber(fileIdx) = str2double(baseName(xPos+1 : xPos+2));
 end
 
-% Validate parsing
-if any(isnan(zNumber)) || any(isnan(yNumber)) || any(isnan(xNumber))
-    error('utils:stitch:buildLayoutFilenamePattern:parseError', ...
-        'Failed to parse Z/X/Y numbers from some filenames.');
+% Z is optional, but all or none: guessing the layer of the odd ones out would
+% stack them on top of real tiles without a word.
+missingZ = isnan(zNumber);
+if all(missingZ)
+    zNumber(:) = 1;
+elseif any(missingZ)
+    [~, firstName, firstExtension] = fileparts(filenames{find(missingZ, 1)});
+    error('utils:stitch:buildLayoutFilenamePattern:mixedZ', ...
+        ['%d of %d tile names have no Z number, the first is "%s".\n' ...
+         'Add a Z number to every name, or remove it from all of them.'], ...
+        nnz(missingZ), numFiles, [firstName, firstExtension]);
 end
 
 numTilesZ = max(zNumber);
@@ -139,6 +150,34 @@ numTilesZ; %#ok<VUNUS>
 numTilesY; %#ok<VUNUS>
 numTilesX; %#ok<VUNUS>
 
+end
+
+% =========================================================================
+function tileIndices = readTileIndices(tileName)
+% READTILEINDICES - [Z Y X] numbers stated in one tile name, NaN where absent.
+axisLetters = 'ZYX';
+
+% The chunk export format: three upper-case letters, wherever they stand.
+tileIndices = arrayfun(@(letter) lastNumber(tileName, [letter, '(\d+)']), axisLetters);
+if ~any(isnan(tileIndices)); return; end
+
+% Otherwise prefer a letter of either case that does not end a word.
+upperCaseIndices = tileIndices;
+tileIndices = arrayfun(@(letter) lastNumber(tileName, ...
+    ['(?<![A-Za-z])[', letter, lower(letter), '](\d+)']), axisLetters);
+notFound = isnan(tileIndices);
+tileIndices(notFound) = upperCaseIndices(notFound);
+end
+
+% =========================================================================
+function number = lastNumber(tileName, expression)
+% LASTNUMBER - Number captured by the last match of the expression, NaN if none.
+matches = regexp(tileName, expression, 'tokens');
+if isempty(matches)
+    number = NaN;
+else
+    number = str2double(matches{end}{1});
+end
 end
 
 % =========================================================================

@@ -575,4 +575,13 @@ classdef ImodLoader < io.loaders.BaseImageLoader
             imginfo{"Virtual"} = Virtual;
         end
     end
+
+    methods (Access = protected)
+        function tf = readsSliceRanges(~, file, ~)
+            % READSSLICERANGES - See :meth:`io.loaders.BaseImageLoader.readsSliceRanges`.
+            % The conversion comes from the header, the same for every part, unless a
+            % float file has no density range there and the voxels have to be scanned.
+            tf = ~file.mrcConversion.needsScan;
+        end
+    end
 end

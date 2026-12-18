@@ -320,7 +320,7 @@ classdef ExtensionRegistryLoad < handle
             % Model file extensions (used by MibModel.loadModel)
             % Include imread-compatible formats so *.*  browsing works for
             % all image types that can carry label data (png, bmp, jpg, etc.)
-            modelExts = unique([{'am','h5','hdf5','mat','mibcat','model','mrc','nrrd','rec','st','tif','tiff','xml','zarr2','zarr3'}, obj.imreadExtensions]);
+            modelExts = unique([{'am','h5','hdf5','mat','mibcat','mod','model','mrc','nrrd','rec','st','tif','tiff','xml','zarr2','zarr3'}, obj.imreadExtensions]);
             obj.extensionSets("Model.Default") = {sort(modelExts)};
         end
 
@@ -400,6 +400,7 @@ classdef ExtensionRegistryLoad < handle
             %     - ``'OmeZarr'`` - OME-Zarr v3 reader (implemented via Zarr3VirtualSetupLoader)
             %     - ``'OmeZarrV2'`` - OME-Zarr v2 reader (implemented via Zarr2VirtualSetupLoader)
             %     - ``'imod'`` - MRC reader (:class:`io.loaders.ImodLoader`), Standard, Virtual and Model mode
+            %     - ``'ImodContour'`` - IMOD contour models (:class:`io.loaders.ImodContourLoader`), Model mode only
             %     - ``'nrrd'`` - NRRD format reader
             %     - ``'VideoReader'`` - MATLAB video file reader
             %     - ``'MatModel'`` - MATLAB ``.model``, ``.mat``, or ``.mibcat`` segmentation format
@@ -418,6 +419,8 @@ classdef ExtensionRegistryLoad < handle
                         id = 'hdf5-no-header';
                     case {'mrc', 'rec', 'st'}
                         id = 'imod';
+                    case 'mod'
+                        id = 'ImodContour';
                     case 'nrrd'
                         id = 'nrrd';
                     case 'zarr2'

@@ -31,6 +31,23 @@ function loadImages(obj, parameter, BatchOptIn)
 %   - ``.showWaitbar`` - logical, show progress dialog
 %   - ``.id`` - *(optional)* dataset index (default: currently shown dataset)
 %
+% A single ``.xml`` file is routed by its content, not its extension, before the
+% reader is chosen:
+%
+% - a Thermo Fisher Maps project (root ``PerseusProject``, found by
+%   :func:`utils.stitch.findMapsProject`) shows :func:`utils.dlgs.selectMapsTileSetsDlg`
+%   in its ``'open'`` mode, and the image files of the chosen tile sets replace
+%   ``.Filenames`` (all tiles of each set row by row, or one tile per set); the stack
+%   then loads with the readers of those files. The pixel size comes from the project,
+%   Z from the section thickness of the dialog (the pixel size when 0, the recorded
+%   plane spacing for a single multi-plane tile set), and the dataset is named after
+%   the chosen tile set or group, as a .tif in the project folder. The tiles are not
+%   stitched - that is Dataset > Stitch. Cancel loads nothing.
+% - the header of an HDF5 dataset (MIB or BigDataViewer, recognised by a
+%   ``SequenceDescription`` element) keeps the ``hdf5-header`` reader.
+% - any other .xml shows an error naming both formats, instead of failing inside
+%   the HDF5 reader.
+%
 % Usage:
 %   **Example 1** - load and combine datasets interactively
 %
@@ -284,6 +301,32 @@ end
 % add mibPath to options for io.loadImages
 options.mibPath = obj.mibPath;
 options.ParentFigure = obj.mibGUI; % handle to mibGUI window to be a parent for progress dialog
+
+% An .xml is either the header of an HDF5 dataset, which the extension routes to,
+% or a Thermo Fisher Maps project, which lists image files: ask which of them to
+% open, and load those as a plain stack instead (mapsProjectTiles below).
+mapsInfo = [];
+if isscalar(BatchOpt.Filenames) && endsWith(BatchOpt.Filenames{1}, '.xml', 'IgnoreCase', true)
+    xmlError = '';
+    if ~isempty(utils.stitch.findMapsProject(BatchOpt.Filenames{1}))
+        [mapsFiles, mapsInfo, xmlError] = mapsProjectTiles(BatchOpt.Filenames{1}, obj.mibGUI);
+        if isempty(mapsFiles) && isempty(xmlError)    % cancelled
+            notify(obj, 'StopProtocol');
+            return;
+        end
+        BatchOpt.Filenames = mapsFiles;
+    elseif ~isDatasetHeader(BatchOpt.Filenames{1})
+        xmlError = sprintf(['%s\nis neither the header of an HDF5 dataset nor a Thermo Fisher ' ...
+            'Maps project, so MIB has no reader for it.'], BatchOpt.Filenames{1});
+    end
+    if ~isempty(xmlError)
+        ErrorDlgOpt.winTitle = 'XML file';
+        ErrorDlgOpt.err = xmlError;
+        notify(obj, 'ShowErrorDialog', core.ToggleEventData(ErrorDlgOpt));
+        notify(obj, 'StopProtocol');
+        return;
+    end
+end
 %options.Font = obj.preferences.System.Font; % add font to render dialogs
 % init the extension registry
 %extReg = io.ExtensionRegistryLoad();
@@ -567,6 +610,18 @@ switch BatchOpt.Mode{1}
             %obj.mibView.handles.toolbarFastPanMode.State = 'on'; 
         end
 
+        % Maps keeps the scale in the project, not in the tiles.
+        if ~isempty(mapsInfo)
+            pixSize = utils.defaults.initializePixSize();
+            if isKey(img_info, 'pixSize'); pixSize = img_info{'pixSize'}; end
+            pixSize.x = mapsInfo.pixelSizeUm;
+            pixSize.y = mapsInfo.pixelSizeUm;
+            pixSize.z = mapsInfo.zSizeUm;
+            pixSize.units = 'um';
+            img_info{'pixSize'} = pixSize;
+            img_info{'Filename'} = mapsInfo.filename;
+        end
+
         % Honour preferences.System.EnableSelection, as MIB2 did in
         % mibFilesListbox_Callback. Omitting the argument here made every file load
         % default to true, which left the preference doing nothing on the only path
@@ -691,4 +746,87 @@ switch BatchOpt.Mode{1}
 end
 
 toc
+end
+
+% =========================================================================
+function [filenames, mapsInfo, errorText] = mapsProjectTiles(projectFile, parentFigure)
+% MAPSPROJECTTILES - Image files of a Maps project chosen to open as a stack.
+%
+% Shows utils.dlgs.selectMapsTileSetsDlg in its 'open' mode and lists the image
+% files of the choice in stack order: tile set by tile set, then tile by tile in
+% the order of utils.stitch.readMapsProject (row by row), and for a multi-plane
+% tile set each tile's planes in turn. With one tile per tile set, only the tile
+% at the chosen row and column; tile sets without it are left out (the dialog
+% says how many).
+%
+% Output Arguments:
+%   - **filenames** - [cell] full paths, ``{}`` when cancelled or on an error
+%   - **mapsInfo** - [struct] ``.pixelSizeUm``, ``.zSizeUm`` and ``.filename``,
+%     the name the dataset gets: the chosen tile set or group, as a .tif in the
+%     project folder (a tile's own name would invite saving over the tile)
+%   - **errorText** - [char] why nothing can be opened, '' otherwise: the project
+%     cannot be read, or images are missing from the disk
+filenames = {};
+mapsInfo = [];
+errorText = '';
+try
+    project = utils.stitch.readMapsProject(projectFile);
+catch readError
+    errorText = readError.message;
+    return;
+end
+[chosenTileSets, sectionThickness, tileChoice] = utils.dlgs.selectMapsTileSetsDlg( ...
+    parentFigure, project, struct('purpose', 'open'));
+if isempty(chosenTileSets); return; end
+
+tileSetIdx = utils.stitch.matchMapsTileSets(project, chosenTileSets);
+fileLists = cell(numel(tileSetIdx), 1);
+for listIdx = 1:numel(tileSetIdx)
+    tileSet = project.tileSets(tileSetIdx(listIdx));
+    tiles = tileSet.tiles;
+    if strcmp(tileChoice.mode, 'single')
+        tiles = tiles([tiles.row] == tileChoice.row & [tiles.col] == tileChoice.col);
+    end
+    if isempty(tiles); continue; end
+    names = vertcat(tiles.files).';      % planes x tiles: each tile's planes in turn
+    names = names(:);
+    names = names(~cellfun(@isempty, names));
+    % One folder listing finds missing files without touching each of them.
+    folderContents = dir(tileSet.folder);
+    isMissing = ~ismember(names, {folderContents.name});
+    if any(isMissing)
+        errorText = sprintf(['%d of the %d images of "%s" are missing, for example:\n  %s\n' ...
+            'They are looked up relative to the folder holding the project file.'], ...
+            nnz(isMissing), numel(isMissing), tileSet.path, fullfile(tileSet.folder, names{find(isMissing, 1)}));
+        return;
+    end
+    fileLists{listIdx} = fullfile(tileSet.folder, names);
+end
+filenames = vertcat(fileLists{:});
+
+firstSet = project.tileSets(tileSetIdx(1));
+mapsInfo.pixelSizeUm = firstSet.pixelSizeUm;
+if isscalar(tileSetIdx) && numel(firstSet.planes) > 1
+    mapsInfo.zSizeUm = firstSet.planeSpacingUm;     % a volume records its spacing
+elseif sectionThickness > 0
+    mapsInfo.zSizeUm = sectionThickness;
+else
+    mapsInfo.zSizeUm = firstSet.pixelSizeUm;
+end
+selectionLines = strsplit(chosenTileSets, newline);
+selectionParts = strsplit(selectionLines{1}, '\\');
+mapsInfo.filename = fullfile(project.folder, [selectionParts{end}, '.tif']);
+end
+
+% =========================================================================
+function tf = isDatasetHeader(xmlFile)
+% ISDATASETHEADER - Is this .xml the header of an HDF5 dataset (MIB or
+% BigDataViewer)? Both describe the data in a SequenceDescription element near the
+% top; only the start of the file is read.
+tf = false;
+fileId = fopen(xmlFile, 'r');
+if fileId < 0; return; end
+closeFile = onCleanup(@() fclose(fileId));
+headText = fread(fileId, [1, 65536], '*char');
+tf = contains(headText, '<SequenceDescription');
 end

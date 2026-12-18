@@ -30,14 +30,18 @@ function Model = mibExportModelToImodModel(O, Options)
 % ``bwtraceboundary`` and every ``xyScaleFactor``-th point (plus the last
 % one) becomes a closed contour, tagged with the component number as its
 % IMOD surface index. Contours shorter than ``xyScaleFactor`` points are
-% skipped. Points are ``[x y z]`` with ``x``, ``y`` 1-based pixel indices
-% (``y`` = MIB row) and ``z`` 0-based, as in MIB 2.
+% skipped. Points are ``[x y z]`` in IMOD coordinates: ``x`` from 0 at the left
+% edge and ``y`` from 0 at the *bottom* edge of the image, so the centre of the
+% pixel in column ``c`` and row ``r`` is ``[c - 0.5, height - r + 0.5]``; ``z`` is
+% 0-based with integers at the section centres. Until MIB 2026.12 ``x`` and ``y``
+% were the 1-based column and row, as in MIB 2, which turned the model upside
+% down over the image in 3dmod; files written then still load that way.
 %
 % The file is written natively (MatTomo was used until MIB 2026.12), in the
 % IMOD binary model format V1.2, big endian: the ``IMOD`` header, one
 % ``OBJT`` chunk per object followed by its ``CONT`` chunks and an ``IMAT``
 % chunk, then ``IEOF``. The header and material values are those MatTomo
-% wrote, so the output is byte-identical to MIB 2.x exports. Each
+% wrote. Each
 % component is traced inside its bounding box (plus one pixel), not in a
 % full-volume copy, which gives the same contours.
 %
@@ -112,6 +116,7 @@ function Model = mibExportModelToImodModel(O, Options)
 % 10.12.2026, native writer instead of MatTomo; colour/name by material id;
 %             tracing in the component bounding box; cancelable; the
 %             selection-layer output (generateSelectionSw) removed
+% 17.12.2026, y counted from the bottom edge, as IMOD does
 
 if ~isfield(Options, 'showWaitbar'); Options.showWaitbar = 1; end
 modelFilename = Options.modelFilename;
@@ -177,7 +182,8 @@ for objectIndex = 1:numObjects
                 contour = bwtraceboundary(perimeter, [startX startY], 'NE');
                 if size(contour, 1) < Options.xyScaleFactor; continue; end
                 contour = contour([1:Options.xyScaleFactor:end end], :);
-                contour = contour + boxStart(1:2) - 1;
+                contour = contour + boxStart(1:2) - 1;      % [column row]
+                contour = [contour(:, 1) - 0.5, volumeSize(2) - contour(:, 2) + 0.5];
                 contours{end + 1} = [contour, repmat(z - 1, [size(contour, 1) 1])]'; %#ok<AGROW>
                 surfaces(end + 1) = componentIndex; %#ok<AGROW>
             end
@@ -218,8 +224,7 @@ function writeImodModel(filename, Model)
 % WRITEIMODMODEL - Write the Model struct as an IMOD binary model (V1.2, big endian).
 %
 % Chunk layout and the fixed header / object / material values follow
-% MatTomo's ImodModel, ImodObject and ImodContour writers (PEET), so the
-% file is byte-identical to the one MIB 2.x wrote through MatTomo:
+% MatTomo's ImodModel, ImodObject and ImodContour writers (PEET):
 % model header 232 bytes; per object OBJT (176 bytes), its CONT chunks
 % (20 bytes + 12 per point) and an all-zero IMAT chunk; IEOF last.
 fileId = fopen(filename, 'w', 'ieee-be');

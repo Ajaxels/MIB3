@@ -23,6 +23,10 @@ function [result, cancelled] = estimateOverlap(layout, options)
 %      so the MEDIAN over pairs is a robust step estimate even when individual
 %      pairs mismeasure.
 %
+% Tiles may differ in size. The overlap percentages are then stated relative to
+% the FIRST tile, the same reference :func:`utils.stitch.buildLayoutGrid` turns
+% them back into steps with.
+%
 % Large tiles are downsampled to ``options.maxDim`` for speed; the resulting
 % step estimate is coarse (a few px), which is fine - it only repositions the
 % nominal layout for the subsequent tight measurement pass.
@@ -219,11 +223,17 @@ function offset = registerFullTiles(tileA, tileB, options)
 % all). Zero-padding already prevents circular aliasing; the boundary-step
 % artifacts this leaves land mostly on the axes and are rejected by the NCC
 % verification below (BigStitcher takes the same approach).
-[H, W] = size(tileA);
-paddedA = zeros(2 * H, 2 * W, 'single');
-paddedB = zeros(2 * H, 2 * W, 'single');
-paddedA(1:H, 1:W) = tileA - mean(tileA(:));
-paddedB(1:H, 1:W) = tileB - mean(tileB(:));
+%
+% The two tiles may differ in size (hand-cropped tiles are often a pixel apart):
+% both are padded to twice the LARGER extent per axis, so every possible shift
+% still maps to a unique wrapped index.
+[heightA, widthA] = size(tileA);
+[heightB, widthB] = size(tileB);
+paddedSize = 2 * max([heightA, widthA], [heightB, widthB]);
+paddedA = zeros(paddedSize, 'single');
+paddedB = zeros(paddedSize, 'single');
+paddedA(1:heightA, 1:widthA) = tileA - mean(tileA(:));
+paddedB(1:heightB, 1:widthB) = tileB - mean(tileB(:));
 
 crossPower = fft2(paddedA) .* conj(fft2(paddedB));
 magnitude  = abs(crossPower);
@@ -264,11 +274,13 @@ function ncc = overlapNcc(tileA, tileB, offset, minOverlapPx)
 % OVERLAPNCC - Normalised cross-correlation of the overlap implied by offset.
 %
 % Tile A sits at (0,0), tile B at offset [dy dx]. Shared region in A coordinates:
-% rows max(1, 1+dy) : min(H, H+dy), cols likewise.
-[H, W] = size(tileA);
+% rows max(1, 1+dy) : min(heightA, heightB+dy), cols likewise. Each tile
+% contributes its OWN extent, as the two may differ in size.
+[heightA, widthA] = size(tileA);
+[heightB, widthB] = size(tileB);
 dy = offset(1); dx = offset(2);
-rowStartA = max(1, 1 + dy);  rowEndA = min(H, H + dy);
-colStartA = max(1, 1 + dx);  colEndA = min(W, W + dx);
+rowStartA = max(1, 1 + dy);  rowEndA = min(heightA, heightB + dy);
+colStartA = max(1, 1 + dx);  colEndA = min(widthA, widthB + dx);
 if (rowEndA - rowStartA + 1) < minOverlapPx || (colEndA - colStartA + 1) < minOverlapPx
     ncc = -Inf;
     return;

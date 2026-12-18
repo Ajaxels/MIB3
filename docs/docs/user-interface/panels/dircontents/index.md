@@ -71,6 +71,23 @@ selected datasets
     finds. When a container holds several image groups (an image plus its labels, several
     channels, ...), a dialog lists them so you can choose which one to open.
 
+??? info "Opening the tiles of a Thermo Fisher Maps project"
+
+    Double-click `MapsProject.xml` to open the tiles of a Maps project as a stack: one tile per
+    slice, as they were recorded. The tiles are not joined into a mosaic; to do that, use
+    [Stitching](../../ribbon/dataset/dataset-stitch.md#thermo-fisher-maps-projects).
+
+    In the window that opens:
+
+    - Tick the tile sets, or whole groups of them, to open.
+    - In <span class="widget widget-dropdown">Slices</span>, choose *Every tile of each tile set* to open all tiles, row by row, or
+      *One tile of each tile set* to follow one place of the specimen through the sections.
+      For the second, set the <span class="widget widget-edit">Row</span> and <span class="widget widget-edit">Column</span> of that tile in the grid.
+    - Set <span class="widget widget-edit">Section thickness, um</span> to give the stack its Z size; with 0, Z equals the pixel size.
+
+    MIB takes the pixel size from the project. Tile sets with different pixel sizes, or with
+    8-bit and 16-bit images mixed, cannot be opened together.
+
 - **Load part of dataset (AM, TIF, MRC, BioFormats)**: load a specific part of a larger dataset, defining start/end points, z-step, and XY binning
 (available for Amira Mesh, TIF, MRC, and BioFormats-readable datasets) [:fontawesome-brands-youtube:{.red-color} demo](https://youtu.be/sae--XHIjwc).
 - **Load each N-th dataset**: assemble every N-th file into a 3D stack.
@@ -81,7 +98,9 @@ a color channel.
 Select channels in the [View Settings panel](../selection_imview/viewsettings.md).
 - **Add each N-th dataset as a new color channel**: add images with an N-step as a new color channel to the existing dataset.
 - **Rename selected file**: rename the selected file or folder. Renaming a BigData model store also
-  renames the files MIB keeps next to it, so the model reopens as it was.
+  renames the files MIB keeps next to it, so the model reopens as it was. With several files
+  selected, this opens the [Rename files](../../ribbon/tools/tools-renamefiles.md) tool with those
+  files already listed. Folders in the selection are not added; rename a folder on its own.
 - **Delete selected files**: permanently delete selected files and folders from the disk, including everything inside the folders.
 - **File properties**: show file details like date/time and size in bytes.
 

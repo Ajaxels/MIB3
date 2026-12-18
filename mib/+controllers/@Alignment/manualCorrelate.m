@@ -34,7 +34,7 @@ function manualCorrelate(obj, clickXY)
 % pixel ``(r - dy, c - dx)``) says that the moving point shown at the click
 % belongs at ``click + [dx dy]``.
 %
-% That move is applied with :func:`manualDragMatrix`, exactly as if the user
+% That move is applied with :func:`utils.align.anchoredDragMatrix`, exactly as if the user
 % had dragged the clicked point to its match, so it respects the anchors: with
 % no anchor (and in ``translation``) it is a plain shift; with anchor A it
 % rotates (``rigid``) or rotates and scales (``similarity``, ``affine``) about
@@ -132,7 +132,7 @@ end
 
 shiftXY = [offsetYX(2), offsetYX(1)] .* scaleXY;      % level pixels -> full resolution
 transformationType = obj.BatchOpt.TransformationType{1};
-newMatrix = manualDragMatrix(transformationType, pairMatrix, clickXY, clickXY + shiftXY, obj.manual.pairs.anchors{pair});
+newMatrix = utils.align.anchoredDragMatrix(transformationType, pairMatrix, clickXY, clickXY + shiftXY, obj.manual.pairs.anchors{pair});
 if isempty(newMatrix)
     obj.manual.message = sprintf(['Match found (NCC %.2f), but the click is too close to an anchor or on the ' ...
         'line between the anchors - nothing changed. Shift+click farther away.'], score);

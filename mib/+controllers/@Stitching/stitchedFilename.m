@@ -24,6 +24,14 @@ function filename = stitchedFilename(obj)
 %
 % See also controllers.Stitching.stitchBtn_Callback
 
+% All mosaics of a Maps project come from one file, so the chosen tile set or
+% group names the result. Returned as it is: "Left-4.5nm" has no extension.
+mapsName = obj.mapsSelectionName();
+if ~isempty(mapsName)
+    filename = fullfile(fileparts(obj.BatchOpt.InputPath), [mapsName '_stitch.tif']);
+    return;
+end
+
 sourcePath = '';
 
 % A Position-file layout is named by the position file itself - it is the thing

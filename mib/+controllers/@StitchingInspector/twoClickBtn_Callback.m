@@ -34,7 +34,7 @@ edge = obj.stitching.edges(obj.currentEdgeIdx);
 
 obj.tileReader();
 imageI = flattenForDisplay(obj.readerFcn(edge.i));
-imageJ = flattenForDisplay(obj.readerFcn(edge.j));
+imageJ = obj.pairGeometry(obj.currentEdgeIdx).rotateTile(flattenForDisplay(obj.readerFcn(edge.j)));   % as the overlay shows it
 
 % Downsample large tiles for display; clicks are mapped back to full-res
 % pixels in twoClickHandlePoint (the residual quantisation is absorbed by the

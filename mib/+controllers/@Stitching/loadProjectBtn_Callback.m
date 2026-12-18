@@ -76,6 +76,7 @@ if ~settingsOnly
     obj.tforms      = loadedTforms;
     obj.zSliceFixes = loadedZFixes;
     obj.tileStack   = loadedTileStack;
+    obj.mapsInfo    = [];
     % These are DIFFERENT tiles, so any cached intensity correction describes the
     % previous job. It is re-estimated on first use rather than being saved: the
     % estimate is a deterministic function of the tiles, and an [H W] float field
@@ -111,7 +112,7 @@ if hasSettings
     % Settings-only reuse keeps the paths of the CURRENT job - that is the whole
     % point of applying the parameters to a different set of files.
     if settingsOnly
-        obj.applyProjectSettings(settings, {'InputPath', 'OutputPath'});
+        obj.applyProjectSettings(settings, {'InputPath', 'MapsTileSets', 'OutputPath'});
     else
         obj.applyProjectSettings(settings);
     end

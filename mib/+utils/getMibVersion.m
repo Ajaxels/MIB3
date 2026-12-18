@@ -15,7 +15,7 @@ function [mibVersion, versionText] = getMibVersion()
 % application itself. The deployment scripts (``deployment/deploymentScript_*.m``,
 % ``deployment/packageMsix_Win.m``) read ``versionText`` from here too, so the
 % compiled exe, the installer and the Microsoft Store package carry the same
-% number as the running MIB.
+% number as theunning MIB.
 %
 % .. warning::
 %
@@ -79,7 +79,7 @@ end
 % discard the preferences saved by the newer version (see
 % models.MibModel.initializePreferences)
 
-mibVersion = 'ver. 2026.11.45 / 16.12.2026';
+mibVersion = 'ver. 2026.11.46 / 18.12.2026';
 
 versionStart = strfind(mibVersion, 'ver.');
 versionEnd = strfind(mibVersion, '/');

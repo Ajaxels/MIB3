@@ -296,6 +296,131 @@ classdef StitchingInspectorControllerTest < matlab.unittest.TestCase
                 'a click near tile 1''s bottom edge must select seam 1-3, not the same seam as above');
         end
 
+        function turnedPairIsShownScoredAndFixedWithItsRotation(testCase)
+            % After a Rigid solve the pair view turns tile j by the pair's
+            % rotation, the seam is scored where the mosaic puts it, and a fix
+            % moves the tile without taking its rotation away.
+            angleDeg = 4;
+            [inspector, stitching, truth] = testCase.openTurnedPairInspector(angleDeg);
+            edgeIdx = inspector.currentEdgeIdx;
+            geometry = inspector.pairGeometry(edgeIdx);
+            testCase.verifyTrue(geometry.rotated);
+            testCase.verifyEqual(geometry.rotationDeg, angleDeg, 'AbsTol', 1e-9);
+
+            % the turned tile j at deltaYX is the content of tile i
+            tileI = single(inspector.readerFcn(1));
+            turnedJ = geometry.rotateTile(single(inspector.readerFcn(2)));
+            delta = round(geometry.deltaYX);
+            overlapI = tileI(30:130, delta(2) + 10:150);
+            overlapJ = turnedJ((30:130) - delta(1), (delta(2) + 10:150) - delta(2));
+            testCase.verifyGreaterThan(corr(overlapI(:), overlapJ(:)), 0.95);
+
+            % Shift+click: a translation match in that frame finds the same place
+            [offsetYX, ~, confident] = utils.stitch.localCorrelate(tileI, turnedJ, [140 80], ...
+                geometry.deltaYX + [3 -2], struct('roiSize', 32, 'searchRadius', 8));
+            testCase.verifyTrue(confident);
+            testCase.verifyEqual(offsetYX, geometry.deltaYX, 'AbsTol', 0.5);
+
+            % the score rates the turned placement; as a translation it is far worse
+            edge = stitching.edges(edgeIdx);
+            testCase.verifyGreaterThan(edge.seamScore, 0.9);
+            asTranslation = utils.stitch.scoreSeams(stitching.layout, edge, stitching.positions);
+            testCase.verifyLessThan(asTranslation.seamScore, edge.seamScore - 0.2);
+
+            % a fix keeps the rotation and moves only the shift
+            inspector.applyUserFix(geometry.deltaYX + [2 0], 'test', true);
+            fixed = stitching.edges(edgeIdx);
+            testCase.verifySize(fixed.tform, [3 3]);
+            testCase.verifyEqual(fixed.tform(1:2, 1:2), inv(truth(1:2, 1:2)), 'AbsTol', 1e-9);
+            testCase.verifyEqual(inspector.pairGeometry(edgeIdx).deltaYX, geometry.deltaYX + [2 0], 'AbsTol', 1e-9);
+
+            % and the Rigid re-solve keeps the angle the user did not touch
+            stitching.optimizePositions_Callback();
+            solvedPair = stitching.tforms{1} \ stitching.tforms{2};
+            testCase.verifyEqual(atan2d(solvedPair(2, 1), solvedPair(1, 1)), angleDeg, 'AbsTol', 0.05);
+            % once solved, the view shows the solve, also for a fix stored without rotation
+            stitching.edges(edgeIdx).tform = [];
+            testCase.verifyEqual(inspector.pairGeometry(edgeIdx).rotationDeg, ...
+                atan2d(solvedPair(2, 1), solvedPair(1, 1)), 'AbsTol', 1e-9);
+        end
+
+        function shiftClickTurnsTheTileAboutAPinnedPoint(testCase)
+            % Tile 2 solved 1 deg short of its true 4 deg, turned about a point of
+            % the seam that is right: with that point pinned, Shift+click at the
+            % other end of the seam turns the tile about it to the true angle.
+            [inspector, stitching, truth] = testCase.openTurnedPairInspector(4);
+            edgeIdx = inspector.currentEdgeIdx;
+            pinned = [140; 20];   % tile 1 frame [x; y], in the overlap
+            turnBack = [cosd(-1), -sind(-1); sind(-1), cosd(-1)];
+            wrong = [turnBack, pinned - turnBack * pinned; 0 0 1] * truth;
+            stitching.tforms = {eye(3); wrong};
+            testCase.verifyEqual(inspector.pairGeometry(edgeIdx).rotationDeg, 3, 'AbsTol', 1e-9);
+
+            % what decides whether a tile can be turned
+            state = inspector.turnState();
+            testCase.verifyEqual([state.maxAnchors, size(state.anchors, 1)], [1 0]);
+            testCase.verifyEqual(state.type, 'rigid');
+            stitching.BatchOpt.AllowRotation = false;
+            testCase.verifySubstring(inspector.turnState().reason, 'Allow rotation');
+            stitching.BatchOpt.AllowRotation = true;
+            stitching.BatchOpt.TransformType{1} = 'Affine';
+            testCase.verifyEqual(inspector.turnState().maxAnchors, 2);
+            stitching.BatchOpt.TransformType{1} = 'Rigid';
+
+            inspector.turnAnchors = struct('edgeIdx', edgeIdx, 'points', pinned');
+            testCase.verifyEqual(inspector.turnState().anchors, pinned');
+            % Lock scaling: about one point Similarity and Affine turn as Rigid
+            stitching.BatchOpt.TransformType{1} = 'Similarity';
+            testCase.verifyEqual(inspector.turnState().lockedType, 'rigid');
+            stitching.BatchOpt.TransformType{1} = 'Affine';
+            testCase.verifyEqual(inspector.turnState().lockedType, 'rigid');
+            inspector.turnAnchors.points = [pinned'; 20 140];
+            testCase.verifyEqual(inspector.turnState().lockedType, 'affine', ...
+                'two Affine points fix the transform by themselves');
+            inspector.turnAnchors.points = pinned';
+            stitching.BatchOpt.TransformType{1} = 'Rigid';
+            inspector.pairStrip = struct('bboxA', [1 160; 1 160], ...
+                'deltaYX', inspector.pairGeometry(edgeIdx).deltaYX, 'scale', 1);
+            % the box must fit the 160 px tiles: only the two spinners it reads
+            inspector.view = struct('handles', struct('ROIsizeSpinner', struct('Value', 32), ...
+                'SearchradiusSpinner', struct('Value', 8)), 'gui', []);
+            inspector.correlateAtPoint([140 145]);
+            fixed = stitching.edges(edgeIdx);
+            testCase.verifyEqual(fixed.source, 'user');
+            pairTform = inv(fixed.tform);
+            testCase.verifyEqual(atan2d(pairTform(2, 1), pairTform(1, 1)), 4, 'AbsTol', 0.1, ...
+                'the tile was not turned to its true angle');
+            testCase.verifyEqual(pairTform(1:2, :) * (truth \ [pinned; 1]), pinned, 'AbsTol', 0.5, ...
+                'the pinned point moved');
+
+            % a turn handed over as a whole transform, as a drag leaves it
+            inspector.applyUserFix(truth, 'test');
+            testCase.verifyEqual(stitching.edges(edgeIdx).tform, inv(truth), 'AbsTol', 1e-9);
+            cornerXY = truth * [1; 1; 1];
+            testCase.verifyEqual(stitching.edges(edgeIdx).measured(1:2), cornerXY([2 1])' - 1, 'AbsTol', 1e-9);
+            % one that is a translation is stored as one
+            inspector.applyUserFix([1 0 120; 0 1 3; 0 0 1], 'test');
+            testCase.verifyEmpty(stitching.edges(edgeIdx).tform);
+            testCase.verifyEqual(stitching.edges(edgeIdx).measured(1:2), [3 120]);
+        end
+
+        function currentSeamIsMarkedInTheTable(testCase)
+            % The score colours hide the selection highlight: the seam on screen
+            % has a bold row style of its own, and only that seam.
+            [inspector, stitching] = testCase.openInspector(55);
+            figureHandle = uifigure('Visible', 'off');
+            testCase.addTeardown(@() delete(figureHandle));
+            seamTable = uitable(figureHandle);
+            inspector.view = struct('handles', struct('seamTable', seamTable), 'gui', figureHandle);
+            inspector.currentEdgeIdx = 1;
+            inspector.updateWidgets();
+            testCase.assertGreaterThan(numel(stitching.edges), 1);
+            testCase.verifyEqual(boldRows(seamTable), inspector.rowOfEdge(1));
+            inspector.currentEdgeIdx = 2;
+            inspector.markCurrentSeamRow();
+            testCase.verifyEqual(boldRows(seamTable), inspector.rowOfEdge(2), 'only the seam on screen is marked');
+        end
+
         function currentOffsetShowsTheUserValueBeforeTheNextSolve(testCase)
             % A user-fixed edge displays what the user set (so the fix is
             % visible immediately); everything else displays the solved
@@ -668,6 +793,40 @@ classdef StitchingInspectorControllerTest < matlab.unittest.TestCase
     % =================================================================
     methods (Access = private)
 
+        function [inspector, stitching, truth] = openTurnedPairInspector(testCase, angleDeg)
+            % Two 160x160 tiles of one texture, tile 2 turned by angleDeg against
+            % tile 1, solved as Rigid: the per-tile transforms are set to the truth,
+            % so what is tested is the inspector, not the feature matcher.
+            original = mibtest.helpers.stitchTextureImage(220, 340, 71);
+            linearPart = [cosd(angleDeg), -sind(angleDeg); sind(angleDeg), cosd(angleDeg)];
+            truth = [linearPart, [120; 3]; 0 0 1];          % tile 2 local -> tile 1 local
+            [gridX, gridY] = meshgrid(1:160, 1:160);
+            pointsI = truth * [gridX(:)'; gridY(:)'; ones(1, 160^2)];
+            tileTwo = interp2(double(original), pointsI(1, :) + 20, pointsI(2, :) + 20, 'linear');
+            tileDir = tempname; mkdir(tileDir);
+            testCase.addTeardown(@() rmdir(tileDir, 's'));
+            imwrite(original(21:180, 21:180), fullfile(tileDir, 'tile_01.tif'));
+            imwrite(uint8(reshape(tileTwo, 160, 160)), fullfile(tileDir, 'tile_02.tif'));
+
+            stitching = testCase.chainController(71);
+            stitching.BatchOpt.InputPath = tileDir;
+            stitching.BatchOpt.GridCols{1} = 2;
+            stitching.buildLayoutFromBatchOpt();
+            stitching.measureOverlaps_Callback();
+            stitching.optimizePositions_Callback();
+            stitching.BatchOpt.TransformType{1} = 'Rigid';
+            stitching.BatchOpt.AllowRotation = true;
+            stitching.tforms = {eye(3); truth};
+            cornerXY = truth * [1; 1; 1];
+            stitching.positions(2, 1:2) = cornerXY([2 1])';
+            stitching.ensureSeamScores();
+
+            inspector = controllers.StitchingInspector(stitching.mibModel, stitching, ...
+                struct('createView', false));
+            stitching.inspector = inspector;
+            testCase.addTeardown(@() delete(inspector));
+        end
+
         function [inspector, stitching, badEdge] = openInspector(testCase, seed)
             % Solved 1x3 chain with one confidently-wrong seam, opened in a
             % headless inspector - the fixture every review test starts from.
@@ -866,4 +1025,12 @@ classdef StitchingInspectorControllerTest < matlab.unittest.TestCase
                 'depthA', 12, 'depthB', 12, 'mosaic', true);
         end
     end
+end
+
+% =====================================================================
+function rows = boldRows(seamTable)
+% BOLDROWS - Table rows that carry the bold current-seam style.
+styles = seamTable.StyleConfigurations;
+isBold = arrayfun(@(style) strcmp(style.FontWeight, 'bold'), styles.Style);
+rows = [styles.TargetIndex{isBold}];
 end

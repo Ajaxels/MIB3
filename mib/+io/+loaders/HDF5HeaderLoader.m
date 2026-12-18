@@ -723,7 +723,17 @@ classdef HDF5HeaderLoader < io.loaders.BaseImageLoader
                 elseif strcmp(files(fnIndex).objecttype, 'hdf5_image') || strcmp(files(fnIndex).objecttype, 'matlab.hdf5')
                     % MATLAB HDF5 format
                     try
-                        hdf5image = h5read(files(fnIndex).filename, files(fnIndex).seriesName);
+                        % [y x c z t] or [y x z c t]: told from the full size, a part could fit both
+                        datasetInfo = h5info(files(fnIndex).filename, files(fnIndex).seriesName);
+                        datasetSize = [datasetInfo.Dataspace.Size 1 1 1];
+                        isColorBeforeZ = datasetSize(3) == files(fnIndex).color && ...
+                            datasetSize(4) == files(fnIndex).dim_xyzct(3);
+                        if isfield(files, 'zMin') && ~isempty(files(fnIndex).zMin)
+                            hdf5image = io.HDF5.readSection(files(fnIndex).filename, files(fnIndex).seriesName, ...
+                                [1 2 3 + isColorBeforeZ], files(fnIndex));
+                        else
+                            hdf5image = h5read(files(fnIndex).filename, files(fnIndex).seriesName);
+                        end
                     catch err
                         if ~isempty(pwb); pwb.deletePoolWaitbar(); end
                         utils.dlgs.showErrorDialog(options.ParentFigure, ...
@@ -771,7 +781,7 @@ classdef HDF5HeaderLoader < io.loaders.BaseImageLoader
                     end
 
                     % XML from MIB2, requires permutation
-                    if size(hdf5image,3) == files(fnIndex).color && size(hdf5image, 4) == files(fnIndex).noLayers
+                    if isColorBeforeZ
                         hdf5image = permute(hdf5image, [1 2 4 3 5]);
                     end
 
@@ -1177,6 +1187,14 @@ classdef HDF5HeaderLoader < io.loaders.BaseImageLoader
             img = permute(dataset, [2 1 3 4 5]);
 
             if ~isempty(pwb); pwb.deletePoolWaitbar(); end
+        end
+    end
+
+    methods (Access = protected)
+        function tf = readsSliceRanges(obj, file, options)
+            % READSSLICERANGES - See :meth:`io.loaders.BaseImageLoader.readsSliceRanges`.
+            % BigDataViewer files are read whole.
+            tf = strcmp(file.objecttype, 'matlab.hdf5') && obj.keepsIntensities(file, options);
         end
     end
 end

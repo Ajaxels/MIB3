@@ -24,7 +24,7 @@ function fileList_ContextMenu(obj, menuEntry, selectedData)
 %   - ``'fileListContextColorCombine'`` - combine selected files as separate color channels
 %   - ``'fileListContextColorAdd'`` - add selected file(s) as a new color channel to current dataset
 %   - ``'fileListContextColorAddNth'`` - add every N-th file as a new color channel
-%   - ``'fileListContextRename'`` - rename the selected file
+%   - ``'fileListContextRename'`` - rename the selected file or folder; with several items selected, starts ``controllers.MultiRenameTool`` with the selected files (folders are left out, as the tool renames files only; an error when only folders are selected, and the whole selection is refused when an open Virtual or BigData dataset reads any of the files on demand, as the tool does not check this itself)
 %   - ``'fileListContextDelete'`` - permanently delete the selected files and folders, a folder with everything inside it; the whole selection is refused when any item is read on demand by an open Virtual or BigData dataset; for a ``.zarr*`` model store folder also deletes its ``.levelmap`` and ``.instanceindex`` side files, unless a sibling store shares the base name; Cancel takes effect between the selected items and does not interrupt a folder already being deleted
 %   - ``'fileListContextProps'`` - display file properties dialog
 %
@@ -59,8 +59,37 @@ switch menuEntry.Tag
     case 'fileListContextColorAddNth'
         obj.mibModel.loadImages('Add each N-th dataset as new color channel');
     case 'fileListContextRename'
-        if numel(obj.mibModel.selectedFiles) ~= 1
-            header = 'Please select a single file!';
+        if numel(obj.mibModel.selectedFiles) > 1
+            % several items: start the Rename files tool (Multi-Rename Tool) with the
+            % selected files; it renames files only, so folders ([name]) are left out
+            isFolderEntry = cellfun(@(name) numel(name) > 2 && name(1) == '[' && name(end) == ']', obj.mibModel.selectedFiles);
+            selectedFilenames = obj.mibModel.selectedFiles(~isFolderEntry);
+            if isempty(selectedFilenames)
+                utils.dlgs.showErrorDialog(obj.mibModel.getProgressBarParent(), ...
+                    sprintf('Only folders are selected.\n\nSeveral files can be renamed at once, a folder only one at a time.'), 'Rename');
+                return;
+            end
+            % the tool does not know about open datasets: refuse the selection here, as a
+            % single rename and Delete do, when a dataset reads any of the files on demand
+            for fileIndex = 1:numel(selectedFilenames)
+                inUseBy = localDatasetReadingFrom(obj.mibModel, fullfile(obj.mibModel.currentDirectory, selectedFilenames{fileIndex}));
+                if ~isempty(inUseBy)
+                    utils.dlgs.showErrorDialog(obj.mibModel.getProgressBarParent(), ...
+                        sprintf(['"%s" is in use by dataset %d, which reads %s from it.\n\n' ...
+                        'Close that dataset, or open another one in its place, and rename then.'], ...
+                        selectedFilenames{fileIndex}, inUseBy.id, inUseBy.what), 'Rename');
+                    return;
+                end
+            end
+            % when the tool is already open, startController brings it to the front
+            % and its file list is replaced below
+            obj.mibController.startController('controllers.MultiRenameTool');
+            renameToolIndex = find(strcmp(obj.mibController.childControllersIds, 'controllers.MultiRenameTool'), 1);
+            if isempty(renameToolIndex) || renameToolIndex > numel(obj.mibController.childControllers); return; end
+            obj.mibController.childControllers{renameToolIndex}.setFileList(obj.mibModel.currentDirectory, selectedFilenames);
+            return;
+        elseif isempty(obj.mibModel.selectedFiles)
+            header = 'Please select a file!';
             dlgOpts.MsgBoxOnly = true;
             dlgOpts.WindowStyle = 'normal';
             dlgOpts.WindowHeight = 150';

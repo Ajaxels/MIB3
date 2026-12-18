@@ -6,11 +6,14 @@ classdef StitchLayoutTest < matlab.unittest.TestCase
 %   utils.stitch.buildLayoutGrid        - all four TileOrder modes, auto rows/cols
 %   utils.stitch.buildLayoutPositionFile - space/tab/comma delimiters,
 %                                          repeated spaces, Z column, relative paths
-%   utils.stitch.buildLayoutFilenamePattern - _Z##-X##-Y## token parsing
+%   utils.stitch.buildLayoutFilenamePattern - X / Y / optional Z numbers in tile names
 %   utils.stitch.buildLayoutAtlas       - Fibics Atlas .ve-mif / .ve-tie /
 %                                         .ve-updates: stage grid, derived axis
 %                                         signs, tie conversion, solved positions
 %   utils.stitch.findAtlasSidecars      - which Atlas sidecars are present
+%   utils.stitch.readMapsProject / findMapsProject / buildLayoutMaps - Thermo
+%                                         Fisher Maps: tile set list, section
+%                                         stacks, imported seams and positions
 %   utils.stitch.findNeighborPairs      - x/y/z directions, minOverlap filtering
 %   utils.stitch.saveProject / loadProject - JSON round-trip
 
@@ -466,6 +469,66 @@ classdef StitchLayoutTest < matlab.unittest.TestCase
                     testCase.verifyEqual(layout(tileIdx).nomOrigin(2), 31);
                 end
             end
+        end
+
+        function filenamePattern_readsEveryAcceptedSpelling(testCase)
+            % {name, [row col], zLayer}. Every name is read on its own.
+            cases = { ...
+                'stack_Z02-X03-Y04',       [4 3],    2; ...   % chunk export format
+                'stackY04X03Z02',          [4 3],    2; ...   % any order, glued
+                'A_x03_y04',               [4 3],    1; ...   % lower case, no Z
+                'A_z2_x3_y4',              [4 3],    2; ...   % one digit
+                'A_X003-Y120',             [120 3],  1; ...   % three digits
+                'stackX03Y04',             [4 3],    1; ...   % glued, no Z
+                'A_X03_Y04_z02',           [4 3],    2; ...   % mixed case
+                'XYZstack_Z02-X03-Y04_XY', [4 3],    2; ...   % letters without digits
+                'A_Z02-X03-Y04_x20',       [4 3],    2; ...   % export format wins
+                'fix2_x03_y04_max9',       [4 3],    1; ...   % word tails are not columns
+                'MAX01_x03_y04',           [4 3],    1};
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            for caseIdx = 1:size(cases, 1)
+                filename = fullfile(tmpDir.Folder, [cases{caseIdx, 1}, '.png']);
+                imwrite(zeros(16, 16, 'uint8'), filename);
+
+                layout = utils.stitch.buildLayoutFilenamePattern({filename});
+
+                testCase.verifyEqual(layout.gridRC, cases{caseIdx, 2}, cases{caseIdx, 1});
+                testCase.verifyEqual(layout.zLayer, cases{caseIdx, 3}, cases{caseIdx, 1});
+            end
+        end
+
+        function filenamePattern_readsFolderNamesWithADot(testCase)
+            % A folder has no extension, so nothing may be cut off at the dot.
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            tileFolder = fullfile(tmpDir.Folder, 'grid.s0019_x02_y03');
+            mkdir(tileFolder);
+            imwrite(zeros(16, 16, 'uint8'), fullfile(tileFolder, 'slice_001.png'));
+
+            layout = utils.stitch.buildLayoutFilenamePattern({tileFolder});
+
+            testCase.verifyEqual(layout.gridRC, [3 2]);
+            testCase.verifyEqual(numel(layout.sliceFiles), 1);
+        end
+
+        function filenamePattern_namesWhatIsMissing(testCase)
+            missingY    = filenamePatternError({'C:\data\tile_x01.tif'});
+            missingBoth = filenamePatternError({'C:\data\tile_r1c1.tif'});
+
+            identifier = 'utils:stitch:buildLayoutFilenamePattern:missingToken';
+            testCase.verifyEqual(missingY.identifier, identifier);
+            testCase.verifyEqual(missingBoth.identifier, identifier);
+            testCase.verifySubstring(missingY.message, 'No Y number found in the name "tile_x01"');
+            testCase.verifySubstring(missingBoth.message, 'No X and Y number');
+        end
+
+        function filenamePattern_zInOnlySomeNamesIsRefused(testCase)
+            mixedZ = filenamePatternError( ...
+                {'C:\data\a_z01_x01_y01.tif', 'C:\data\b_x01_y02.tif'});
+
+            testCase.verifyEqual(mixedZ.identifier, ...
+                'utils:stitch:buildLayoutFilenamePattern:mixedZ');
+            testCase.verifySubstring(mixedZ.message, '1 of 2');
+            testCase.verifySubstring(mixedZ.message, 'b_x01_y02');
         end
 
         % -----------------------------------------------------------------
@@ -1201,6 +1264,173 @@ classdef StitchLayoutTest < matlab.unittest.TestCase
         end
 
         % -----------------------------------------------------------------
+        % Thermo Fisher Maps - project reading and layout
+        % -----------------------------------------------------------------
+
+        function mapsProject_isRecognisedByItsContent(testCase)
+            % The extension is the generic .xml, so the root element decides.
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            maps = mibtest.helpers.makeMapsProject(tmpDir.Folder);
+            testCase.verifyEqual(utils.stitch.findMapsProject(maps.projectPath), maps.projectPath);
+
+            otherXml = fullfile(tmpDir.Folder, 'MetaData', 'guid-1', 'StitchingData.xml');
+            testCase.verifyEmpty(utils.stitch.findMapsProject(otherXml));
+            testCase.verifyEmpty(utils.stitch.findMapsProject(fullfile(tmpDir.Folder, 'absent.xml')));
+            testCase.verifyError(@() utils.stitch.readMapsProject(otherXml), ...
+                'utils:stitch:readMapsProject:notAMapsProject');
+        end
+
+        function mapsProject_listsTheTileSetsOnly(testCase)
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            maps = mibtest.helpers.makeMapsProject(tmpDir.Folder);
+            project = utils.stitch.readMapsProject(maps.projectPath);
+
+            testCase.verifyEqual(project.name, 'Test & project');
+            testCase.verifyEqual({project.tileSets.path}, ...
+                {'Sections\S-010', 'Sections\S-009', 'Other\Loose', 'Other\Volume'});
+            % Written once, then referenced by z:Ref.
+            testCase.verifyEqual({project.tileSets.pixelFormat}, repmat({'Gray8'}, 1, 4));
+
+            extended = project.tileSets(2);
+            testCase.verifyEqual(extended.groups, {'Sections'});
+            testCase.verifyEqual([extended.rows, extended.cols], [2 3]);
+            testCase.verifyEqual([extended.overlapX, extended.overlapY], [25 25]);
+            testCase.verifyEqual(extended.pixelSizeUm, 0.005, 'AbsTol', 1e-12);
+            testCase.verifyEqual(numel(extended.tiles), 5, 'The cell never acquired is left out');
+
+            volume = project.tileSets(4);
+            testCase.verifyEqual(volume.planes, 3:5);
+            testCase.verifyEqual(volume.planeSpacingUm, 0.08, 'AbsTol', 1e-12);
+            testCase.verifyEmpty(volume.stitchingPath);
+            testCase.verifyEqual(numel(volume.tiles(2).files), 3);
+        end
+
+        function mapsTileSets_areMatchedByPathOrGroup(testCase)
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            maps = mibtest.helpers.makeMapsProject(tmpDir.Folder);
+            project = utils.stitch.readMapsProject(maps.projectPath);
+            pathsOf = @(requested) {project.tileSets(utils.stitch.matchMapsTileSets(project, requested)).path};
+
+            testCase.verifyEqual(pathsOf('Sections'), {'Sections\S-009', 'Sections\S-010'});
+            testCase.verifyEqual(pathsOf(sprintf('other/loose\n\nSections\\S-010\nSections\\')), ...
+                {'Other\Loose', 'Sections\S-010', 'Sections\S-009'}, 'named twice: the first place counts');
+            [tileSetIdx, unknownEntries] = utils.stitch.matchMapsTileSets(project, {'Sec', 'Other\Loose'});
+            testCase.verifyNumElements(tileSetIdx, 1);
+            testCase.verifyEqual(unknownEntries, {'Sec'}, 'a part of a name is not a match');
+            testCase.verifyEmpty(utils.stitch.matchMapsTileSets(project, ''));
+        end
+
+        function mapsLayout_groupBecomesAStackInNaturalOrder(testCase)
+            % Listed as S-010, S-009; a section order taken from the file would be reversed.
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            maps = mibtest.helpers.makeMapsProject(tmpDir.Folder);
+            [layout, edges, positions, mapsInfo] = utils.stitch.buildLayoutMaps(maps.projectPath, ...
+                struct('tileSets', {{'Sections'}}, 'sectionThicknessUm', 0.1));
+
+            testCase.verifyEqual({mapsInfo.sections.path}, {'Sections\S-009', 'Sections\S-010'});
+            testCase.verifyEqual([layout.zLayer], [1 1 1 1 1 2 2 2 2]);
+            testCase.verifyEmpty(edges);
+            testCase.verifyEmpty(positions);
+            testCase.verifyEqual([layout(1).pixSize.x, layout(1).pixSize.z], [0.005, 0.1], 'AbsTol', 1e-12);
+
+            % The 2 x 3 grid is one 48 px column wider, so the 2 x 2 one is moved in by half of it.
+            origins = reshape([layout.nomOrigin], 3, [])';
+            testCase.verifyEqual(origins(1:5, :), ...
+                [1 1 1; 1 49 1; 1 97 1; 49 1 1; 49 49 1], 'AbsTol', 1e-9);
+            testCase.verifyEqual(origins(6:9, :), ...
+                [1 25 2; 1 73 2; 49 25 2; 49 73 2], 'AbsTol', 1e-9);
+            testCase.verifyTrue(all(cellfun(@isfile, {layout.filename})));
+        end
+
+        function mapsLayout_sectionsWithDifferentGridsPairInPlaneOnly(testCase)
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            maps = mibtest.helpers.makeMapsProject(tmpDir.Folder);
+            layout = utils.stitch.buildLayoutMaps(maps.projectPath, struct('tileSets', {{'Sections'}}));
+
+            pairs = utils.stitch.findNeighborPairs(layout, struct('linkSections', false));
+            sections = [layout.zLayer];
+            testCase.verifyEqual(sections([pairs.i]), sections([pairs.j]));
+            testCase.verifyEqual(nnz(sections([pairs.i]) == 1), 5);
+            testCase.verifyEqual(nnz(sections([pairs.i]) == 2), 4);
+
+            linked = utils.stitch.findNeighborPairs(layout, struct('linkSections', true));
+            testCase.verifyTrue(any(strcmp({linked.direction}, 'z')));
+        end
+
+        function mapsStitch_importsThePixelCorrectPlacement(testCase)
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            maps = mibtest.helpers.makeMapsProject(tmpDir.Folder);
+            [layout, edges, positions, mapsInfo] = utils.stitch.buildLayoutMaps(maps.projectPath, ...
+                struct('tileSets', {{'Sections'}}, 'importPositions', true));
+
+            testCase.verifyEqual([mapsInfo.sections.numSeams], [5 4]);
+            testCase.verifyEqual([mapsInfo.sections.numRejected], [1 0]);
+            testCase.verifyTrue(all([edges.i] < [edges.j]));
+
+            % The rejected seam scores 0.95 like the others: the verdict is Maps' flag.
+            rejected = edges(~[edges.valid]);
+            testCase.verifyEqual([rejected.i, rejected.j], [2 5]);
+            testCase.verifyEqual(rejected.quality, 0.95);
+
+            % Solved positions, the stale unaligned grid notwithstanding.
+            expected = (reshape([layout.gridRC], 2, [])' - 1) * [maps.stepPerRow; maps.stepPerColumn];
+            for section = 1:2
+                inSection = [layout.zLayer] == section;
+                placementError = positions(inSection, 1:2) - expected(inSection, :);
+                testCase.verifyEqual(placementError, repmat(placementError(1, :), nnz(inSection), 1), 'AbsTol', 1e-9);
+            end
+            testCase.verifyEqual(positions(:, 3), [layout.zLayer]');
+
+            % MIB solving from the same seams agrees, and so do the pixels.
+            solved = utils.stitch.solveGlobalLeastSquares(layout, edges);
+            validEdges = edges([edges.valid]);
+            solvedSteps = solved([validEdges.j], :) - solved([validEdges.i], :);
+            testCase.verifyEqual(solvedSteps, reshape([validEdges.measured], 3, [])', 'AbsTol', 0.05);
+            scored = utils.stitch.scoreSeams(layout, edges, positions);
+            testCase.verifyGreaterThan(min([scored.seamScore]), 0.95);
+            nominal = reshape([layout.nomOrigin], 3, [])';
+            scoredNominal = utils.stitch.scoreSeams(layout, edges, nominal);
+            testCase.verifyLessThan(max([scoredNominal.seamScore]), 0.95);
+        end
+
+        function mapsLayout_multiPlaneTileSetBecomesStackTiles(testCase)
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            maps = mibtest.helpers.makeMapsProject(tmpDir.Folder);
+            layout = utils.stitch.buildLayoutMaps(maps.projectPath, struct('tileSets', {{'Other\Volume'}}));
+
+            testCase.verifyNumElements(layout, 2);
+            testCase.verifyEqual(layout(2).tileSize, [64 64 3 1]);
+            testCase.verifyEqual(layout(2).pixSize.z, 0.08, 'AbsTol', 1e-12);
+            testCase.verifyFalse(isfield(layout, 'stageTile'));
+            % Both tiles share one folder; each must read its own images.
+            readTile = utils.stitch.makeTileReader(layout);
+            secondTile = readTile(2);
+            testCase.verifyEqual(secondTile(:, :, 3), imread(layout(2).sliceFiles{3}));
+            testCase.verifyTrue(contains(layout(2).sliceFiles{3}, 'Tile_001-002-000005'));
+
+            sections = utils.stitch.splitLayoutIntoSections(layout);
+            testCase.verifyNumElements(sections, 6);
+        end
+
+        function mapsLayout_refusesWhatItCannotStitch(testCase)
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            maps = mibtest.helpers.makeMapsProject(tmpDir.Folder);
+            build = @(varargin) utils.stitch.buildLayoutMaps(maps.projectPath, struct(varargin{:}));
+            prefix = 'utils:stitch:buildLayoutMaps:';
+
+            testCase.verifyError(@() build(), [prefix, 'noTileSetChosen']);
+            testCase.verifyError(@() build('tileSets', {{'Section'}}), [prefix, 'unknownTileSet']);
+            testCase.verifyError(@() build('tileSets', {{'Other\Volume', 'Other\Loose'}}), ...
+                [prefix, 'mixedTileSets']);
+            % One section of the stack without a stitch must not pass unnoticed.
+            testCase.verifyError(@() build('tileSets', {{'Sections\S-009', 'Other\Loose'}}, ...
+                'importEdges', true), [prefix, 'noStitch']);
+
+            delete(fullfile(tmpDir.Folder, 'LayersData', 'Other', 'Loose', 'Tile_001-002-*.tif'));
+            testCase.verifyError(@() build('tileSets', {{'Other\Loose'}}), [prefix, 'tileNotFound']);
+        end
+
+        % -----------------------------------------------------------------
         % estimateIntensityCorrection - intensity correction
         % -----------------------------------------------------------------
 
@@ -1523,6 +1753,79 @@ classdef StitchLayoutTest < matlab.unittest.TestCase
                 'levelling must flatten the mosaic-wide brightness plane');
             testCase.verifyNotEqual(levelled.mosaicPlane, [0 0]);
             testCase.verifyEqual(unlevelled.mosaicPlane, [0 0]);
+        end
+
+        function intensityCorrection_levellingKeepsSectionsApart(testCase)
+            % A serial-section stack of two-tile columns, as a Maps project
+            % gives: each section is its own small mosaic, and left/right varies
+            % only by a few pixels of stage jitter between sections. Levelling
+            % once fitted ONE plane across all sections and spent the jitter on
+            % an x slope of 10 (the field spanned 0.05..24, the mosaic came out
+            % white). The plane must be fitted within each section, and a
+            % direction the tiles do not span must get no slope.
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            [layout, positions] = writeSectionColumnStack(tmpDir.Folder, 96, 72, [0 3 7 12]);
+
+            levelled = utils.stitch.estimateIntensityCorrection(layout, struct( ...
+                'method', 'Flat-field (overlap-solved)', 'positions', positions));
+            unlevelled = utils.stitch.estimateIntensityCorrection(layout, struct( ...
+                'method', 'Flat-field (overlap-solved)', 'positions', positions, ...
+                'levelMosaic', false));
+
+            testCase.verifyLessThan(abs(levelled.mosaicPlane(1)), 0.01, ...
+                'the tiles never sit side by side, so there is no x slope to level');
+            fieldRatio = double(levelled.field) ./ double(unlevelled.field);
+            testCase.verifyLessThan(max(fieldRatio(:)) / min(fieldRatio(:)), 1.5, ...
+                'levelling must stay a gentle plane, not swamp the fitted field');
+        end
+
+        function intensityCorrection_columnStackFitsTheSeamTilt(testCase)
+            % In a column of tiles x and x^2 are unobservable (only stage jitter
+            % separates the tiles sideways), and left free they bowed every
+            % degree above 1 out of the interior check - taking with them the
+            % x*y term that makes the brightness step tilt along the seam. On a
+            % Maps stack that left +5 % at one end of each seam and -6.5 % at the
+            % other. The unseen terms are now held at zero, so the tilt is fitted.
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            [layout, positions] = writeSectionColumnStack(tmpDir.Folder, 96, 72, [0 1 2 1], 0.6);
+
+            correction = utils.stitch.estimateIntensityCorrection(layout, struct( ...
+                'method', 'Flat-field (overlap-solved)', 'positions', positions));
+            testCase.verifyGreaterThanOrEqual(correction.degree, 2, ...
+                'the x*y term needs degree 2, which the unseen terms used to veto');
+
+            rawTilt = seamTiltAlongX(layout, positions, []);
+            correctedTilt = seamTiltAlongX(layout, positions, correction);
+            testCase.verifyLessThan(correctedTilt, 0.3 * rawTilt, ...
+                'the step must stop tilting from one end of the seam to the other');
+        end
+
+        function intensityCorrection_correctedTilesStayWithinRange(testCase)
+            % Equalising one dim tile with three bright ones multiplies it by
+            % ~2.75, which runs off the top of uint8 and the reader clips it to
+            % white. The whole mosaic is darkened by one factor instead, folded
+            % into every gain, so relative brightness is kept; a mosaic with
+            % room to spare is left alone.
+            tmpDir = testCase.applyFixture(matlab.unittest.fixtures.TemporaryFolderFixture);
+            options = struct('method', 'Match tile means');
+
+            layout = writeLevelTiles(tmpDir.Folder, 'bright', [60 200 200 200]);
+            darkened = utils.stitch.estimateIntensityCorrection(layout, options);
+            options.keepWithinRange = false;
+            clipped = utils.stitch.estimateIntensityCorrection(layout, options);
+
+            testCase.verifyLessThan(darkened.brightnessScale, 1);
+            testCase.verifyEqual(darkened.gain, clipped.gain * darkened.brightnessScale, 'RelTol', 1e-12, ...
+                'one factor on every gain, nothing else');
+            testCase.verifyGreaterThan(whiteFraction(layout, clipped), 0.005);
+            testCase.verifyLessThan(whiteFraction(layout, darkened), 0.002, ...
+                'the correction must not push pixels to white');
+
+            roomyLayout = writeLevelTiles(tmpDir.Folder, 'dim', [60 100 100 100]);
+            roomy = utils.stitch.estimateIntensityCorrection(roomyLayout, ...
+                struct('method', 'Match tile means'));
+            testCase.verifyEqual(roomy.brightnessScale, 1, ...
+                'a mosaic that fits must not be darkened');
         end
 
         function intensityCorrection_overlapSolvedWorksBeforeAnySolve(testCase)
@@ -1920,6 +2223,100 @@ end
 end
 
 % =========================================================================
+function [layout, positions] = writeSectionColumnStack(folderPath, tileSize, stepPx, jitterPx, crossTerm)
+% WRITESECTIONCOLUMNSTACK - One two-tile column per section, shifted in x by
+% `jitterPx(section)`. Every section is cut from its own canvas whose top and
+% bottom differ in brightness by a different amount, as different specimen does,
+% and shaded by one illumination field. `crossTerm` (default 0) weights an x*y
+% term, which makes the brightness step tilt along each seam.
+if nargin < 5; crossTerm = 0; end
+[fieldXX, fieldYY] = meshgrid(linspace(-1, 1, tileSize), linspace(-1, 1, tileSize));
+truthField = 1 + 0.2 * (0.3 * fieldXX + 0.5 * fieldYY + crossTerm * fieldXX .* fieldYY);
+numSections = numel(jitterPx);
+canvasHeight = tileSize + stepPx;
+canvasWidth  = tileSize + max(jitterPx);
+topBottomContrast = [0.25 -0.15 0.05 -0.30 0.20];
+positions = zeros(2 * numSections, 3);
+tileIdx = 0;
+for sectionIdx = 1:numSections
+    rng(700 + sectionIdx, 'twister');
+    content = imfilter(randn(canvasHeight, canvasWidth), fspecial('gaussian', [9 9], 2.0), 'replicate');
+    rampYY = repmat(linspace(-0.5, 0.5, canvasHeight)', 1, canvasWidth);
+    canvas = 120 * (1 + topBottomContrast(sectionIdx) * rampYY) + 20 * content / std(content(:));
+    origins = [1, 1; stepPx + 1, jitterPx(sectionIdx) + 1];
+    for tileInSection = 1:2
+        tileIdx = tileIdx + 1;
+        topRow = origins(tileInSection, 1);
+        leftCol = origins(tileInSection, 2);
+        patch = canvas(topRow:topRow + tileSize - 1, leftCol:leftCol + tileSize - 1);
+        filename = fullfile(folderPath, sprintf('section%02d_tile%d.png', sectionIdx, tileInSection));
+        imwrite(uint8(min(255, max(0, patch .* truthField))), filename);
+        positions(tileIdx, :) = [topRow, leftCol, sectionIdx];
+        layout(tileIdx) = struct('index', tileIdx, 'filename', filename, ...
+            'sliceFiles', {{}}, 'zLayer', sectionIdx, 'gridRC', [tileInSection 1], ...
+            'nomOrigin', [topRow, leftCol, sectionIdx], 'tileSize', [tileSize tileSize 1 1], ...
+            'dataClass', 'uint8'); %#ok<AGROW>
+    end
+end
+end
+
+% =========================================================================
+function layout = writeLevelTiles(folderPath, prefix, levels)
+% WRITELEVELTILES - A 2x2 grid of uint8 tiles, tile k at mean `levels(k)`.
+rng(11, 'twister');
+tileFiles = cell(numel(levels), 1);
+for tileIdx = 1:numel(levels)
+    content = levels(tileIdx) + 20 * randn(64);
+    tileFiles{tileIdx} = fullfile(folderPath, sprintf('%s_%d.png', prefix, tileIdx));
+    imwrite(uint8(min(255, max(0, content))), tileFiles{tileIdx});
+end
+layout = utils.stitch.buildLayoutGrid(tileFiles, ...
+    struct('rows', 2, 'cols', 2, 'tileOrder', 'Horizontal', 'overlapX', 0, 'overlapY', 0));
+end
+
+% =========================================================================
+function fraction = whiteFraction(layout, correction)
+% WHITEFRACTION - Share of corrected pixels at 255 that were below 255 raw.
+rawReader = utils.stitch.makeTileReader(layout);
+readerFcn = utils.stitch.makeTileReader(layout, struct('correction', correction));
+whitened = 0;
+total = 0;
+for tileIdx = 1:numel(layout)
+    rawTile = rawReader(tileIdx);
+    correctedTile = readerFcn(tileIdx);
+    whitened = whitened + nnz(correctedTile == 255 & rawTile < 255);
+    total = total + numel(rawTile);
+end
+fraction = whitened / total;
+end
+
+% =========================================================================
+function worstTilt = seamTiltAlongX(layout, positions, correction)
+% SEAMTILTALONGX - Largest change of the brightness step from the left end of a
+% seam to its right end, in percent; seams between tiles of one section only.
+readerOptions = struct();
+if ~isempty(correction); readerOptions.correction = correction; end
+readerFcn = utils.stitch.makeTileReader(layout, readerOptions);
+tileHeight = layout(1).tileSize(1);
+tileWidth  = layout(1).tileSize(2);
+worstTilt = 0;
+for tileI = 1:2:numel(layout)
+    tileJ = tileI + 1;
+    rowStart = positions(tileJ,1);
+    rowEnd   = positions(tileI,1) + tileHeight - 1;
+    colStart = max(positions(tileI,2), positions(tileJ,2));
+    colEnd   = min(positions(tileI,2), positions(tileJ,2)) + tileWidth - 1;
+    cropI = double(readerFcn(tileI, [rowStart-positions(tileI,1)+1, rowEnd-positions(tileI,1)+1; ...
+                                     colStart-positions(tileI,2)+1, colEnd-positions(tileI,2)+1]));
+    cropJ = double(readerFcn(tileJ, [rowStart-positions(tileJ,1)+1, rowEnd-positions(tileJ,1)+1; ...
+                                     colStart-positions(tileJ,2)+1, colEnd-positions(tileJ,2)+1]));
+    stepProfile = 100 * (mean(cropI, 1) ./ mean(cropJ, 1) - 1);
+    slope = polyfit(linspace(0, 1, numel(stepProfile)), stepProfile, 1);
+    worstTilt = max(worstTilt, abs(slope(1)));
+end
+end
+
+% =========================================================================
 function worstMismatch = seamBrightnessMismatch(layout, positions, correction)
 % SEAMBRIGHTNESSMISMATCH - Largest |brightness step| across any seam, in percent.
 % The quantity a user sees at a tile boundary, and the one every correction
@@ -1994,6 +2391,18 @@ end
 accumulated = accumulated / numTiles;
 accumulated = imgaussfilt(accumulated, 4, 'Padding', 'replicate');
 spread = double(max(accumulated(:)) - min(accumulated(:))) / double(mean(accumulated(:)));
+end
+
+% =========================================================================
+function caught = filenamePatternError(filenames)
+% The exception buildLayoutFilenamePattern raises for these names, or
+% a test:noError one when it raises none, so the identifier check fails.
+try
+    utils.stitch.buildLayoutFilenamePattern(filenames);
+    caught = MException('test:noError', 'no error was raised');
+catch raisedError
+    caught = raisedError;
+end
 end
 
 % =========================================================================

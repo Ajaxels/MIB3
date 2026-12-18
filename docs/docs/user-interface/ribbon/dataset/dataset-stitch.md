@@ -8,86 +8,91 @@
 
 ![Stitching dialog](images/stitchingDialog.png){.on-glb align=right width="340"}
 
-The Stitching tool assembles a collection of 2D/3D image tiles into a single large 
-mosaic.
+The Stitching tool joins image tiles - 2D images or 3D stacks - into one large mosaic.
 
-It starts from a **rough placement**:
+It starts from a **rough idea of where each tile goes**, taken from one of:
 
-- regular grid (including custom positioning)
-- position file (TrakEM2, Fibics Atlas, SerialEM)
-- filename pattern
-- stage coordinates stored in the image metadata
+- a regular grid (rows and columns);
+- a position file (TrakEM2, Fibics Atlas, SerialEM, Thermo Fisher Maps);
+- the tile file names;
+- the stage coordinates stored in the image files.
 
-then measures the **true overlap** between neighbouring tiles, finds a **globally consistent** position for every
-tile, and **fuses** them into a new dataset.
+MIB then measures how neighbouring tiles really overlap, calculates the best position for every
+tile, and joins the tiles into a new dataset.
 
-3D tiles (Z-stacks) are supported: the within-layer (XY) and between-layer (Z) constraints are
-solved together in one pass, not stitched in 2D and aligned afterwards.
+Tiles that are Z-stacks are positioned in X, Y and Z in one calculation, rather than stitched slice
+by slice and aligned afterwards.
 
-Small mosaics are assembled in memory; larger ones can be streamed to an OME-Zarr file and opened
-as a BigData dataset, or written straight out as ordinary TIF / PNG / Amira files.
+Small mosaics are built in memory. Larger ones can be written to an OME-Zarr file and opened as a
+BigData dataset, or saved as ordinary TIF, PNG or Amira files.
 
 <div class="clear-float"></div>
+
+!!! info "Words used on this page"
+    - **Tile** - one image, or one Z-stack, of the mosaic.
+    - **Overlap** - the band of the specimen that two neighbouring tiles both show.
+    - **Seam** - the overlap of one pair of neighbouring tiles. MIB measures every seam separately.
+    - **Rough position** (also *nominal position*) - where a tile is expected to be, from the grid,
+      the position file or the stage. It is usually off by a few to a few hundred pixels.
+    - **Solved position** - where *Optimize positions* puts the tile. The mosaic is built from
+      these positions.
+    - **Match score** - a number from 0 to 1 saying how well the two tiles of a seam agree.
 
 ---
 
 ## The window at a glance
 
-The dialog is arranged top to bottom in the order you work through it:
+The window is arranged top to bottom in the order you work through it:
 
 | Area | Contains |
 |------|----------|
-| **Header** | <span class="widget widget-dropdown">Layout source</span> - *how the tiles are arranged*. It governs the whole dialog, so it sits above everything else; the italic line under it explains the selected mode. |
-| **Settings tabs** | One tab per question: <span class="widget widget-tab">Input tiles</span> (*which files*), <span class="widget widget-tab">Tile settings</span> (*how they are arranged*), <span class="widget widget-tab">Registration</span> (*how they are matched*). |
-| **Output panel** | Layout preview on the left; output, blend and project settings on the right; underneath, the status line and the colour-coded alignment-quality chip. |
-| **Action strip** | Always reachable: help, <span class="widget widget-button">Inspect and fix...</span>, <label class="widget widget-checkbox">Autocrop</label>, <span class="widget widget-button">Stitch</span>, <span class="widget widget-button">Close</span>. |
+| **Header** | <span class="widget widget-dropdown">Layout source</span> - *how the tiles are arranged*. It decides which settings below are available, so it comes first. The italic line under it explains the selected source. |
+| **Settings tabs** | <span class="widget widget-tab">Input tiles</span> (*which files*), <span class="widget widget-tab">Tile settings</span> (*how they are arranged*), <span class="widget widget-tab">Registration</span> (*how they are matched*). |
+| **Output panel** | The layout preview on the left; output, blending and project settings on the right; under them, the status line and the coloured alignment-quality chip. |
+| **Action strip** | Help, <span class="widget widget-button">Inspect and fix...</span>, <label class="widget widget-checkbox">Autocrop</label>, <span class="widget widget-button">Stitch</span>, <span class="widget widget-button">Close</span>. |
 
 ---
 
 ## The stitching pipeline
 
-Stitching takes five steps, worked through top to bottom. On a familiar acquisition, set up the
-first two and press <span class="widget widget-button">Stitch</span>. It performs every remaining
-step by itself. On an unfamiliar one, run the steps individually so you can check each intermediate
-result before committing to the next.
+Stitching takes five steps. On a familiar acquisition, set up the first two and press
+<span class="widget widget-button">Stitch</span>: it runs all remaining steps by itself. On a new kind
+of acquisition, run the steps one at a time and check each result before going on.
 
-1. **Choose the layout source** *(header)* - state how the tiles are arranged: a regular
+1. **Choose the layout source** *(header)* - say how the tiles are arranged: a regular
    <span class="widget widget-dropdown">Grid</span>, a
    <span class="widget widget-dropdown">Position file</span>, a
    <span class="widget widget-dropdown">Filename pattern</span>, or
-   <span class="widget widget-dropdown">Bio-Formats metadata</span>. This decides which settings
-   below are enabled, so it comes first.
+   <span class="widget widget-dropdown">Bio-Formats metadata</span>.
    → [Layout source](#layout-source)
 
-2. **Pick the tiles and preview** (use the <span class="widget widget-tab">Input tiles</span> tab, then <span class="widget widget-button">Preview layout</span>; 
-   use the <span class="widget widget-tab">Tile settings</span> tab to tune the tile placement) -
-   select the files, folders or position file, then draw the nominal arrangement as numbered
-   rectangles. Check the grid size, tile order and overlap here, **before** any heavy computation.
-   Tick <label class="widget widget-checkbox">Edit layout</label> to drag tiles into a better rough
-   position by hand.
+2. **Pick the tiles and preview them** - select the files on the
+   <span class="widget widget-tab">Input tiles</span> tab, adjust the arrangement on the
+   <span class="widget widget-tab">Tile settings</span> tab, and press
+   <span class="widget widget-button">Preview layout</span>. The preview draws every tile as a
+   numbered rectangle at its rough position. Check the grid size, tile order and overlap here,
+   **before** any long calculation. To move a tile by hand, tick
+   <label class="widget widget-checkbox">Edit layout</label> and drag it.
    → [Input tiles tab](#input-tiles-tab), [Tile settings tab](#tile-settings-tab)
 
-3. **Measure overlaps** (<span class="widget widget-tab">Registration</span> tab) - for every neighbouring pair, the expected overlap is
-   cut from both tiles and their *actual* displacement is measured. Each measurement gets a quality
-   score from 0 to 1; anything below the threshold is marked invalid.
-   → [Registration tab](#registration-tab)
+3. **Measure overlaps** *(Registration tab)* - for every pair of neighbouring tiles, MIB finds how
+   their overlap really lines up, and gives each seam a match score.
+   → [Measure overlaps](#measure-overlaps)
 
-4. **Optimize positions** (<span class="widget widget-tab">Registration</span> tab) - turns those *relative* measurements ("tile 5 sits
-   342.7 px right of tile 4") into final positions. Rather than chaining tiles one after another,
-   which accumulates drift, one global least-squares problem is solved over the whole tile graph:
-   every valid measurement is an equation weighted by its quality. Tiles with no usable measurement
-   stay near their nominal position. The preview then redraws at the **solved** positions and the
-   result is rated by the alignment chip.
-   → [Alignment quality](#alignment-quality)
+4. **Optimize positions** *(Registration tab)* - MIB calculates one position for every tile from
+   all the seam measurements together. The preview then shows the tiles at these positions, and the
+   alignment chip rates the result.
+   → [Optimize positions](#optimize-positions), [Alignment quality](#alignment-quality)
 
-5. **Stitch** *(action strip)* - fuses the tile pixels at the optimized positions, blending the
-   overlaps, and opens the result as a new dataset (or writes it to disk).
+5. **Stitch** *(action strip)* - MIB copies the tile pixels to their positions, combines the
+   overlaps, and opens the mosaic as a new dataset or writes it to disk.
    → [Output panel](#output-panel)
 
-!!! tip "Steps can be skipped"
-    A [Fibics Atlas mosaic](#fibics-atlas-mosaics) or a [SerialEM montage](#serialem-montages) can
-    bring its own seam measurements and even its own solved placement, in which case steps 3 and 4
-    are simply not needed. A [project file](#project-files) restores all of it.
+!!! tip "Some steps can be skipped"
+    A [Fibics Atlas mosaic](#fibics-atlas-mosaics), a [SerialEM montage](#serialem-montages) or a
+    [Thermo Fisher Maps project](#thermo-fisher-maps-projects) can bring its own seam measurements,
+    so step 3 is not needed. When they also bring their final positions, step 4 is not needed
+    either. A [project file](#project-files) restores everything.
 
 ---
 
@@ -95,89 +100,84 @@ result before committing to the next.
 
 ![Alignment quality](images/stitching_alignment_quality.png){.off-glb align=right}
 
-After a solve, the colour-coded chip under the preview rates the mosaic - **Excellent** (green) /
-**Good** / **Fair** / **Poor** (red). It combines two independent checks, both spelled out in its
-tooltip:
+After *Optimize positions*, the coloured chip under the preview rates the mosaic: **Excellent**
+(green), **Good**, **Fair** or **Poor** (red). Its tooltip shows the details. The rating combines
+two separate checks:
 
-- the **solver residual** - how much the pairwise measurements still disagree at the solved
-  positions (RMSE in pixels :material-information-outline:{.orange-color title="Root Mean Square Error: each measured seam offset is compared with the offset the solved positions imply, and the differences are averaged in quadrature. 0 px means every measurement is satisfied exactly" }).
-  
-??? info "Details"
-    A residual can only appear where the seams form a **loop**:
+1. **Solver error** - how much the seam measurements still disagree with each other once the tiles
+   are at their solved positions, in pixels. `0 px` means every measurement fits exactly.
+2. **Pixel check of the seams** - MIB looks at the overlap pixels again at every solved seam and
+   scores how well the two tiles match there. The
+   [Stitching Inspector](dataset-stitch-inspector.md) ranks the seams by the same score. If the
+   worst seam matches poorly, the chip turns orange (**Check seams**) or red (**Seams disagree**),
+   even when the solver error looks perfect.
 
-    in a 2×2 mosaic you can walk 1 → 2 → 4 → 3 → 1, so those four measurements have to add up, and any one of them being wrong
-    shows up as disagreement.
+??? info "Why the solver error alone is not enough"
+    The solver error can only show a problem where the seams form a **loop**. In a 2×2 mosaic you
+    can walk from tile 1 → 2 → 4 → 3 → 1: these four measurements have to add up, so one wrong
+    measurement shows as disagreement.
 
-    A **single row or column** of tiles has no loop - each tile is held by
-    one seam only, so every measurement can be honoured exactly and the residual reads ~0 no matter
-    how wrong they are. On such layouts judge the mosaic by the pixel seam check below
+    A **single row or column** of tiles has no loop. Every tile is held by one seam only, so every
+    measurement fits exactly and the solver error reads about 0 px however wrong the measurements
+    are. Judge such a mosaic by the pixel check.
 
-- the **pixel seam check** - the overlap pixels are re-read at every solved seam and
-  cross-correlated (the same score the [Stitching Inspector](dataset-stitch-inspector.md) ranks by).
-  If the worst seam matches poorly the chip turns orange **Check seams** or red **Seams disagree**
-  even when the residual looks perfect - the signature of a wrong layout orientation or a
-  confidently-wrong measurement.
+    A red chip with a small solver error usually means a wrong tile order or grid orientation, or a
+    measurement that locked onto the wrong place.
 
-Two more verdicts you may meet:
+Two more ratings you may see:
 
-- **Alignment incomplete** (orange) - some tile has *no* valid measurement at all, so neither check
-  covers it and it is simply parked at its nominal position. Check the grid rows/cols, or fix its
-  seams in the [Stitching Inspector](dataset-stitch-inspector.md).
-- **Check Z alignment** (orange) - Z-stack tiles are scored slice by slice at the solved Z offset,
-  and seams between Z-layers are re-scored at nearby offsets too. If the pixels prefer a different
-  one, the inspector's readout names it (e.g. *pixels prefer dz+2*).
+- **Alignment incomplete** (orange) - at least one tile has no accepted seam, so no check covers
+  it and it simply stays at its rough position. Check the rows and columns, or fix the seams of that
+  tile in the [Stitching Inspector](dataset-stitch-inspector.md).
+- **Check Z alignment** (orange) - for Z-stack tiles, the seams between Z layers match better at a
+  different Z offset. The inspector names that offset (for example *pixels prefer dz+2*).
 
-The chip keeps up with the [Stitching Inspector](dataset-stitch-inspector.md) while it is open, since
-excluding a seam changes which seams the worst match is taken over.
+While the [Stitching Inspector](dataset-stitch-inspector.md) is open, the chip follows your changes
+there.
 
-??? tip "You do not have to press Re-solve"
-    Fix a seam in the [Stitching Inspector](dataset-stitch-inspector.md) with *Auto re-solve*
-    switched off and the chip turns to **Seams edited / Rating stale until re-solved / Re-solve now,
-    or just Stitch**.
+??? tip "Seams edited: you do not have to press Re-solve"
+    If you fix a seam in the [Stitching Inspector](dataset-stitch-inspector.md) with *Auto re-solve*
+    switched off, the chip reads **Seams edited / Rating stale until re-solved / Re-solve now, or
+    just Stitch**.
 
-    This means the tiles have **not moved yet**. Your fix is stored, but the positions still come
-    from the solve you ran before it, so the rating on display describes the *old* mosaic and is no
-    longer trustworthy.
+    This means **the tiles have not moved yet**. Your fix is stored, but the rating still describes
+    the mosaic from before the fix.
 
-    You have two ways forward, and both are safe:
+    Both ways forward are safe:
 
-    - press <span class="widget widget-button">Re-solve</span> to apply the fix now and see the
-      updated rating - useful while working through several seams, so you can watch each fix land;
-    - or simply press <span class="widget widget-button">Stitch</span>.
-      <span class="widget widget-button">Stitch</span> always applies a pending fix before fusing,
-      so it can never build the mosaic from the old positions.
+    - press <span class="widget widget-button">Re-solve</span> to apply the fix now and see the new
+      rating - useful while you work through several seams;
+    - or press <span class="widget widget-button">Stitch</span>, which always applies the fix before
+      it builds the mosaic.
 
-    Closing the Stitching Inspector does not cancel the pending fix: it belongs to the mosaic, not
-    to that window, and the chip keeps warning until it is applied.
+    Closing the Stitching Inspector does not cancel the fix. The chip keeps the warning until the fix
+    is applied.
 
-??? note "The pixel seam check can be cancelled"
-    Scoring re-reads every overlap from disk, the slowest part of a solve on a large mosaic, so the
-    **Scoring seams...** dialog has a <span class="widget widget-button">Cancel</span> button. The
-    solve itself is finished and is kept; only the verification is skipped.
+??? note "Cancelling the pixel check"
+    On a large mosaic the pixel check is the slowest part of *Optimize positions*, so its progress
+    window has a <span class="widget widget-button">Cancel</span> button.
 
-    Cancelling discards the partial scores rather than keeping them - the rating is the *worst*
-    seam, so grading half of them would rate the mosaic on its better half. The chip then reads
-    **Seam match: not checked** and rests on the residual alone. Run
-    <span class="widget widget-button">Optimize positions</span> again, or open the Stitching Inspector,
-    to get the check back.
+    - Cancelling keeps the solved positions; only the check is skipped.
+    - The chip then reads **Seam match: not checked** and is based on the solver error alone.
+    - To get the check back, press <span class="widget widget-button">Optimize positions</span>
+      again or open the Stitching Inspector.
 
-    Conversely the check runs **once per placement**: opening the inspector right after a solve,
-    after importing a vendor stitch, or after loading a project reuses the scores. It re-runs when
-    the tiles move, when the edge set changes, or when
-    <span class="widget widget-dropdown">Intensity correction</span> changes.
+    The check runs once for each set of positions. It runs again only when tiles move, when seams
+    change, or when <span class="widget widget-dropdown">Intensity correction</span> changes.
 
 ---
 
 ## When automatic stitching fails: Inspect & fix
 
-Automatic stitching can fail *silently*: a measurement that locked onto repetitive content one
-period off satisfies the solver perfectly, so the rating stays green while a tile sits a full
-period out of place.
+Automatic stitching can fail without warning. On a specimen with a repeating pattern, a seam can be
+measured one pattern period off. Such a seam fits the other measurements perfectly, so the rating
+stays green while a tile sits a whole period out of place.
 
-<span class="widget widget-button">Inspect and fix...</span> (enabled after *Measure overlaps* +
-*Optimize positions*) opens the **Stitching Inspector**, which re-reads the actual pixels at every solved
-seam, ranks the seams worst-first, and lets you correct the bad ones by clicking a landmark,
-dragging the overlay, or matching two points. Both windows stay usable side by side.
+<span class="widget widget-button">Inspect and fix...</span> opens the **Stitching Inspector**. It
+shows the seams worst first, and lets you correct a bad one by clicking a landmark, dragging the
+tile, or matching two points. The button becomes available once the seams are measured; if the
+positions are not calculated yet, it runs *Optimize positions* first. The Stitching window and the
+inspector can be used side by side.
 
 [**→ Stitching Inspector: reviewing and fixing seams**](dataset-stitch-inspector.md)
 
@@ -187,81 +187,67 @@ dragging the overlay, or matching two points. Both windows stay usable side by s
 
 ![Layout source](images/stitching_layout.png){.off-glb align=right}
 
-The <span class="widget widget-dropdown">Layout source</span> dropdown states **how the tiles are
-arranged**. Switching it re-enables the relevant settings on the *Tile settings* tab, rebuilds the
-layout, and updates the italic summary line underneath.
+The <span class="widget widget-dropdown">Layout source</span> dropdown says **how the tiles are
+arranged**. Changing it switches on the settings that apply on the *Tile settings* tab, rebuilds the
+layout and updates the italic line underneath.
 
 <div class="clear-float"></div>
 
 === "Grid"
 
-    Tiles form a regular grid. Set rows, columns, acquisition order and overlap on the
+    The tiles form a regular grid. Set the rows, columns, acquisition order and overlap on the
     [*Tile settings* tab](#tile-settings-tab).
 
-    Tiles are matched to grid cells by **natural-sorted filename**, in the acquisition order you
-    pick, so the file names only have to sort correctly.
+    The tiles are put into the grid in the order of their **file names**, sorted the way a person
+    would (`tile_2` before `tile_10`), so the file names only have to sort correctly.
 
 === "Position file"
 
-    **A file that says where every tile goes.** Three kinds qualify, told apart by extension:
+    **A file that says where every tile goes.** Four kinds are recognised, by their file extension:
 
     - a **TrakEM2 position file** - one line per tile, `filename X Y` or `filename X Y Z` - see
       [TrakEM2 position files](#trakem2-position-files);
     - a **Fibics Atlas mosaic** (`MosaicInfo_<name>.ve-mif`) - see
       [Fibics Atlas mosaics](#fibics-atlas-mosaics);
-    - a **SerialEM montage** (`<name>.mrc.mdoc`) - see [SerialEM montages](#serialem-montages).
+    - a **SerialEM montage** (`<name>.mrc.mdoc`) - see [SerialEM montages](#serialem-montages);
+    - a **Thermo Fisher Maps project** (`MapsProject.xml`) - see
+      [Thermo Fisher Maps projects](#thermo-fisher-maps-projects).
 
-    The latter two can bring their own finished stitch with them.
+    The last three can bring their own finished stitch with them.
 
 === "Filename pattern"
 
-    Grid indices are parsed from `Z##`, `X##` and `Y##` tokens in the file (or, for folder tiles,
-    the **folder**) names, *e.g.* `myStack_Z01-X02-Y03.tif` → Z-layer 1, column 2, row 3.
-    **The order of the three tokens does not matter.**
+    The position of each tile is read from its file name (or, for tiles that are folders, from the
+    **folder** name): the number after `X` is the column and the number after `Y` is the row. For
+    example, `tile_X02-Y03.tif` is column 2, row 3. When the tiles form several Z layers, add the
+    layer number after `Z`: `tile_Z01-X02-Y03.tif`.
 
-    Set the overlap on the [*Tile settings* tab](#tile-settings-tab) - or tick
-    <label class="widget widget-checkbox">Estimate overlap</label> - and the tiles are registered
-    exactly like the Grid source.
+    Set the overlap on the [*Tile settings* tab](#tile-settings-tab), or tick
+    <label class="widget widget-checkbox">Estimate overlap</label>.
 
-    ??? note "What the tokens must look like"
-        Each token is located **independently**, so their order and the separators are irrelevant -
-        `myStack_Z01-X02-Y03`, `myStack_X02-Y03-Z01` and `myStackY03X02Z01` all describe the same
-        tile. The same rules apply to **folder** names when
-        <span class="widget widget-checkbox">Tiles are folders</span> is on.
-
-        What does matter:
-
-        - [x] each token is an **upper-case** `Z`, `X` or `Y` followed by **exactly two digits** -
-          `Z01`, not `Z1` and not `z01`;
-        - [x] indices are **1-based**: the first tile is `Z01-X01-Y01`;
-        - [x] the **last** `Z`, `X` and `Y` in the name are taken as the tokens, so those letters
-          may appear *before* them (`XYZstack_Z01-X01-Y01` is fine) but not *after*;
-        - [x] all three must be present. Tiles named some other way (`tile_r1c1`, `tile_r1c2`, …)
-          must use **Grid** instead.
-
-    ??? warning "Tokens longer than two digits are silently truncated"
-        **Only two characters after each letter are read.** A three-digit token such as
-        `Z001-X002-Y003` parses as `Z=00, X=00, Y=00` - **without any error** - so every tile
-        lands in the same invalid cell and the preview shows them all piled up.
-
-        Acquisitions with more than 99 tiles along an axis must be renamed to two-digit tokens, or
-        arranged with **Grid** or **Position file**. A one-digit token (`Z1`) fails outright.
+    ??? note "How to name the tiles"
+        - The letters may be upper or lower case, in any order:
+          `tile_X02-Y03`, `tile_y03_x02` and `tile_x2_y3` all describe the same tile.
+        - Number the tiles from 1: the first tile is `X01-Y01`.
+        - Every name must have both `X` and `Y`. Tiles named another way (`tile_r1c1`,
+          `tile_r1c2`, …) need the **Grid** source instead.
+        - Add `Z` either to all names or to none.
 
 === "Bio-Formats metadata"
 
-    Tile positions are read from the **stage coordinates embedded in the image metadata** (OME
-    `Plane PositionX/Y/Z`) - no manual arrangement needed.
+    The tile positions are read from the **stage coordinates stored in the image files** (the OME
+    `Plane PositionX/Y/Z` fields), so nothing has to be arranged by hand.
 
-    Point it at one multi-series file (each series is a tile) or at several single-tile files; the
-    recorded positions become the nominal layout, converted from **micrometres** to pixels via the
-    stored pixel size. Distinct stage-Z values are placed on separate layers and jointly solved.
+    Point it at one file with several series (each series is a tile) or at several single-tile
+    files. The stage coordinates are in **micrometres** and are converted to pixels with the pixel
+    size stored in the files. Tiles at different stage Z positions are placed on separate layers.
 
 ### TrakEM2 position files
 
-This is the plain-text format used by
+This is the plain-text format of
 [TrakEM2](https://syn.mrc-lmb.cam.ac.uk/acardona/INI-2008-2011/trakem2_manual.html)'s *Import images
-as listed in a text file*, so a file written for TrakEM2 can be fed to MIB unchanged, and vice
-versa. **One line per tile**, `filename X Y Z`, separated by spaces, tabs or commas:
+as listed in a text file*, so the same file works in TrakEM2 and in MIB. It has **one line per
+tile**, `filename X Y Z`, separated by spaces, tabs or commas:
 
 ```text
 Image1.tif 0 0 30
@@ -269,33 +255,32 @@ Image2.tif 2048 0 30
 Image3.tif 4096 0 30
 ```
 
-`Z` selects the layer the tile belongs to; layers are created as needed. MIB adds two conveniences
-on top of the format: the **Z column may be omitted** (`filename X Y`, everything on one layer), and
-**comment lines** starting with `#` or `%` are ignored.
+`Z` says which layer the tile belongs to. MIB also accepts lines **without Z** (`filename X Y`, all
+tiles on one layer) and **comment lines** that start with `#` or `%`.
 
-**The coordinates are in pixels, not micrometres** - this is the part that trips people up. The file
-says where each tile sits **in the mosaic image**: above, `Image2.tif` sits 2048 pixels to the right
-of `Image1.tif`, so its X is written `2048` - whatever the stage travelled in µm to get there.
+!!! warning "The coordinates are in pixels, not micrometres"
+    The file says where each tile sits **in the mosaic image**. Above, `Image2.tif` starts 2048
+    pixels to the right of `Image1.tif`, so its X is `2048`, whatever distance the stage travelled.
 
 | Column | Unit | Meaning |
 |--------|------|---------|
-| `X` | **pixels** | horizontal offset of the tile's **top-left corner**; increases to the **right** |
-| `Y` | **pixels** | vertical offset of the top-left corner; increases **downward** (image convention, not a plot axis) |
-| `Z` *(optional)* | **slices** | index of the slice the tile starts at - a whole-number slice count, **not** a µm depth |
+| `X` | **pixels** | position of the tile's **top-left corner**, counted to the **right** |
+| `Y` | **pixels** | position of the top-left corner, counted **downward** (as image rows, not as a plot axis) |
+| `Z` *(optional)* | **slices** | the slice the tile starts at - a whole number of slices, **not** a depth in µm |
 
-Coordinates are **0-based** (the top-left tile is at `0 0`) and may be fractional (`130.5`).
+Coordinates start at 0 (the top-left tile is at `0 0`) and may have decimals (`130.5`).
 
 ??? tip "If your coordinates are in micrometres"
-    Divide by the pixel size before writing the file (`X_px = X_µm / pixelSizeX_µm`) - or skip the
-    file entirely and use the **Bio-Formats metadata** source, which reads the µm stage coordinates
-    from the images and does that conversion for you.
+    Divide them by the pixel size before writing the file (`X_px = X_µm / pixelSizeX_µm`). Or skip
+    the file and use the **Bio-Formats metadata** source, which reads the stage coordinates from the
+    images and converts them for you.
 
-    Either way the positions only need to be **roughly** right: they are the starting guess that
-    *Measure overlaps* and *Optimize positions* refine. Errors of a few tens of pixels are normal; a
-    systematically wrong overlap is not.
+    The positions only need to be **roughly** right: *Measure overlaps* and *Optimize positions*
+    correct them. Errors of a few tens of pixels are normal. An overlap that is wrong for every tile
+    (for example coordinates in the wrong unit) is not.
 
 ??? example "Three example files"
-    **A 2×2 mosaic of 512×512 tiles with ~20 % overlap** (step = 512 × 0.8 ≈ 410 px):
+    **A 2×2 mosaic of 512×512 tiles with about 20 % overlap** (step = 512 × 0.8 ≈ 410 px):
 
     ```text
     # tile               X     Y
@@ -305,8 +290,8 @@ Coordinates are **0-based** (the top-left tile is at `0 0`) and may be fractiona
     tiles/tile_04.tif    410   410
     ```
 
-    **The same mosaic on two Z-layers**, each 40 slices thick with an 8-slice overlap - the tiles
-    here are **folders**, one Z-stack each:
+    **The same mosaic on two Z layers**, each 40 slices thick, overlapping by 8 slices. Each tile is
+    a **folder** holding one Z-stack:
 
     ```text
     # tile folder          X     Y     Z
@@ -316,138 +301,175 @@ Coordinates are **0-based** (the top-left tile is at `0 0`) and may be fractiona
     stacks/tile_02_L2    410     0    32
     ```
 
-    **Comma-separated, with absolute paths and a filename containing spaces:**
+    **Comma-separated, with full paths and a file name containing spaces:**
 
     ```text
     D:\data\scan 1\tile A.tif, 0, 0
     D:\data\scan 1\tile B.tif, 410, 0
     ```
 
-??? note "Rules the parser applies"
-    - [x] **One tile per line**, at least 3 columns; shorter lines are skipped with a warning.
-    - [x] The **delimiter is auto-detected from the first data line**: comma if present, otherwise
-      tab, otherwise runs of whitespace. Filenames with spaces therefore need the comma or tab form.
-    - [x] Lines that are empty or start with `#` or `%` are **comments** - the header lines in the
-      examples above are optional documentation, not parsed column names.
-    - [x] `filename` may be **relative** to the position file's folder, or absolute.
-    - [x] `filename` may name a **single image or a folder** holding that tile's Z-stack, detected
-      per entry, so the two can be mixed. The
-      <label class="widget widget-checkbox">Tiles are folders (Z-stacks)</label> checkbox is
-      therefore not needed (and is disabled) for this source.
-    - [x] Each **distinct `Z` value becomes one layer**, numbered in ascending order. Omitting the
-      column puts every tile on one layer.
-    - [x] Tiles may be listed in **any order** - the file states the positions explicitly.
+??? note "How the file is read"
+    - [x] **One tile per line**, at least 3 columns. Shorter lines are skipped with a warning.
+    - [x] The **separator is taken from the first tile line**: a comma if there is one, otherwise a
+      tab, otherwise spaces. File names with spaces therefore need commas or tabs.
+    - [x] Empty lines and lines starting with `#` or `%` are **comments**. The header lines in the
+      examples above are only for the reader.
+    - [x] A `filename` can be **relative** to the folder of the position file, or a full path.
+    - [x] A `filename` can name **an image or a folder** holding that tile's Z-stack, so the two can
+      be mixed. The <label class="widget widget-checkbox">Tiles are folders (Z-stacks)</label>
+      checkbox is therefore not needed for this source.
+    - [x] Each **different `Z` value becomes one layer**, in increasing order. Without the Z column
+      all tiles are on one layer.
+    - [x] The tiles can be listed in **any order**.
 
 ### Fibics Atlas mosaics
 
-Mosaics acquired with **Fibics Atlas** (Zeiss SEM / FIB-SEM) need no position file of their own:
-point <span class="widget widget-button">Pick tiles</span> at the mosaic's
-`MosaicInfo_<name>.ve-mif` and the tile list, grid indices and stage positions are read from it.
+Mosaics acquired with **Fibics Atlas** (Zeiss SEM / FIB-SEM) need no position file of their own.
+Point <span class="widget widget-button">Pick tiles</span> at the mosaic's
+`MosaicInfo_<name>.ve-mif` file: the tile list, the grid and the stage positions are read from it.
 
-The `.ve-mif` is the **only** Atlas file the picker offers, because it is the only one you have to
-choose. If Atlas has **already stitched** the mosaic, its result sits in two more files beside it,
-and MIB finds them itself and offers to reuse them:
+The `.ve-mif` is the **only** Atlas file the file dialog offers. If Atlas has **already stitched**
+the mosaic, its result is stored in two more files beside it. MIB finds them and asks how much of
+that stitch to use:
 
 ![Atlas stitching](images/stitching_atlas_stitching.png){.on-glb align=right width="300"}
 
-- <span class="widget widget-button">Nominal grid only</span> - ignore both and start from the
-  stage grid; MIB measures and solves everything itself.
-- <span class="widget widget-button">Atlas seam measurements</span> - take the `.ve-tie` shifts and
-  let MIB run its global solve on them. **No image registration is repeated.**
-- <span class="widget widget-button">Atlas seams + solved positions</span> - also take the
-  `.ve-updates` placement, so the mosaic is ready as it stands: press
-  <span class="widget widget-button">Stitch</span> and **nothing is recomputed**.
+- <span class="widget widget-button">Nominal grid only</span> - ignore the Atlas stitch and start
+  from the stage positions. MIB measures and calculates everything itself.
+- <span class="widget widget-button">Atlas seam measurements</span> - take the seams Atlas measured
+  and let MIB calculate the positions from them. **No seam is measured again.**
+- <span class="widget widget-button">Atlas seams + solved positions</span> - also take the Atlas
+  positions, so the mosaic is ready as it is: press
+  <span class="widget widget-button">Stitch</span> and **nothing is recalculated**.
 
 ??? note "The three Atlas files, and what MIB does with each"
-    Atlas writes up to three XML files sharing one base name. Only the first always exists; the
-    other two appear once the mosaic has been stitched in Atlas.
+    Atlas writes up to three files with one base name. The first one always exists; the other two
+    appear once the mosaic has been stitched in Atlas.
 
-    | File | Atlas writes | MIB reads it as |
-    |------|--------------|-----------------|
-    | `MosaicInfo_<name>.ve-mif` | The **acquisition record**: every tile's `row`/`col`, its target and achieved **stage position in µm**, tile size, field of view, pixel size and nominal overlap. | The **rough placement** - the position text file's role. |
-    | `MosaicInfo_<name>.ve-tie` | The **pairwise seam measurements**: per overlapping pair, where the shared strip sits in both tiles, the measured shift, a confidence, and whether a person placed it by hand. | The **measured seams** - MIB's own *Measure overlaps* result, so that step can be skipped. |
-    | `MosaicInfo_<name>.ve-updates` | The **final solved placement**: one transform per tile. | The **solved positions** - MIB's *Optimize positions* result, so that step can be skipped too. |
+    | File | What Atlas stores in it | What MIB uses it for |
+    |------|-------------------------|----------------------|
+    | `MosaicInfo_<name>.ve-mif` | the acquisition: each tile's row and column, its **stage position in µm**, the tile size, the pixel size and the planned overlap | the **rough positions** |
+    | `MosaicInfo_<name>.ve-tie` | the **seam measurements**: for each pair of overlapping tiles, the measured shift, a confidence, and whether a person placed it by hand | the seams, instead of *Measure overlaps* |
+    | `MosaicInfo_<name>.ve-updates` | the **final position** of every tile | the solved positions, instead of *Optimize positions* |
 
-    Two files usually beside them are **not** used: `StageStitchedOverview_<name>.jpg` (a preview of
-    the *unrefined* stage mosaic) and `ServerNotifications.log`.
+    Two other files usually beside them are **not** used: `StageStitchedOverview_<name>.jpg` (a
+    preview at the stage positions) and `ServerNotifications.log`.
 
-    The tile paths inside the XML are the **acquisition machine's** (`E:\...`), which rarely exist
-    where the data is analysed, so MIB looks each tile up **by file name in the `.ve-mif`'s
-    folder** - a mosaic folder works wherever it was copied to.
+    The tile paths inside these files point to the **acquisition computer** (`E:\...`). MIB
+    therefore looks for each tile **by its file name in the folder of the `.ve-mif`**, so a mosaic
+    folder works wherever it was copied to.
 
-    One `.ve-mif` describes **one mosaic** (one section) and is stitched as a single layer.
+    One `.ve-mif` describes **one mosaic** (one section), stitched as a single layer.
 
 ??? tip "When to pick *Nominal grid only*"
-    **Use it when the Atlas stitch itself came out wrong.** Atlas builds its stitch on top of the
-    stage coordinates, and under some imaging conditions those do not say where the tiles really
-    overlap - so the result is misaligned even though the tiles themselves would stitch perfectly.
-    Importing that stitch would only inherit the problem.
+    **Pick it when the Atlas stitch itself came out wrong.** Atlas builds its stitch on the stage
+    coordinates, and under some imaging conditions these do not match where the tiles really
+    overlap. Taking over that stitch would take over the problem. With *Nominal grid only*, MIB
+    finds the overlaps in the images instead.
 
-    This mode ignores both sidecar files and lets MIB find the overlaps in the images instead. The
-    tiles are good; only Atlas's placement of them was not.
+    The stage positions are only a starting point in every mode: they are often a few tens of
+    pixels off.
 
-    Bear in mind that the stage grid is **never** more than a starting guess, whichever mode you
-    choose - in the sample data this was developed against it is ~30 px out in Y, which Atlas's own
-    seam measurements confirm.
+!!! info "An imported stitch is checked"
+    MIB does not take an imported stitch on trust. It looks at the overlap pixels at the Atlas
+    positions and scores every seam, so the [alignment chip](#alignment-quality) rates the mosaic
+    exactly as it rates one calculated by MIB.
 
-!!! info "How an imported stitch is checked"
-    An imported placement is not taken on trust: MIB re-reads the overlap pixels at Atlas's
-    positions and scores every seam, so the [alignment chip](#alignment-quality) rates it exactly as
-    it rates a MIB solve, and turns orange or red if the seams disagree.
-
-    Seams Atlas records as hand-placed (`<User>true</User>`) are imported as **user** seams, so they
-    carry the same weight as your own fixes in the
-    [Stitching Inspector](dataset-stitch-inspector.md) and survive a re-measure.
+    Seams that a person placed by hand in Atlas count as **user** seams: they weigh as much as your
+    own fixes in the [Stitching Inspector](dataset-stitch-inspector.md), and they are kept when the
+    seams are measured again.
 
 ### SerialEM montages
 
-Montages acquired with **SerialEM** (transmission EM) also need no position file. A montage is
-**two files**: an MRC stack in which every tile is a **slice**, and a plain-text `.mdoc` beside it
-saying where those slices go. Point <span class="widget widget-button">Pick tiles</span> at the
-**`.mdoc`** - it names its image, so the stack is found automatically.
+Montages acquired with **SerialEM** (transmission EM) need no position file either. A montage is
+**two files**: an MRC stack in which every tile is a **slice**, and a text file `.mdoc` beside it
+that says where these slices go. Point <span class="widget widget-button">Pick tiles</span> at the
+**`.mdoc`** file; it names its image stack, which is then found automatically.
 
-The `.mdoc` is the **only** SerialEM file the picker offers, for the same reason only the `.ve-mif`
-is offered for Atlas: the stack alone says nothing about where its slices go. Point MIB at a bare
-`.mrc` with no `.mdoc` and it says so rather than failing later.
+The `.mdoc` is the only SerialEM file the file dialog offers, because the stack alone does not say
+where its slices go.
 
-Exactly as for Atlas, when measured seams or solved positions are present MIB lists them and asks
-how much to take - <span class="widget widget-button">Nominal grid only</span>,
+As for Atlas, when the montage has already been stitched, MIB asks how much of that stitch to use:
+<span class="widget widget-button">Nominal grid only</span>,
 <span class="widget widget-button">SerialEM seam measurements</span>, or
-<span class="widget widget-button">SerialEM seams + solved positions</span> - and verifies the
-imported placement against the overlap pixels the same way.
+<span class="widget widget-button">SerialEM seams + solved positions</span>. An imported stitch is
+checked the same way.
 
 ??? note "The tiles are slices, not files"
-    Every other layout source expects one file (or folder) per tile. Here the whole montage is a
-    single `.mrc` and MIB reads the individual slices out of it directly - including the small
-    overlap crops used during measurement, so nothing decodes a full tile it does not need. Nothing
-    has to be unpacked beforehand.
+    Other layout sources expect one file (or folder) per tile. Here the whole montage is one `.mrc`
+    file, and MIB reads each tile directly out of it. Nothing has to be unpacked first.
 
-    Float and signed-integer stacks are converted to `uint16` using the range recorded in the **file
-    header**, so every tile lands on **one intensity scale**.
+    Stacks stored as decimal numbers or as signed integers are converted to `uint16` with the range
+    stored in the file, so all tiles get **one intensity scale**.
 
 ??? note "What MIB reads from the `.mdoc`"
-    A montage `.mdoc` records three successive stages of the same stitch, one block per slice. The
-    last two appear only once the montage has been stitched (in SerialEM or by IMOD's *blendmont*).
+    A montage `.mdoc` can store three stages of the same stitch, one block per slice. The last two
+    appear once the montage has been stitched (in SerialEM or with IMOD's *blendmont*).
 
-    | Key | SerialEM writes | MIB reads it as |
-    |-----|-----------------|-----------------|
-    | `PieceCoordinates` | The **nominal position** of each piece, in pixels. | The **rough placement**. |
-    | `XedgeDxy` / `YedgeDxy` | The **measured shift** of each seam, one entry per piece for its neighbours at higher X and Y. | The **measured seams**, so *Measure overlaps* can be skipped. |
-    | `AlignedPieceCoords` | The **final solved position** of each piece. | The **solved positions**, so *Optimize positions* can be skipped too. |
+    | Entry | What SerialEM stores in it | What MIB uses it for |
+    |-------|----------------------------|----------------------|
+    | `PieceCoordinates` | the **planned position** of each tile, in pixels | the **rough positions** |
+    | `XedgeDxy` / `YedgeDxy` | the **measured shift** of each seam | the seams, instead of *Measure overlaps* |
+    | `AlignedPieceCoords` | the **final position** of each tile | the solved positions, instead of *Optimize positions* |
 
-    The montage frame's Y axis runs **upward** while image rows run downward, so MIB mirrors it on
-    the way in; the tiles come out oriented like SerialEM's own stitched output.
+    The montage is turned upside down on the way in, because SerialEM counts Y upwards while image
+    rows run downwards. The tiles come out oriented as in SerialEM's own stitched image.
 
-    `AlignedPieceCoords` are whole pixels, so re-solving from the imported seams can differ from the
-    recorded placement by up to half a pixel. That is rounding in the file, not a disagreement.
+    `AlignedPieceCoords` are whole pixels, so recalculating the positions from the imported seams can
+    differ from them by up to half a pixel. That is rounding, not a disagreement.
 
-    SerialEM writes the same format for **tilt series**, which have no `PieceCoordinates` and are
-    not montages; MIB says so rather than trying to stitch them.
+    SerialEM writes the same file type for **tilt series**, which are not montages; MIB says so
+    instead of trying to stitch them.
 
 !!! tip "Uneven illumination is a separate problem"
-    In TEM the beam shape makes each tile brighter on one side than the other, leaving visible steps
-    at the seams **even when the tiles are aligned perfectly**. Aligning the montage does not fix
-    that - [Intensity correction](#intensity-correction) does.
+    In TEM the beam makes each tile brighter on one side, which leaves visible steps at the seams
+    **even when the tiles are aligned perfectly**. Aligning the tiles does not remove these steps -
+    [Intensity correction](#intensity-correction) does.
+
+### Thermo Fisher Maps projects
+
+A project of the **Thermo Fisher Maps** software can hold many tile sets. Point
+<span class="widget widget-button">Pick tiles</span> at the `MapsProject.xml` file and tick what to
+stitch:
+
+- **one tile set** becomes one mosaic, or one volume when its tiles were imaged at several planes;
+- **several tile sets or a whole group** become a stack: each tile set is stitched on its own and
+  becomes one section. Enter the **section thickness** in µm, because Maps does not store it
+  reliably.
+
+![MAPS import dialog](images/stitching_tf_maps.png){.on-glb align=right width="340"}
+
+To tick many tile sets at once, tick the first one, hold ++shift++ and tick the last one: all tile
+sets between them are ticked too. Unticking works the same way. You can also right-click a tile set
+for the same choices.
+
+The table on the right lists the sections in stack order. They are sorted by the numbers in their
+names. To change the order, select rows and press
+<span class="widget widget-button">Move up</span> or
+<span class="widget widget-button">Move down</span>. A section missing from the series does not leave
+an empty slice in the stack.
+
+When all chosen tile sets were stitched in Maps, MIB asks how much of that stitch to use. The
+suggested answer, <span class="widget widget-button">Maps seam measurements</span>, takes the seams
+measured in Maps; MIB then calculates the tile positions from them. Press
+<span class="widget widget-button">Optimize positions</span>, or open
+<span class="widget widget-button">Inspect and fix...</span> directly.
+
+Maps cannot place every tile, for example when a tile shows mostly empty resin. MIB reports how many
+tiles were not placed. To let MIB measure all seams itself, press
+<span class="widget widget-button">Measure overlaps</span>: this replaces the seams from Maps and
+may place more tiles, or fewer. To go back to the Maps seams, pick the project again. Tiles that stay
+unplaced can be moved by hand in the [Stitching Inspector](dataset-stitch-inspector.md).
+
+!!! important "Align the stack after stitching"
+    A stack of tile sets is array tomography: Maps records no Z position that relates one section to
+    the next, and the sections are rotated against each other. The stitching tool therefore does not
+    align them. Use [Dataset → Alignment](dataset-alignment.md) on the stitched stack.
+
+!!! tip "Look at the tiles without stitching"
+    Double-click `MapsProject.xml` in the
+    [Directory contents](../../panels/dircontents/index.md#file-list-box) panel to open the tiles of
+    the chosen tile sets as a stack, one tile per slice.
 
 ---
 
@@ -463,22 +485,24 @@ Select the image files or folders to stitch.
   Use ++ctrl++ + <mouse class="left"></mouse> or ++shift++ + <mouse class="left"></mouse> to select
   several.
 - <label class="widget widget-checkbox">Tiles are folders (Z-stacks)</label>: each tile is a
-  **folder of slice images** rather than a single image file. This is orthogonal to the layout
-  source - it changes only how each tile is *provided*, not how tiles are *arranged*. It applies to
-  **Grid** and **Filename pattern**, and is disabled for the other sources, which already know:
-  a position file detects folders per entry, an Atlas `.ve-mif` names its tile files, a SerialEM
-  `.mdoc` reads slices out of one stack, and Bio-Formats series carry their own stacks.
-- <label class="widget widget-checkbox">Register slices</label> *(folder tiles only)*: whether the
-  slices of the tile folders belong together. **Untick** it when they are unrelated - every slice is
-  then stitched on its own and the slices are not aligned to each other. Ticked (*default*),
-  <span class="widget widget-dropdown">Section alignment</span> on the
-  [Registration tab](#registration-tab) says how they are aligned. Every mode except *Prealigned*
-  needs all folders to hold the same number of images.
-- <span class="widget widget-edit">Input tiles</span>: the selection, **one path per row** - tile
-  files, tile folders, the position file / `.ve-mif` / `.mdoc`, or the Bio-Formats file(s). It is
-  only a display of what *Pick tiles* selected; selection order does not matter, since tiles are
-  natural-sorted by name. For *Grid* and *Filename pattern* a single folder path also works - every
-  image in it becomes a tile - which is the form batch protocols normally use.
+  **folder of slice images** instead of a single image file.
+    - It changes only how each tile is stored, not how the tiles are arranged.
+    - It is available for **Grid** and **Filename pattern**. The other sources find out by
+      themselves: a position file can name folders directly, and Atlas, SerialEM and Bio-Formats
+      files describe their own tiles.
+- <label class="widget widget-checkbox">Register slices</label> *(tiles that are folders)*: whether
+  the slices in the tile folders belong together.
+    - **Ticked** (*default*): the slices are aligned to each other, as set by
+      <span class="widget widget-dropdown">Section alignment</span> on the
+      [Registration tab](#registration-tab). Every mode except *Prealigned* needs all folders to
+      hold the same number of images.
+    - **Unticked**: the slices are unrelated. Every slice is stitched on its own and the slices are
+      not aligned to each other.
+- <span class="widget widget-edit">Input tiles</span>: what <span class="widget widget-button">Pick
+  tiles</span> selected, **one path per row** - tile files, tile folders, the position file, or the
+  Bio-Formats files. The order does not matter, because the tiles are sorted by name. For *Grid* and
+  *Filename pattern* a single folder also works: every image in it becomes a tile. Batch protocols
+  normally use this form.
 
 ---
 
@@ -488,40 +512,43 @@ Select the image files or folders to stitch.
 
 <div class="clear-float"></div>
 
+How the selected tiles are arranged. Which settings apply depends on the
+<span class="widget widget-dropdown">Layout source</span>; the others are greyed out:
 
-How the selected tiles are laid out. Rows / Cols / Tile order apply to **Grid**; Overlap X/Y and
-**Estimate overlap** apply to **Grid** and **Filename pattern**. The **Position file** and
-**Bio-Formats metadata** sources state every position explicitly, so none of these apply to them -
-settings that do not apply are disabled rather than hidden, so the tab always shows the full
-picture. Any change rebuilds the layout and refreshes the preview immediately.
+| Setting | Grid | Filename pattern | Position file, Bio-Formats metadata |
+|---------|:----:|:----------------:|:-----------------------------------:|
+| Tile order, Rows, Cols | ✓ | | |
+| Overlap X / Y, Estimate overlap | ✓ | ✓ | |
 
-- <span class="widget widget-dropdown">Tile order</span>: the acquisition order, which defines how
-  the natural-sorted filenames map onto grid cells
-    - **Horizontal**: left→right, row by row.
-    - **Horizontal snake**: left→right, then right→left on the next row.
-    - **Vertical**: top→bottom, column by column.
-    - **Vertical snake**: top→bottom, then bottom→top on the next column.
-- <span class="widget widget-edit">Rows</span> / <span class="widget widget-edit">Cols</span>: grid
-  dimensions. `0` derives the value from the number of tiles - the closest-to-square arrangement
-  that tiles the count *exactly*, so there are no phantom holes - oriented by the *Tile order*: a
-  Horizontal order gives the wide arrangement (3 tiles → 1×3, 12 → 3×4), a Vertical order the tall
-  one (3 → 3×1, 12 → 4×3). For an intentionally incomplete grid (11 tiles of a 3×4 acquisition)
-  enter the values explicitly.
-- <span class="widget widget-edit">Overlap X</span> / <span class="widget widget-edit">Overlap Y</span>:
-  nominal overlap between adjacent tiles, in percent of tile size (0-90). While
-  <label class="widget widget-checkbox">Estimate overlap</label> is on, these are disabled and act
-  as a read-only display of the estimated values.
-- <label class="widget widget-checkbox">Estimate overlap</label>: determine the actual overlap from
-  the images before measuring (*recommended, on by default*). Sampled neighbour pairs are registered
-  by unrestricted whole-tile phase correlation with cross-correlation verification of the candidate
-  peaks; the median over all pairs gives a robust estimate of the real grid step even when some
-  pairs fail.
+A position file and Bio-Formats metadata give every tile its own position, so the overlaps follow
+from those positions and there is nothing to enter. Any change on this tab rebuilds the layout and
+redraws the preview.
+
+- <span class="widget widget-dropdown">Tile order</span>: the order in which the tiles were acquired,
+  which decides how the sorted file names fill the grid
+    - **Horizontal**: left to right, row by row.
+    - **Horizontal snake**: left to right, then right to left on the next row.
+    - **Vertical**: top to bottom, column by column.
+    - **Vertical snake**: top to bottom, then bottom to top on the next column.
+- <span class="widget widget-edit">Rows (0=auto)</span> /
+  <span class="widget widget-edit">Cols (0=auto)</span>: the size of the grid.
+    - `0` works the size out from the number of tiles: the most square grid that the tiles fill
+      completely. A *Horizontal* order gives the wide grid (12 tiles → 3×4), a *Vertical* order
+      the tall one (12 → 4×3).
+    - For a grid with missing tiles (11 tiles of a 3×4 acquisition), enter both numbers.
+- <span class="widget widget-edit">Overlap X (%)</span> /
+  <span class="widget widget-edit">Overlap Y (%)</span>: how much neighbouring tiles overlap, in
+  percent of the tile size (0-90). While <label class="widget widget-checkbox">Estimate
+  overlap</label> is ticked, these fields only show the estimated values.
+- <label class="widget widget-checkbox">Estimate overlap</label>: find the real overlap from the
+  images before measuring (*recommended, ticked by default*). MIB compares a sample of neighbouring
+  tiles and takes the typical overlap, so a few pairs that fail do not matter.
 
 !!! tip
-    With <label class="widget widget-checkbox">Estimate overlap</label> on, the entered overlap
-    barely matters - any rough guess will do. Without it, the value must be accurate to within a few
-    percent: the measurement stage tolerates tile jitter of tens of pixels around the nominal
-    placement, but not a systematically wrong overlap.
+    With <label class="widget widget-checkbox">Estimate overlap</label> ticked, any rough overlap
+    value will do. Without it, the value must be right to within a few percent: *Measure overlaps*
+    copes with tiles that are tens of pixels off, but not with an overlap that is wrong for every
+    tile.
 
 ---
 
@@ -531,122 +558,168 @@ picture. Any change rebuilds the layout and refreshes the preview immediately.
 
 <div class="clear-float"></div>
 
-How overlapping tiles are matched - and, at the bottom of the tab, the two buttons that use these
-settings: <span class="widget widget-button">Measure overlaps</span> and
-<span class="widget widget-button">Optimize positions</span>. Changing a setting here invalidates
-the existing measurements, so re-run both afterwards.
+How neighbouring tiles are matched. The settings come first; the two buttons at the bottom of the
+tab, [Measure overlaps](#measure-overlaps) and [Optimize positions](#optimize-positions), run the
+two matching steps. After changing a setting, run both steps again.
 
-- <span class="widget widget-dropdown">Transform type</span>: the geometric model solved per tile
-    - **Translation** (*default*): tiles only shift - the right model for stage-tiled acquisitions,
-      where the stage moves but does not rotate. Tiles are placed without resampling, preserving the
-      original pixel values exactly.
-    - **Rigid**: shift + rotation, no scale change.
-    - **Similarity**: shift + rotation + one uniform scale per tile.
-    - **Affine**: the full linear model - rotation, scale and shear per tile.
+**How the tiles may move**
 
-??? note "What the non-translation models imply"
-    - **Measurement**: they all need image features, so they always use the feature-based estimator;
-      the <span class="widget widget-dropdown">Registration method</span> dropdown is disabled and
-      shows *Feature-based*.
-    - **Fusion**: tiles are **resampled** (bilinear), unlike *Translation*, which copies the
-      original pixels unchanged.
-    - **3D layouts**: the transform acts **in-plane** - every slice of a Z-stack tile is warped by
-      that tile's single 2D transform, while Z stays translational.
-    - **Cost**: the richer models are not slower. The global solve is always the (linear) affine
-      one; *Rigid* and *Similarity* are projections of that result onto the smaller model.
+- <span class="widget widget-dropdown">Transform type</span>: what may change between tiles
+    - **Translation** (*default*): tiles only shift. This is right for a microscope stage, which
+      moves but does not turn. The original pixel values are kept exactly.
+    - **Rigid**: shift and rotation, no change of size.
+    - **Similarity**: shift, rotation and one size change per tile.
+    - **Affine**: shift, rotation, size change and shear per tile.
 
-- <label class="widget widget-checkbox">Allow rotation</label> *(non-translation models only)*:
-  **the single "are the tiles rotated?" switch** - it both permits per-tile rotation in the solve and
-  switches feature matching to rotation-invariant descriptors, so the two can never disagree.
-  **Off by default** - microscope stages translate but do not rotate, and with rotation locked a few
-  noisy measurements cannot inject small spurious rotations that compound across a large mosaic.
-  Leave it off for stage-tiled data even with Similarity/Affine (you still get scale/shear); tick it
-  only when the tiles are genuinely rotated against each other. With rotation off, *Rigid* is
-  equivalent to *Translation*.
-- <span class="widget widget-dropdown">Registration method</span>: how each overlap is measured
-    - **Phase correlation** (*default*): FFT phase correlation on the overlap strip. Best for the
-      normal case - small-to-moderate overlaps with modest jitter - and robust on low-contrast
-      content where feature detectors find nothing.
-    - **Feature-based**: detects and matches keypoints over the **whole tiles** and RANSAC-fits the
-      transform. Use it when the initial positions are badly wrong or unknown, where the
-      phase-correlation search (which only looks near the nominal position) misses the true offset.
-      Its weakness is feature-poor or strongly repetitive content.
-- <span class="widget widget-dropdown">Feature detector</span> *(Feature-based only)*: the same
-  eight choices as the [Alignment](dataset-alignment.md) tool (SURF, SIFT, MSER, Harris, BRISK,
-  FAST, Minimum Eigenvalue, ORB). SURF is a good default for microscopy blobs.
-- :octicons-gear-16: *(right of the detector dropdown; Feature-based only)*: tune the detector's
-  parameters, the detection **downsampling factor** (1 = full resolution; higher is faster but less
-  precise), and the RANSAC (`estgeotform2d`) trials / confidence / max-distance. It is the Alignment
-  tool's dialog minus its rotation row - here that belongs to
-  <label class="widget widget-checkbox">Allow rotation</label>.
+    ??? note "What Rigid, Similarity and Affine change"
+        - **Measuring**: they always use the *Feature-based* method, so
+          <span class="widget widget-dropdown">Registration method</span> is greyed out.
+        - **Stitching**: the tiles are **interpolated** to their new shape, so the pixel values
+          change slightly. With *Translation*, the original pixels are copied unchanged.
+        - **Z-stacks**: every slice of a tile is transformed in the same way, in XY only.
+        - **Speed**: they are not slower than *Translation*.
 
-??? note "How *Allow rotation* works"
-    Matching a rotated tile takes two things, and the one checkbox sets both: **finding** the match
-    (keypoints described either *upright* - faster and more distinctive - or *rotation-invariant*,
-    each keypoint's own orientation measured first) and **fitting** it (whether the solved transform
-    may contain a rotation). Finding comes first, which is why they are one switch: permitting a
-    rotation you cannot match would achieve nothing.
+- <label class="widget widget-checkbox">Allow rotation</label> *(Rigid, Similarity, Affine)*: tick
+  it only when the tiles are **really rotated** against each other.
+    - **Unticked** (*default*): no rotation is allowed. A microscope stage does not rotate, and a few
+      noisy measurements cannot add small false rotations that grow across a large mosaic.
+      *Similarity* still allows size changes, *Affine* size changes and shear; *Rigid* then equals
+      *Translation*.
+    - **Ticked**: rotation is allowed, and the feature matching also recognises rotated
+      structures.
 
-    Measured on a synthetic rotated pair (SURF, RANSAC inliers):
+    ??? note "Why one checkbox does both"
+        Matching a rotated tile needs two things: **finding** matching structures in rotated tiles,
+        and **allowing** the result to contain a rotation. Allowing a rotation that cannot be found
+        would achieve nothing, so one checkbox sets both.
 
-    | Rotation between tiles | 5° | 10° | 15° | 20° | 25° | 45° |
-    |---|---:|---:|---:|---:|---:|---:|
-    | Allow rotation **off** (upright) | 470 | 294 | 62 | 9 | **0** | **0** |
-    | Allow rotation **on** (invariant) | 350 | 305 | 267 | 258 | 249 | 200 |
+        Without it, the matching tolerates a few degrees of accidental tilt, but stops working at
+        about 20°. With it, tiles rotated by 45° still match.
 
-    Upright descriptors cope with a few degrees of accidental tilt on their own, so leaving the box
-    unticked is safe for ordinary stage-tiled data - but past roughly 20° they stop matching
-    altogether. Rotation-invariant matching costs some inliers at small angles (470 → 350 at 5°)
-    without hurting the fit, which is what makes coupling the two settings free.
+**How each seam is measured**
 
-    *ORB* describes keypoints with their orientation regardless, so for it the checkbox only affects
-    the solved model.
-
-!!! tip
-    Keep **Phase correlation** for tidy grid/position-file acquisitions. Switch to **Feature-based**
-    when the alignment comes out *Poor* with large residuals and you suspect the tiles are far from
-    their nominal positions.
-
-- <span class="widget widget-edit">Quality threshold</span>: minimum quality score (0-1, default
-  0.30) to accept a measurement. Increase it when wrong matches slip through (repetitive patterns);
-  decrease it for low-contrast data where valid overlaps score low.
-- <span class="widget widget-edit">Nominal position weight</span>: how strongly tiles with weak or
-  rejected measurements are pulled back toward their nominal positions (0-1, default 0.10). With `0`
-  such tiles are positioned only through their other, valid measurements.
-- <span class="widget widget-dropdown">Section alignment</span> *(Register slices ticked)*: how the
-  slices of each tile are aligned to each other
-    - **Prealigned** (*default*): each tile's stack is already aligned, so it is placed as one
-      block - for Z-stacks from a confocal or FIB-SEM, or tiles aligned beforehand.
-    - **Follow image content**: every slice is stitched and registered to the next by its pixels.
-      Right when the sample can drift between sections (FIB-SEM montages, physical serial
-      sections). Structures running obliquely through Z can make the stack lean slightly.
-    - **Trust stage positions**: every slice is stitched and stays near its tile's stage position;
-      only the stage jitter (backlash) is corrected. Right when the sample cannot move (serial
-      block-face imaging of a fixed block).
-
-    The two last ones work with *Translation* only.
-
-??? note "Drift or backlash?"
-    After *Optimize positions* the status line reports how far whole sections move over the stack,
-    and the alignment chip's tooltip compares it with what the stage jitter alone explains.
-
-    - **Within the stage jitter**: backlash - choose *Trust stage positions*.
-    - **Beyond it**: sample drift, or structures running obliquely through Z - the measurements
-      cannot tell these apart. Choose *Follow image content* if your sample can drift, *Trust stage
-      positions* if it cannot. If unsure, run both and scroll through Z: whole sections sliding
-      sideways means drift; the whole stack slowly leaning means oblique structures.
-
-- <label class="widget widget-checkbox">Sub-pixel placement</label>: refine each pairwise
-  **measurement** to sub-pixel precision with a parabolic fit to the correlation peak. Off by
-  default.
+- <span class="widget widget-dropdown">Registration method</span>: how the overlap of two tiles is
+  compared
+    - **Phase correlation** (*default*): compares the overlap bands of the two tiles directly. Best
+      for the usual case of tiles a few tens of pixels off their rough positions, and it works on
+      low-contrast images where no distinct structures are found.
+    - **Feature-based**: finds distinct structures (for example blobs and corners) in both whole
+      tiles and matches them. Use it when the rough positions are far off or unknown, because phase
+      correlation searches only near the rough position. It fails on images with few distinct
+      structures or with a strongly repeating pattern.
+- <span class="widget widget-dropdown">Feature detector</span> *(Feature-based only)*: which kind of
+  structures to look for. These are the same eight choices as in the
+  [Alignment](dataset-alignment.md) tool. SURF suits most microscopy images.
+- :octicons-gear-16: *(next to the detector; Feature-based only)*: fine-tune the detector, how much
+  the tiles are reduced in size before searching (1 = full size; larger is faster but less precise),
+  and how strictly matches are checked.
+- <label class="widget widget-checkbox">Sub-pixel placement</label>: measure each seam to a
+  fraction of a pixel. Off by default.
 
     ??? note "What it does and does not affect"
-        Despite the label, this controls the **measurement** step, not where tiles finally land.
-        *Placement* is always rounded to whole pixels: every tile gets an integer origin and the
-        discarded fraction is kept as a per-tile *sub-pixel residual* in the project file (the fuse
-        step does not resample by it yet). Enabling it therefore sharpens the shifts that feed the
-        global solve - useful when many small overlaps each carry a fraction of a pixel that
-        accumulates across a large grid.
+        - **It affects the measurement**: each seam is measured to a fraction of a pixel instead of
+          to whole pixels.
+        - **It does not affect the final placement**: tiles are still placed at whole pixels, so
+          the pixel values are not interpolated.
+        - **When it helps**: in large grids with small overlaps, where the rounding of every seam
+          adds up across the mosaic.
+
+- <span class="widget widget-edit">Quality threshold</span>: the lowest match score (0-1, default
+  0.30) at which a seam is accepted.
+    - Raise it when wrong matches get through, for example on a repeating pattern.
+    - Lower it for low-contrast images, where correct matches also score low.
+
+!!! tip "Which registration method?"
+    Keep **Phase correlation** for tidy grids and position files. Switch to **Feature-based** when
+    the result is rated *Poor* with a large solver error and you suspect that the tiles are far from
+    their rough positions.
+
+**How the positions are calculated**
+
+- <span class="widget widget-edit">Nominal position weight</span>: how strongly a tile with weak or
+  rejected seams is held at its rough position (0-1, default 0.10). With `0`, such a tile is placed
+  only by its other, accepted seams.
+- <span class="widget widget-dropdown">Section alignment</span> *(Register slices ticked)*: how the
+  slices of the tiles are aligned to each other
+    - **Prealigned** (*default*): each tile's stack is already aligned, so it is placed as one
+      block. For Z-stacks from a confocal microscope or FIB-SEM, or tiles aligned beforehand.
+    - **Follow image content**: every slice is stitched and aligned to the next by its image
+      content. Right when the sample can move between sections (FIB-SEM montages, serial sections).
+      Structures running at an angle through Z can make the stack lean slightly.
+    - **Trust stage positions**: every slice is stitched and stays near its tile's stage position;
+      only the small stage play is corrected. Right when the sample cannot move (serial block-face
+      imaging of a fixed block).
+
+    The last two work with *Translation* only.
+
+??? note "Sample drift or stage play?"
+    After *Optimize positions* the status line reports how far whole sections move through the
+    stack. The tooltip of the alignment chip compares this with what the stage play alone explains.
+
+    - **Within the stage play**: choose *Trust stage positions*.
+    - **More than that**: either the sample drifts, or structures run at an angle through Z - the
+      measurements cannot tell these apart. Choose *Follow image content* if your sample can move,
+      *Trust stage positions* if it cannot.
+    - **If unsure**, stitch with both and scroll through Z. Whole sections sliding sideways mean
+      drift; the whole stack slowly leaning means structures at an angle.
+
+### Measure overlaps
+
+<span class="widget widget-button">Measure overlaps</span> finds out how every pair of neighbouring
+tiles really overlaps. For each seam MIB:
+
+1. cuts the expected overlap out of both tiles, using their rough positions;
+2. finds the shift at which the two pieces show the same structures, with the selected
+   <span class="widget widget-dropdown">Registration method</span>;
+3. gives the seam a match score from 0 to 1. A seam that scores below
+   <span class="widget widget-edit">Quality threshold</span> is **rejected** and not used for the
+   positions.
+
+The tiles do not move yet; that is done by *Optimize positions*. The status line reports how many
+seams were measured.
+
+??? example "What Measure overlaps does"
+    ![Measure overlaps](images/stitching_measure_overlaps.svg){.on-glb}
+
+    1. Tile 2 is drawn at its rough position, a few pixels off its true position, so the structures
+       in the overlap appear twice.
+    2. The overlap is cut out of both tiles. Moving tile 2 by the measured shift makes the two
+       copies line up.
+    3. Seam 1-2 matches well and is kept. Seam 2-4 shows almost nothing that could be matched, its
+       score is below the quality threshold, and it is rejected.
+
+### Optimize positions
+
+<span class="widget widget-button">Optimize positions</span> calculates the final position of every
+tile from all the accepted seams.
+
+Each accepted seam says how far apart its two tiles should be. The measurements carry small errors,
+and around a loop of tiles they rarely add up exactly. Placing tiles one after another would pile
+these errors up across the mosaic, so MIB calculates **all positions together** instead, so that
+every seam fits as well as possible:
+
+- seams with a higher match score count more;
+- a seam that disagrees with the seams around it is outvoted;
+- a tile with no accepted seam stays near its rough position
+  (<span class="widget widget-edit">Nominal position weight</span>).
+
+The preview then shows the tiles at their solved positions, and the chip rates the result - see
+[Alignment quality](#alignment-quality).
+
+You do not always need to press this button: <span class="widget widget-button">Inspect and
+fix...</span> and <span class="widget widget-button">Stitch</span> run it when the positions are
+missing.
+
+??? example "What Optimize positions does"
+    ![Optimize positions](images/stitching_optimize_positions.svg){.on-glb}
+
+    Think of every accepted seam as a spring between two tiles.
+
+    1. Each spring wants its two tiles at the measured distance. One seam (red) disagrees with the
+       others around it. Tile 6 has no accepted seam.
+    2. All tiles move at once until the springs are as relaxed as possible. The red seam is
+       outvoted by the loops around it. Tile 6 is held at its rough position by a weak spring of its
+       own.
 
 ---
 
@@ -656,128 +729,123 @@ the existing measurements, so re-run both afterwards.
 
 <div class="clear-float"></div>
 
-Below the tabs and visible whichever tab is open: the **layout preview** on the left, the output and
-project settings on the right, and two readouts underneath - the **status line**, saying how far
-through the pipeline you are, and the [alignment-quality chip](#alignment-quality).
+Below the tabs, whichever tab is open: the **layout preview** on the left, the output and project
+settings on the right, and under them the **status line** (how far you are through the steps) and
+the [alignment-quality chip](#alignment-quality).
 
-??? tip "Edit layout: rough placement by hand"
-    Ticking <label class="widget widget-checkbox">Edit layout</label> turns each tile in the preview
-    into a draggable rectangle (fixed size, position only). Every move writes that tile's new
-    nominal position and clears the previous measurements, so the next *Measure overlaps* /
-    *Optimize positions* start from the corrected layout. Untick to return to the static view, which
-    shows the **solved** positions whenever a solve exists (the title states which).
+??? tip "Edit layout: move tiles by hand"
+    Tick <label class="widget widget-checkbox">Edit layout</label> to drag tiles in the preview.
+    Moving a tile changes its rough position and clears the earlier measurements, so the next
+    *Measure overlaps* and *Optimize positions* start from your corrected layout. Untick it to
+    return to the normal preview, which shows the **solved** positions once they exist (the title
+    says which positions are shown).
 
-- <span class="widget widget-dropdown">Blend mode</span> - how pixels are combined where tiles
-  overlap - see [Blend modes](#blend-modes).
-- <span class="widget widget-dropdown">Intensity correction</span> - even out tile brightness
-  *before* anything reads a pixel - see [Intensity correction](#intensity-correction).
-- <span class="widget widget-dropdown">Canvas color</span> - what pixels no tile covers are filled
-  with - see [Canvas color](#canvas-color).
-- <span class="widget widget-dropdown">Output mode</span>:
-    - **In memory**: assembled in RAM and replaces the current dataset. For mosaics that comfortably
-      fit into memory.
-    - **OME-Zarr3 (BigData)**: streamed chunk-by-chunk to an OME-Zarr v3 file and opened as a
-      BigData dataset. For mosaics of any size.
-    - **Image files**: written as ordinary TIF / PNG / Amira files - see
-      [Image file output](#image-file-output). For results that must be read by software that does
-      not know OME-Zarr.
-- <span class="widget widget-edit">Output path</span> - destination of the OME-Zarr3 store or the
-  image files. Enabled in both disk-writing modes, ignored by **In memory**. Press the browse button
-  beside it to choose the path - in **Image files** mode that dialog is also where the format is
-  picked.
+- <span class="widget widget-dropdown">Blend mode</span> - how the pixels of overlapping tiles are
+  combined - see [Blend modes](#blend-modes).
+- <span class="widget widget-dropdown">Intensity correction</span> - even out the brightness of the
+  tiles - see [Intensity correction](#intensity-correction).
+- <span class="widget widget-dropdown">Canvas color</span> - the colour of areas that no tile
+  covers - see [Canvas color](#canvas-color).
+- <span class="widget widget-dropdown">Output mode</span>: where the mosaic goes
+    - **In memory**: built in memory and replaces the current dataset. For mosaics that easily fit
+      into memory.
+    - **OME-Zarr3 (BigData)**: written piece by piece to an OME-Zarr file and opened as a BigData
+      dataset. For mosaics of any size.
+    - **Image files**: saved as ordinary TIF, PNG or Amira files - see
+      [Image file output](#image-file-output). For software that cannot read OME-Zarr.
+- <span class="widget widget-edit">Output path</span> - where the OME-Zarr file or the image files
+  are written; not used by **In memory**. Press the browse button next to it to choose the path. In
+  **Image files** mode the same dialog also sets the file format.
 - <label class="widget widget-checkbox">Save project JSON</label> - after stitching, save a
-  [project sidecar](#project-files) next to the input tiles.
+  [project file](#project-files) next to the input tiles.
 
-??? info "What the stitched dataset is called, and what it measures in"
-    The dataset is named after what it was built from, with a `_stitch` suffix and a `.tif`
-    extension - `Cell1.mrc.mdoc` becomes `Cell1_stitch.tif`, and a grid of tiles is named after its
-    first tile. The name points at the **source folder**, so
-    <span class="widget widget-button">Save as</span> opens beside the tiles rather than wherever
-    MATLAB's working folder happens to be.
-
-    The **pixel size** is carried over whenever the layout source records one - a SerialEM `.mdoc`
-    (`PixelSpacing`), a Fibics Atlas `.ve-mif`, or Bio-Formats metadata. Sources that are only a
-    folder of images (Grid, Filename pattern, MIB position file) have nothing to read and get the
-    default 1 µm; set it afterwards with [Dataset → Parameters](index.md). A montage is a single
-    section and none of these formats state a thickness, so the Z size is set to the in-plane size
-    rather than invented.
+??? info "Name and pixel size of the stitched dataset"
+    - **Name**: the dataset is named after its source with `_stitch` added, for example
+      `Cell1.mrc.mdoc` becomes `Cell1_stitch.tif`. A grid of tiles is named after its first tile, a
+      mosaic from a Maps project after the chosen tile set or group. The dataset belongs to the
+      **source folder**, so <span class="widget widget-button">Save as</span> opens there.
+    - **Pixel size**: taken from the source when the source stores one - a SerialEM `.mdoc`, a Fibics
+      Atlas `.ve-mif`, a Maps project, or Bio-Formats metadata. Grid, Filename pattern and TrakEM2
+      position files have no pixel size, so the mosaic gets 1 µm; set the real value afterwards in
+      [Dataset → Parameters](index.md).
+    - **Z size**: none of these formats stores a section thickness, so the Z size is set equal to
+      the pixel size in X and Y (Maps stacks use the section thickness you enter).
 
 ??? info "Pyramid settings dialog (OME-Zarr3 only)"
-    Pressing <span class="widget widget-button">Stitch</span> in **OME-Zarr3 (BigData)** mode shows
-    the same **Export to Zarr3** dialog as the standard dataset→OME-Zarr export, so the streamed
-    mosaic is written as a proper multi-resolution pyramid: **pyramid levels** (`0` = auto: add
-    levels while `min(Y,X)/2 ≥ 256 px`, up to 8), **chunk size** and **shard factors** `[Y, X, Z]`,
-    **compression** (`zstd` / `gzip` / `none`) and its level, and the **downsampling** method and strategy
-    (`XY only`, or `Anisotropy-preserving` for anisotropic 3D stacks).
+    In **OME-Zarr3 (BigData)** mode, <span class="widget widget-button">Stitch</span> first shows the
+    **Export to Zarr3** dialog, so the mosaic is written with several resolution levels (a pyramid)
+    for fast viewing:
 
-    Defaults are seeded from the mosaic's dimensions and voxel size, and the choice is remembered
-    for the current output path, so re-fusing after a
-    [Stitching Inspector](dataset-stitch-inspector.md) fix reuses it. Batch runs skip the dialog.
+    - **pyramid levels** - `0` adds levels automatically, up to 8;
+    - **chunk size** and **shard factors** - how the file is divided into pieces;
+    - **compression** (`zstd`, `gzip` or `none`) and its level;
+    - the **downsampling** method, and `XY only` or `Anisotropy-preserving` for 3D stacks with a
+      thicker Z step.
+
+    The suggested values come from the size of the mosaic. Your choice is remembered for the output
+    path, so stitching again after a fix in the [Stitching Inspector](dataset-stitch-inspector.md)
+    reuses it. Batch runs skip the dialog.
 
 ### Blend modes
 
-How pixel values are combined where tiles overlap. This is the **last** step, and it only decides how
-the overlap is mixed - it can neither improve a bad alignment nor even out uneven illumination.
+How pixel values are combined where tiles overlap. Blending is the **last** step: it cannot improve a
+bad alignment or even out uneven brightness.
 
 | Mode | What it does | Use it when |
 |------|--------------|-------------|
-| **Overwrite** *(default)* | The last tile written wins; no mixing at all. With **Re-exposure damage** correction, the tile imaged first wins. Either can be changed per tile in the [seam inspector](dataset-stitch-inspector.md#tile-order). | **Almost always.** It is the only mode that keeps the overlap as sharp as the tiles themselves - see below - and every misalignment stays visible as a hard broken edge. The price is that the changeover may show as a line. |
-| **Feather** | Weighted average, each tile's weight fading to zero at its own border, so one tile takes over gradually. | A seam **line** bothers you more than a soft band does - typically when tile brightness still disagrees. It is the only mode that spreads a residual brightness step out instead of drawing it. |
-| **Average** | Plain mean of every tile covering the pixel. | You want the overlap's noise averaged down and the tiles already match in brightness. Costs the same sharpness Feather does, and any brightness step shows as a hard line at the overlap *edges* rather than being spread out. |
-| **Max** | The brightest tile wins. | Dark artefacts sit in one tile only - a shadow, a beam-damaged corner, debris. |
-| **Min** | The darkest tile wins. | The mirror case: bright artefacts in one tile only - a hot spot, a reflection, a charged patch. |
+| **Overwrite** *(default)* | The tile written last covers the others; nothing is mixed. With **Re-exposure damage** correction, the tile imaged first is on top. The order can be changed per tile in the [Stitching Inspector](dataset-stitch-inspector.md#tile-order). | **Almost always.** It is the only mode that keeps the overlap as sharp as the tiles themselves, and every misalignment stays visible. The change from one tile to the next may show as a line. |
+| **Feather** | Mixes the tiles across the overlap, so one tile fades into the next. | A seam **line** bothers you more than a soft band, usually when the tiles still differ in brightness. |
+| **Average** | Takes the mean of all tiles covering the pixel. | You want less noise in the overlaps and the tiles already match in brightness. It costs sharpness like Feather. |
+| **Max** | The brightest tile wins. | Dark artefacts are in one tile only: a shadow, a damaged corner, debris. |
+| **Min** | The darkest tile wins. | Bright artefacts are in one tile only: a hot spot, a reflection, a charged patch. |
 
 ??? tip "Why Overwrite is the default"
-    **Because averaging the overlap costs resolution exactly where the optics are already worst.**
+    **Mixing the overlap costs sharpness exactly where the image is already least sharp.**
 
-    Image quality falls off towards the edge of the field: spherical aberration and field curvature
-    leave the periphery of every tile softer than its centre. A seam is built from precisely those
-    two peripheries. Any mode that mixes - **Feather**, **Average** - therefore averages two
-    already-degraded versions of the same structure, and whatever sub-pixel misregistration remains
-    between them softens it further. What you see is a blurred band the full width of the overlap,
-    repeated at every seam.
+    - Every tile is less sharp at its edges than in its centre, because of the optics.
+    - A seam is made of the edges of two tiles. *Feather* and *Average* mix these two less sharp
+      copies, and any small misalignment between them blurs the result further. The result is a
+      blurred band along every seam.
+    - *Overwrite* takes the pixels of one tile only, so the overlap stays as sharp as that tile.
+    - Mixing also hides a misalignment, which you want to see while you judge the stitch.
 
-    **Overwrite** takes one tile's pixels outright. Nothing is averaged, so the overlap keeps the
-    sharpness that tile had; the cost is that the changeover from one tile to the next can show as a
-    line.
-
-    A second reason to start here: mixing also *softens a misalignment*, the one thing that has to
-    stay visible while you are still judging whether the stitch worked.
-
-    If a seam line does show, treat it as a brightness problem before reaching for **Feather** -
-    [Intensity correction](#intensity-correction) removes the cause, whereas Feather only smears it
-    across the overlap and takes the sharpness with it.
+    If a seam line shows, fix the brightness first with
+    [Intensity correction](#intensity-correction). *Feather* only spreads the brightness step out,
+    and takes sharpness with it.
 
 ??? warning "Blending hides a brightness step; it does not remove it"
-    If neighbouring tiles genuinely disagree in brightness, **Feather** spreads that disagreement
-    over the width of the overlap instead of leaving a line - fainter, but still there, and now a
-    gradient across real image content. Fix the cause with
-    [Intensity correction](#intensity-correction) first.
+    If neighbouring tiles differ in brightness, **Feather** spreads the difference across the
+    overlap instead of drawing a line. It is fainter, but still there, now as a gradient across the
+    specimen. Fix the cause with [Intensity correction](#intensity-correction) first.
 
-??? note "Max and Min need a background, not just a bright/dark rule"
-    Both compare only the tiles that actually cover a pixel; empty canvas never wins. Without that,
-    a zero background would beat every real value under **Min**.
+??? note "Max and Min ignore empty areas"
+    Both compare only the tiles that cover a pixel, so the empty background never wins. Otherwise a
+    black background would win every pixel under **Min**.
 
 ### Intensity correction
 
-Blending hides a seam; it cannot remove one. This dropdown fixes the cause instead.
+Blending hides a seam; it cannot remove one. This dropdown fixes the cause: tiles that differ in
+brightness.
 
-- **None** *(default)* - use the pixels as they are. Costs nothing.
-- **Flat-field (shared)** - estimate one illumination field by averaging all the tiles, and divide
-  it out. Fast and simple, but see the caveat below.
-- **Flat-field (overlap-solved)** - estimate the same kind of field, but fit it to the
-  **disagreement where tiles overlap** rather than to their average. **Use this one if seams still
+- **None** *(default)* - use the pixels as they are.
+- **Flat-field (shared)** - find one shading pattern from the average of all tiles, and remove it
+  from each tile. Fast and simple, but see the caveat below.
+- **Flat-field (overlap-solved)** - find the same kind of shading pattern, but from where the tiles
+  **disagree in their overlaps** rather than from their average. **Use this one if seams still
   show.**
-- **Match tile means** - scale each tile so they all share one mean. For a **detector or stain that
-  drifts** over a long acquisition, where the tiles really do differ by a flat factor. It does *not*
-  fix uneven illumination.
+- **Match tile means** - scale each tile so that all tiles have the same mean brightness. For a
+  **detector or staining that drifts** during a long acquisition. It does *not* fix uneven
+  illumination within a tile.
 - **Re-exposure damage** - for **beam-sensitive samples**, where an area imaged a second time comes
   out darker. Removes that darkening from the tile acquired later, including the darker line just
-  past the earlier tile's edge.
+  past the edge of the earlier tile.
 
-The correction is applied wherever the tool reads a tile, so the seams are measured, scored and
-fused on the same pixels - the alignment rating always describes the mosaic you actually get. It is
-computed once and reused for the rest of the run.
+The correction is used everywhere the tool reads a tile, so the seams are measured, rated and
+stitched on the same corrected pixels.
+
+Correcting brightens the dimmer parts of each tile. When that would turn pixels white, the whole
+mosaic comes out slightly darker instead, so no detail is lost. This does not apply to
+**Re-exposure damage**.
 
 ??? example "Examples of intensity correction"
 
@@ -797,163 +865,144 @@ computed once and reused for the rest of the run.
     <div class="clear-float"></div>
 
     ??? tip "Recognising re-exposure damage"
-        The tile acquired second shows a **darker band exactly as wide as the overlap**, often with an
-        even darker line just beyond it, and grid corners imaged three or four times are darkest of all.
-        The tile acquired first looks normal in the same place. The flat-field methods cannot remove
-        this: it is a sharp-edged patch in one tile, not shading shared by all of them.
-    
+        - The tile acquired second shows a **darker band exactly as wide as the overlap**, often
+          with an even darker line just beyond it. Corners imaged three or four times are darkest.
+        - The tile acquired first looks normal in the same place.
+        - The flat-field methods cannot remove this: it is a sharp-edged patch in one tile, not
+          shading shared by all tiles.
+
         Choose **Re-exposure damage**. MIB works out from the images which tile of each overlap was
-        imaged second, so the acquisition order does not need to be entered. The correction is placed
-        at the solved positions: <span class="widget widget-button">Measure overlaps</span> still sees
-        the raw pixels, and the seams are rated and fused on corrected ones. If no overlap is darker on
-        one side, the tiles are left unchanged.
-    
-        Keep <span class="widget widget-dropdown">Blend mode</span> = **Overwrite**. With this correction
-        it puts the tile imaged **first** on top, so every overlap shows the undamaged copy of the
-        specimen; the [seam inspector](dataset-stitch-inspector.md#tile-order) can change that per tile. The correction evens out the brightness of the damaged copy, but it cannot restore
-        detail the beam destroyed. Only the darker line just past the edge is taken from the damaged
-        tile, because no other tile covers it.
-    
+        imaged second, so the acquisition order does not need to be entered. If no overlap is
+        darker on one side, the tiles are left unchanged.
 
-??? note "The mosaic is levelled as well as the tiles"
-    Matching every seam does not by itself make a montage evenly lit. Once each tile's internal
-    gradient is divided out, whatever remains between whole tiles turns the mosaic into a smooth
-    **staircase** - and the eye reads a gradual gradient as "unevenly lit" far more readily than the
-    repeating sawtooth it replaced. Across three TEM montages, correcting the tiles alone made the
-    overall ramp *worse* than doing nothing:
+        Keep <span class="widget widget-dropdown">Blend mode</span> = **Overwrite**. With this
+        correction it puts the tile imaged **first** on top, so every overlap shows the undamaged
+        copy of the specimen; the [Stitching Inspector](dataset-stitch-inspector.md#tile-order) can
+        change that per tile. The correction evens out the brightness of the damaged copy, but it
+        cannot restore detail the beam destroyed.
 
-    | montage | uncorrected | tiles corrected | + levelled |
-    |---|---|---|---|
-    | A | +4.9 % | **+9.2 %** | +0.5 % |
-    | B | +0.5 % | +3.2 % | +0.3 % |
-    | C | +2.3 % | +4.4 % | +0.1 % |
+??? note "The whole mosaic is evened out, not only the tiles"
+    Matching every seam does not by itself make the whole mosaic evenly lit: what remains between
+    whole tiles can add up to a slow brightness gradient from one side of the mosaic to the other.
+    **Flat-field (overlap-solved)** therefore also removes such a gradient. This does not change any
+    seam.
 
-    So **Flat-field (overlap-solved)** finishes by flattening the mosaic's overall brightness plane.
-    This is free: it uses the one direction seam measurements genuinely cannot see, so the seam
-    residual is unchanged to the last digit. A *genuine* broad trend across the specimen is levelled
-    too - nothing can distinguish the two, and a montage shading from one side to the other reads as
-    an artefact either way.
+    A *real* gradient across the specimen is removed too, because nothing can tell the two apart.
 
 ??? failure "If you see a grid of darker bands along the seams"
-    That is the tile *centres* being brightened too much, not the seams being darkened - the
-    signature of an illumination field allowed to bend where nothing measures it. MIB guards against
-    this and will refuse rather than produce it, so if you still see it on some dataset, report it.
+    The tile *centres* are brightened too much, rather than the seams being darkened. MIB checks for
+    this and refuses such a correction, so if you still see it on a dataset, please report it.
 
-??? failure "If one side of the montage is darker than the other"
+??? failure "If one side of the mosaic is darker than the other"
     Check the seams first, with <span class="widget widget-dropdown">Blend mode</span> =
-    **Overwrite** (the default), which draws every seam as a hard edge with nothing smoothing it. If
-    the individual seams are clean and only the *overall* brightness drifts, that is the mosaic
-    plane and **Flat-field (overlap-solved)** removes it. If the seams themselves still step, the
-    correction has not taken - try that method if you were on another one.
+    **Overwrite** (the default), which shows every seam as a hard edge.
+
+    - If the seams are clean and only the *overall* brightness changes across the mosaic, choose
+      **Flat-field (overlap-solved)**: it removes that gradient.
+    - If the seams themselves still show steps, the correction has not worked; try
+      **Flat-field (overlap-solved)** if you used another method.
 
 ### Canvas color
 
-Tiles never fill the output rectangle exactly: the solve moves each of them a few pixels, so the
-outer tiles end up staggered and the mosaic carries a **ragged frame** of uncovered pixels. This
-dropdown decides what colour that frame is:
+Tiles never fill the output rectangle exactly. The tiles move a few pixels during
+*Optimize positions*, so the outer tiles do not line up and the mosaic gets a **ragged frame** of
+uncovered pixels. This dropdown sets the colour of that frame:
 
-- **white** *(default)*: the highest intensity the image class can hold (255 for 8-bit, 65535 for
-  16-bit). On transmission EM an empty field *is* bright, so this reads as more empty resin rather
-  than a black border drawn around the specimen.
-- **black**: zero, the usual background for fluorescence and other light microscopy.
+- **white** *(default)*: the brightest value the image can hold (255 for 8-bit, 65535 for 16-bit).
+  In transmission EM an empty area *is* bright, so the frame looks like more empty resin rather than
+  a black border around the specimen.
+- **black**: zero, the usual background in fluorescence and other light microscopy.
 
-The colour also fills any gap *inside* the mosaic - a tile that failed to load, or a deliberately
-incomplete acquisition.
+The same colour also fills any gap *inside* the mosaic, such as a tile that failed to load.
 
 ??? tip "Or remove the frame instead of colouring it"
     <label class="widget widget-checkbox">Autocrop</label> in the [action strip](#action-strip) cuts
-    the frame off altogether. Interior gaps stay whatever colour is chosen here, so the two settings
-    are not alternatives.
+    the frame off. Gaps inside the mosaic keep the colour chosen here, so you may need both settings.
 
 ### Image file output
 
-With <span class="widget widget-dropdown">Output mode</span> = **Image files** the mosaic is written
-to disk and **not** opened in MIB - unlike the other two modes, the current dataset is left alone.
-Press the browse button beside <span class="widget widget-edit">Output path</span> and pick both the
-destination and the format in one dialog.
+With <span class="widget widget-dropdown">Output mode</span> = **Image files** the mosaic is saved to
+disk and **not** opened in MIB; the current dataset stays as it is. Press the browse button next to
+<span class="widget widget-edit">Output path</span> to choose both the location and the format.
 
-| Format | Writes | Memory |
+| Format | Writes | Memory needed |
 |---|---|---|
-| `TIF format uncompressed, 2D sequence (*.tif)` | one numbered `.tif` per slice; the format everything reads, and the fastest to write | one slice at a time |
-| `TIF format LZW compression, 2D sequence (*.tif)` | the same pixels losslessly compressed; slower to write | one slice at a time |
-| `Portable Network Graphics, 2D sequence (*.png)` | one numbered `.png` per slice; lossless, and the most reliably compressed | one slice at a time |
-| `Amira Mesh binary, 2D sequence (*.am)` | one numbered `.am` per slice | whole mosaic |
-| `Amira Mesh binary, 3D stack (*.am)` | the whole mosaic in a single `.am` | whole mosaic |
+| `TIF format uncompressed, 2D sequence (*.tif)` | one numbered `.tif` per slice; readable by any software and the fastest to write | one slice at a time |
+| `TIF format LZW compression, 2D sequence (*.tif)` | the same pixels, compressed without loss; slower to write | one slice at a time |
+| `Portable Network Graphics, 2D sequence (*.png)` | one numbered `.png` per slice, compressed without loss | one slice at a time |
+| `Amira Mesh binary, 2D sequence (*.am)` | one numbered `.am` per slice | the whole mosaic |
+| `Amira Mesh binary, 3D stack (*.am)` | the whole mosaic in a single `.am` | the whole mosaic |
 
-A 2D sequence is numbered from the name you chose - `mosaic.tif` becomes `mosaic_001.tif`,
-`mosaic_002.tif`, … - zero-padded to as many digits as the slice count needs, so the files sort in
-Z order in any file browser. A single-slice mosaic gets no number.
+A 2D sequence is numbered from the name you chose: `mosaic.tif` becomes `mosaic_001.tif`,
+`mosaic_002.tif`, …, so the files sort in Z order in any file browser.
 
-??? info "Voxel size in the written files"
-    The pixel size follows the same rules as the in-memory mosaic: it comes from the layout source
-    when that source records one, and defaults to 1 µm otherwise. TIF and PNG carry it as the
-    resolution tag; every format also repeats it as the physical bounding box (TIFF
-    `ImageDescription`, Amira header), which is what MIB reads back on load.
+??? info "Pixel size in the saved files"
+    The pixel size is the same as for a mosaic opened in memory: taken from the source when the
+    source stores one, otherwise 1 µm. MIB reads it back when the files are opened.
 
-    **No voxel-size dialog is shown before writing** - unlike
-    <span class="widget widget-button">Save as</span>, which asks you to confirm it. Check the pixel
-    size before pressing <span class="widget widget-button">Stitch</span>.
+    **No pixel size dialog is shown before saving**, unlike
+    <span class="widget widget-button">Save as</span>. Check the pixel size before pressing
+    <span class="widget widget-button">Stitch</span>.
 
 ??? tip "LZW does not always make the files smaller"
-    LZW is lossless and shrinks typical EM data well, because a montage is largely smooth. It
-    **expands** a high-noise image, though, by a few percent. If the mosaic is noisy and size
-    matters, use the PNG sequence.
+    LZW shrinks most EM images well, because they are largely smooth. A very noisy image, however,
+    becomes a few percent **larger**. For a noisy mosaic, use the PNG sequence when size matters.
 
-??? warning "The two Amira formats need the whole mosaic in RAM"
-    Only the TIF and PNG sequences are written slice by slice; both Amira options assemble the
-    complete mosaic first, so they cost as much memory as **In memory**. For a mosaic that does not
-    fit, use a TIF or PNG sequence, or **OME-Zarr3 (BigData)**.
+??? warning "The two Amira formats need the whole mosaic in memory"
+    Only the TIF and PNG sequences are written slice by slice. Both Amira formats build the complete
+    mosaic first, so they need as much memory as **In memory**. For a mosaic that does not fit, use a
+    TIF or PNG sequence, or **OME-Zarr3 (BigData)**.
 
 
 ---
 
 ## Project files
 
-The complete stitching state - tile list, nominal and optimized positions, all pairwise measurements
-with quality scores - together with **every setting of the dialog** can be saved to a
-`*.mibstitch.json` sidecar with <span class="widget widget-button">Save project</span> and restored
-with <span class="widget widget-button">Load project</span>. This makes a stitch reproducible and
-lets you re-fuse the same layout with different blend or output settings without re-measuring. The
-same sidecar is written automatically after every <span class="widget widget-button">Stitch</span>
-while <label class="widget widget-checkbox">Save project JSON</label> is ticked, so a finished
-mosaic always records the parameters it was produced with.
+A project file (`*.mibstitch.json`) stores the complete stitching state - the tile list, the rough
+and solved positions, all seam measurements with their scores - and **every setting of the
+window**.
 
-Because the file holds two independent things, <span class="widget widget-button">Load project</span>
-asks which you want:
+- <span class="widget widget-button">Save project</span> writes it;
+  <span class="widget widget-button">Load project</span> reads it back.
+- While <label class="widget widget-checkbox">Save project JSON</label> is ticked, it is also written
+  after every <span class="widget widget-button">Stitch</span>, so every mosaic records how it was
+  made.
+- With it, you can stitch the same tiles again with other blending or output settings, without
+  measuring again.
 
-- **Restore everything**: tiles, seam measurements and solved positions come back from the file
-  *and* every widget is reset to the saved values, reproducing the dialog exactly. Use it to
-  re-open, inspect or re-fuse a mosaic.
-- **Settings only**: the saved parameters (layout source, grid and overlap, transform model,
-  registration method and its feature settings, blend and output mode) are applied to the tiles
-  selected **here** - the current <span class="widget widget-edit">Input tiles</span> and
-  <span class="widget widget-edit">Output path</span> are kept - and the layout is rebuilt from
-  them. The tiles, measurements and positions in the file are ignored. Use it to stitch a new
-  acquisition exactly like a previous one.
+<span class="widget widget-button">Load project</span> asks what to restore:
+
+- **Restore everything**: the tiles, seam measurements and solved positions, and all settings of
+  the window. Use it to reopen, inspect or re-stitch a mosaic.
+- **Settings only**: only the settings (layout source, grid and overlap, transform, registration,
+  blending and output mode), applied to the tiles selected **now**. The current
+  <span class="widget widget-edit">Input tiles</span> and
+  <span class="widget widget-edit">Output path</span> are kept. Use it to stitch a new acquisition
+  exactly like an earlier one.
 
 !!! note
-    Project files written before this option existed carry no settings block and load their state
-    directly, without asking. In *Settings only* mode, if the saved layout source does not fit the
-    currently selected input (a *Position file* project applied to a folder of tiles, say), the
-    status line asks you to re-select the input instead of reporting an error.
+    Project files from older versions contain no settings and are loaded without the question. In
+    *Settings only* mode, when the saved layout source does not fit the selected input (for example
+    a *Position file* project applied to a folder of tiles), the status line asks you to select the
+    input again.
 
 ### Settings are remembered within the session
 
-Closing the window records its parameters, and opening it again starts from them - the
-<span class="widget widget-dropdown">Layout source</span>, grid and overlap, transform and
-registration settings, blend, intensity correction, canvas and output mode, and the feature-detector
-tuning behind <span class="widget widget-button">Settings...</span>. Stitching a second mosaic from
-the same acquisition therefore begins where the first one left off.
+When you close the window, its settings are remembered, and the next time it opens it starts from
+them: the <span class="widget widget-dropdown">Layout source</span>, grid and overlap, transform and
+registration settings, blending, intensity correction, canvas colour, output mode and the feature
+detector settings. A second mosaic from the same acquisition therefore starts where the first one
+ended.
 
-Two things are deliberately **not** carried over: the selected
-<span class="widget widget-edit">Input tiles</span>, which belong to the job just finished, and the
-<span class="widget widget-edit">Output path</span>, so that pressing
-<span class="widget widget-button">Stitch</span> cannot overwrite the mosaic already written there.
+Two things are **not** remembered:
 
-This lasts for the MATLAB session only. To carry settings further - to another session, another
-computer, or a colleague - save a project and load it with *Settings only*. Batch protocols are
-unaffected in both directions: they state their own parameters in full, and running one does not
-change what the dialog opens with.
+- the <span class="widget widget-edit">Input tiles</span>, which belong to the finished job;
+- the <span class="widget widget-edit">Output path</span>, so that
+  <span class="widget widget-button">Stitch</span> cannot overwrite the mosaic already saved there.
+
+This lasts until MATLAB is closed. To keep settings longer - for another session, another computer
+or a colleague - save a project and load it with *Settings only*. Batch protocols are not affected:
+they contain all their own settings, and running one does not change the window's settings.
 
 ---
 
@@ -963,70 +1012,65 @@ change what the dialog opens with.
 
 <div class="clear-float"></div>
 
-- <span class="widget widget-button">Help</span> - access this page
-- <span class="widget widget-button">Inspect & fix</span> - correct stiching quality tile-by-tile; the
-  [Stitching Inspector](dataset-stitch-inspector.md)
-- <label class="widget widget-checkbox">Autocrop</label> - *off by default*. Trims the ragged frame
-  of uncovered pixels off the fused mosaic, cropping it to the **largest rectangle that tiles cover
-  on every output slice**. The output is correspondingly smaller than the canvas the preview shows.
-  Leave it off to keep the full canvas, framed in the chosen
+- <span class="widget widget-button">Help</span> - open this page.
+- <span class="widget widget-button">Inspect and fix...</span> - review the seams and correct bad
+  ones in the [Stitching Inspector](dataset-stitch-inspector.md). Available once the seams are
+  measured; runs *Optimize positions* first when the positions are not calculated yet.
+- <label class="widget widget-checkbox">Autocrop</label> - *off by default*. Cuts off the ragged
+  frame of uncovered pixels: the mosaic is cropped to the **largest rectangle that the tiles cover
+  on every slice**. Leave it off to keep the full mosaic, framed in the chosen
   [canvas color](#canvas-color).
 
 ??? note "Autocrop removes the frame, not the holes"
-    It trims only the **edges**. A gap *inside* the mosaic - a tile that failed to load, or a
-    deliberately incomplete acquisition - is still uncovered and still shows the
-    [canvas color](#canvas-color). That is also why the crop can come out much smaller than expected
-    on a layout with a hole in it: the kept rectangle has to route around the hole.
+    Autocrop trims only the **edges**. A gap *inside* the mosaic, such as a tile that failed to load,
+    still shows the [canvas color](#canvas-color). A gap is also why the crop can come out much
+    smaller than expected: the kept rectangle has to avoid it.
 
 ??? tip "Autocrop and 3D"
-    The crop is in-plane only, and the rectangle must be covered on **every** slice - a stack whose
-    layers are jittered against each other therefore crops to their common area. The number of
-    slices is never changed: silently dropping end slices would change the depth of the stack you
-    asked for.
+    The crop is in XY only, and the rectangle must be covered on **every** slice. A stack whose
+    layers are shifted against each other is therefore cropped to their common area. The number of
+    slices never changes.
 
-- <span class="widget widget-button">Stitch</span> - press to stitch the mosaic.
+- <span class="widget widget-button">Stitch</span> - build the mosaic.
 
-??? note "What Stitch does when pressed without running the earlier steps by hand"
-    <span class="widget widget-button">Stitch</span> does not require *Preview layout*, *Measure
-    overlaps* or *Optimize positions* to have been pressed first - it runs whatever stage of the
-    [pipeline](#the-stitching-pipeline) is not already done, in order:
+??? note "What Stitch does when the earlier steps were not run"
+    <span class="widget widget-button">Stitch</span> runs every step that is not done yet, in this
+    order:
 
-    1. If the [Stitching Inspector](dataset-stitch-inspector.md) is open with a fix awaiting its global
-       re-solve, that re-solve runs first, so the mosaic is never fused from stale positions.
-    2. **Build layout** from the current <span class="widget widget-dropdown">Layout source</span>.
-    3. If <label class="widget widget-checkbox">Estimate overlap</label> is ticked, measure the true
-       grid overlap and rebuild the layout from it.
-    4. **Measure overlaps** for every neighbouring pair. Skipped when the seams are already known -
-       measured earlier, restored from a project, or imported from an
-       [Atlas mosaic](#fibics-atlas-mosaics) or [SerialEM montage](#serialem-montages).
-    5. **Optimize positions** - the global solve. Skipped when the positions are already known, so
-       an imported placement is fused exactly as it stands.
-    6. **Plan canvas** - the output mosaic size and origin.
-    7. Refresh the layout preview at the solved positions, so the final arrangement is always
-       visible once *Stitch* is done, even if every earlier step was skipped.
-    8. **Fuse** with the selected <span class="widget widget-dropdown">Blend mode</span> and open
-       the result as a new dataset (or a BigData dataset for OME-Zarr3). **Image files** output only
-       writes the files - nothing is opened and the current dataset is untouched.
-    9. Save the `*.mibstitch.json` sidecar, if
-       <label class="widget widget-checkbox">Save project JSON</label> is ticked.
+    1. If the [Stitching Inspector](dataset-stitch-inspector.md) holds a fix that is not applied yet,
+       the positions are recalculated first.
+    2. **Build the layout** from the selected <span class="widget widget-dropdown">Layout
+       source</span>.
+    3. If <label class="widget widget-checkbox">Estimate overlap</label> is ticked, find the real
+       overlap and rebuild the layout with it.
+    4. **Measure overlaps** - skipped when the seams are already known: measured earlier, loaded
+       from a project, or imported from an [Atlas mosaic](#fibics-atlas-mosaics),
+       [SerialEM montage](#serialem-montages) or [Maps project](#thermo-fisher-maps-projects).
+    5. **Optimize positions** - skipped when the positions are already known, so an imported stitch
+       is used exactly as it is.
+    6. Work out the size of the mosaic.
+    7. Redraw the preview at the solved positions.
+    8. **Build the mosaic** with the selected <span class="widget widget-dropdown">Blend
+       mode</span> and open it as a new dataset (a BigData dataset for OME-Zarr3). With **Image
+       files** output, the files are only saved; nothing is opened.
+    9. Save the project file, if <label class="widget widget-checkbox">Save project JSON</label> is
+       ticked.
 
-    The preview refresh (step 7) comes **after** the measure-and-solve work, so it confirms what was
-    fused rather than letting you catch a problem cheaply beforehand. For an unfamiliar acquisition,
-    press <span class="widget widget-button">Preview layout</span> yourself first: it only draws
-    rectangles from the nominal layout, so a wrong grid size, tile order or overlap is visible
-    before any heavy work runs.
+    The preview is redrawn only after the long calculations. For a new kind of acquisition, press
+    <span class="widget widget-button">Preview layout</span> yourself first: it only draws the
+    rough positions, so a wrong grid size, tile order or overlap shows before any long calculation
+    starts.
 
-- <span class="widget widget-button">Close</span> - close the stitching dialog
+- <span class="widget widget-button">Close</span> - close the window.
 
 
 ---
 
 ## Batch mode
 
-The tool is compatible with the [Batch processing](../home/home-batchprocessing.md) tool
-(*Ribbon → Dataset → Stitching*). In batch mode the whole pipeline runs headlessly from the
-specified parameters; the `showWaitbar` option (batch-only) controls whether a progress bar is
-shown.
+The tool can be used in [Batch processing](../home/home-batchprocessing.md)
+(*Ribbon → Dataset → Stitching*). In batch mode all steps run without the window, from the settings
+given in the protocol. The `showWaitbar` option (batch only) shows or hides the progress bar.
 
 ---
 

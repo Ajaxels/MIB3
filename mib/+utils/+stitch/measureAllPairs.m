@@ -68,6 +68,14 @@ function [edges, cancelled] = measureAllPairs(layout, pairs, options)
 %       the original only when the re-measurement passes ``qualityThreshold``.
 %     - ``.guidedExpandPx`` - [double] ``expandPx`` of that second pass
 %       (default: ``10``, i.e. a +-18 px search around the sibling median)
+%     - ``.retryExpandPx`` - [double vector] phase correlation only: wider
+%       ``expandPx`` values tried one after another on the in-plane seams that were
+%       rejected (default: ``[128 192 256]``; ``[]`` = no retries). A tile further
+%       from its nominal position than ``expandPx + 8`` px lies outside the first
+%       search. The first pass stays narrow on purpose: on small or poorly
+%       textured overlaps a wide window adds pixels the tiles do not share and
+%       loses seams the narrow one finds. Replaces the original only when the
+%       re-measurement passes ``qualityThreshold``.
 %     - ``.featureOptions`` - [struct] detector settings forwarded to
 %       :func:`utils.stitch.featureShift` when ``registrationMethod`` is
 %       ``'Feature-based'`` (detector type, per-detector params, downsampling,
@@ -130,6 +138,8 @@ if ~isfield(options, 'allowRotation'); options.allowRotation = true; end
 if ~isfield(options, 'preserveEdges'); options.preserveEdges = []; end
 if ~isfield(options, 'guidedRemeasure'); options.guidedRemeasure = true; end
 if ~isfield(options, 'guidedExpandPx');  options.guidedExpandPx = 10; end
+if ~isfield(options, 'retryExpandPx');   options.retryExpandPx = [128 192 256]; end
+if ~isfield(options, 'progressMessage'); options.progressMessage = 'Measuring tile overlaps...'; end
 
 nPairs = numel(pairs);
 edges = repmat(struct('i', [], 'j', [], 'direction', '', 'nominal', [0 0 0], ...
@@ -195,7 +205,7 @@ else
     progressDialog = [];
     if options.showWaitbar && ~isempty(options.parentFigure)
         progressDialog = uiprogressdlg(options.parentFigure, 'Value', 0, 'Cancelable', 'on', ...
-            'Message', 'Measuring tile overlaps...', 'Title', 'Stitching');
+            'Message', options.progressMessage, 'Title', 'Stitching');
     end
     for k = 1:nPairs
         if ~isempty(progressDialog) && isvalid(progressDialog) && progressDialog.CancelRequested
@@ -222,7 +232,47 @@ if options.guidedRemeasure && isSectionLayout(layout)
     if cancelled; return; end
 end
 
+if ~isFeatureBased
+    [edges, cancelled] = remeasureInWiderWindows(layout, pairs, edges, options);
+    if cancelled; return; end
+end
+
 edges = mergePreservedUserEdges(edges, options.preserveEdges);
+end
+
+% =====================================================================
+function [edges, cancelled] = remeasureInWiderWindows(layout, pairs, edges, options)
+% REMEASUREINWIDERWINDOWS - Repeat the rejected in-plane seams with a growing search.
+% Each seam stops at the first window that passes the quality threshold. Checked
+% on 889 seams of a Thermo Fisher Maps project with tiles up to 225 px off the
+% grid: 778 found by the first pass, 881 with the retries, and every one of the
+% added seams within 10 px of the vendor's (plan_maps.md).
+cancelled = false;
+previousExpandPx = options.expandPx;
+for expandPx = sort(options.retryExpandPx(options.retryExpandPx > options.expandPx))
+    targets = [];
+    for k = 1:numel(edges)
+        if edges(k).valid || strcmp(edges(k).direction, 'z'); continue; end
+        % measureOne caps the window by the overlap, so a narrow overlap would
+        % only repeat the measurement that failed.
+        axisIdx = 1 + strcmp(edges(k).direction, 'x');
+        overlapExtent = layout(edges(k).i).tileSize(axisIdx) - abs(edges(k).nominal(axisIdx));
+        if 0.75 * overlapExtent > previousExpandPx; targets(end + 1) = k; end %#ok<AGROW>
+    end
+    if isempty(targets); return; end
+
+    retryOptions = options;
+    retryOptions.expandPx        = expandPx;
+    retryOptions.retryExpandPx   = [];
+    retryOptions.guidedRemeasure = false;
+    retryOptions.preserveEdges   = [];
+    retryOptions.progressMessage = sprintf('Repeating %d failed overlaps in a wider area...', numel(targets));
+    [remeasured, cancelled] = utils.stitch.measureAllPairs(layout, pairs(targets), retryOptions);
+    if cancelled; return; end
+    passed = [remeasured.valid];
+    edges(targets(passed)) = remeasured(passed);
+    previousExpandPx = expandPx;
+end
 end
 
 % =====================================================================
@@ -258,6 +308,7 @@ if isempty(targets); return; end
 guidedOptions = options;
 guidedOptions.guidedRemeasure = false;
 guidedOptions.preserveEdges = [];
+guidedOptions.retryExpandPx = [];
 guidedOptions.expandPx = options.guidedExpandPx;
 [remeasured, cancelled] = utils.stitch.measureAllPairs(layout, guidedPairs, guidedOptions);
 if cancelled; return; end

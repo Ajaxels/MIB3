@@ -122,8 +122,7 @@ List of widgets for tweaking visualization settings:
 - <span class="widget widget-dropdown">Color map</span>: update the colormap; use <label class="widget widget-checkbox">Invert</label>, <span class="widget widget-edit">Black point</span>, and <span class="widget widget-edit">White point</span> for adjustments.
 - <span class="widget widget-dropdown">Slices</span> \[*only for SlicePlanes*\]: sliders to change orthogonal slice positions.
 - **Alpha curve**: define transparency for the volume (1 = opaque, 0 = transparent).
-  - <mouse class="right"></mouse>: select the point.
-  - <mouse class="left"></mouse>: change position of the selected point.
+  - <mouse class="left"></mouse> and drag: move a point.
   - ++shift++ + <mouse class="left"></mouse>: add a point at the clicked position.
   - ++ctrl++ + <mouse class="left"></mouse>: remove the closest point.
   - <span class="widget widget-button">Invert</span>: invert the alpha curve.

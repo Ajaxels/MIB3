@@ -11,13 +11,21 @@ function buildLayoutFromBatchOpt(obj)
 % after the input path was chosen. Errors when the path is missing or contains
 % no tiles. Downstream state (``edges``, ``positions``, ``canvas``) is reset.
 %
-% The **Position file** source covers three file kinds, told apart by extension:
-% MIB's own ``filename X Y [Z]`` text file, a **Fibics Atlas** mosaic
-% (``MosaicInfo_*.ve-mif``), and a **SerialEM** montage (``*.mdoc``, or the
-% ``.mrc`` it describes). All three answer the same question - where does each
-% tile go - so they share one layout source rather than three dropdown entries.
+% The **Position file** source covers four file kinds, told apart by extension
+% (and, for ``.xml``, by content): MIB's own ``filename X Y [Z]`` text file, a
+% **Fibics Atlas** mosaic (``MosaicInfo_*.ve-mif``), a **SerialEM** montage
+% (``*.mdoc``, or the ``.mrc`` it describes) and a **Thermo Fisher Maps** project
+% (``MapsProject.xml``). All of them answer the same question - where does each
+% tile go - so they share one layout source rather than four dropdown entries.
 %
-% The two vendor formats can bring more than a layout: alongside the acquisition
+% A Maps project holds many mosaics: ``BatchOpt.MapsTileSets`` says which to
+% stitch, and several of them become a stack whose sections are stitched one by
+% one (:meth:`isTileSetStack`). When any chosen tile set was not stitched in Maps
+% the import is dropped for ALL of them and MIB measures every overlap: seams for
+% some sections only would leave the others on their nominal grid, because the
+% measuring step is skipped as soon as there are seams.
+%
+% The vendor formats can bring more than a layout: alongside the acquisition
 % record they may carry the vendor's own finished stitch, and
 % ``BatchOpt.LayoutImport`` decides how much of it to take (nothing / the seam
 % measurements / the measurements and the solved placement). Importing here
@@ -39,6 +47,7 @@ end
 % reset cannot wipe what was just imported.
 importedEdges     = [];
 importedPositions = [];
+mapsInfo          = [];
 
 if strcmp(layoutSource, 'Bio-Formats metadata')
     % One multi-series file (series = tiles) or several single-tile files, each
@@ -55,7 +64,37 @@ elseif strcmp(layoutSource, 'Position file')
     % back to the one that has to be parsed.
     sidecars     = utils.stitch.findAtlasSidecars(inputPath);
     mdocSidecar  = utils.stitch.findMdocSidecar(inputPath);
-    if ~isempty(mdocSidecar.mdocPath)
+    mapsPath     = utils.stitch.findMapsProject(inputPath);
+    if ~isempty(mapsPath)
+        if isempty(obj.mapsProject) || ~strcmp(obj.mapsProject.file, mapsPath)
+            obj.mapsProject = utils.stitch.readMapsProject(mapsPath);
+        end
+        mapsOptions.tileSets = strtrim(strsplit(obj.BatchOpt.MapsTileSets, newline));
+        mapsOptions.importEdges = ~strcmp(obj.BatchOpt.LayoutImport{1}, 'Nominal grid only');
+        mapsOptions.importPositions = strcmp(obj.BatchOpt.LayoutImport{1}, 'Vendor seams + solved positions');
+        if obj.BatchOpt.SectionThickness{1} > 0
+            mapsOptions.sectionThicknessUm = obj.BatchOpt.SectionThickness{1};
+        end
+        try
+            [mapsLayout, importedEdges, importedPositions, mapsInfo] = ...
+                utils.stitch.buildLayoutMaps(obj.mapsProject, mapsOptions);
+        catch importError
+            if ~strcmp(importError.identifier, 'utils:stitch:buildLayoutMaps:noStitch'); rethrow(importError); end
+            fprintf('Stitching: %s\nNothing was imported; MIB measures all overlaps.\n', importError.message);
+            mapsOptions.importEdges     = false;
+            mapsOptions.importPositions = false;
+            [mapsLayout, importedEdges, importedPositions, mapsInfo] = ...
+                utils.stitch.buildLayoutMaps(obj.mapsProject, mapsOptions);
+        end
+        obj.layout = mapsLayout;
+        numUnplaced = sum([mapsInfo.sections.numUnplaced]);
+        if numUnplaced > 0
+            % No advice to measure with MIB: depending on the group it places more
+            % or fewer tiles than Maps did (development/stitching/plan_maps.md).
+            fprintf('Stitching: Maps could not place %d of %d tiles, so their positions are a guess.\n', ...
+                numUnplaced, numel(obj.layout));
+        end
+    elseif ~isempty(mdocSidecar.mdocPath)
         % A SerialEM montage: one MRC stack whose slices are the tiles, plus the
         % .mdoc placing them. Same three import stages as Atlas, so the same
         % downgrade rule applies - asking for a stage the file does not carry
@@ -98,7 +137,7 @@ else
         gridOpts.overlapY   = obj.BatchOpt.OverlapY{1};
         obj.layout = utils.stitch.buildLayoutGrid(tileEntries, gridOpts);
     else
-        % Filename pattern - grid indices from the _Z##-X##-Y## tokens, with the
+        % Filename pattern - grid indices from the X / Y / Z numbers in the names, with the
         % same Overlap X/Y as the Grid source (0 = abutting reassembly).
         patternOpts.overlapX = obj.BatchOpt.OverlapX{1};
         patternOpts.overlapY = obj.BatchOpt.OverlapY{1};
@@ -117,6 +156,7 @@ if ~strcmp(obj.sectionMode(), 'prealigned') && ...
 end
 
 % Reset downstream state
+obj.mapsInfo  = mapsInfo;
 obj.edges     = [];
 obj.positions = [];
 obj.tforms    = {};
@@ -130,7 +170,7 @@ obj.seamScoresStamp     = [];
 % The layout now describes BatchOpt again, so re-deriving it is safe once more.
 obj.layoutFromProject = false;
 
-% ---- Adopt anything the layout source brought with it (Fibics Atlas) ----
+% ---- Adopt anything the layout source brought with it ----
 if ~isempty(importedEdges)
     obj.edges = importedEdges;
 end
@@ -179,8 +219,13 @@ solverInfo.rmse       = sqrt(mean(scored.^2, 1));
 solverInfo.rmseTotal  = sqrt(mean(scored(:).^2));
 if isempty(scored); solverInfo.rmse = [0 0 0]; solverInfo.rmseTotal = 0; end
 solverInfo.nPruned    = 0;
-solverInfo.nComponents = 1;
-solverInfo.anchorComponent = 1;
+% Groups of tiles held together by valid seams, counted as the solver does: for a
+% stack of separate sections the chip reads a missing connection from this number.
+validEdges = edges(validMask);
+connections = graph([validEdges.i], [validEdges.j], [], numel(layout));
+tileGroups = conncomp(connections);
+solverInfo.nComponents = max(tileGroups);
+solverInfo.anchorComponent = tileGroups(1);
 
 % A tile no valid edge touches was never checked by the import - the chip must
 % say so rather than rate the mosaic on the tiles that were.

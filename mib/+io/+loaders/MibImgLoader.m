@@ -186,18 +186,21 @@ classdef MibImgLoader < io.loaders.BaseImageLoader
                     
                     % it seems that MIB2 does not correctly
                     % saves res.options.dimOrder, at least for images C-channel encodes Z
-                    if size(resObj.(resObj.imgVariable), cDim) > 5
+                    % sizes and class from the list of variables: resObj.(name) would load the volume
+                    imageInfo = whos(resObj, resObj.imgVariable);
+                    imageSize = [imageInfo.size, ones(1, 5)];
+                    if imageSize(cDim) > 5
                         % most likely z and c channel swapped
                         cDim = find(dimOrder == 'z');
                         zDim = find(dimOrder == 'c');
                     end
 
-                    files(fnIndex).height = size(resObj.(resObj.imgVariable), hDim);
-                    files(fnIndex).width = size(resObj.(resObj.imgVariable), wDim);
-                    files(fnIndex).noLayers = size(resObj.(resObj.imgVariable), zDim);
-                    files(fnIndex).color = size(resObj.(resObj.imgVariable), cDim);
-                    files(fnIndex).time = size(resObj.(resObj.imgVariable), tDim);
-                    files(fnIndex).imgClass = class(resObj.(resObj.imgVariable));
+                    files(fnIndex).height = imageSize(hDim);
+                    files(fnIndex).width = imageSize(wDim);
+                    files(fnIndex).noLayers = imageSize(zDim);
+                    files(fnIndex).color = imageSize(cDim);
+                    files(fnIndex).time = imageSize(tDim);
+                    files(fnIndex).imgClass = imageInfo.class;
                 catch err
                     if ~isempty(pwb); pwb.deletePoolWaitbar(); end
                     utils.dlgs.showErrorDialog(options.ParentFigure, ...
@@ -341,7 +344,11 @@ classdef MibImgLoader < io.loaders.BaseImageLoader
 
                 % Load mibImg data
                 try
-                    res = load(files(fnIndex).filename, '-mat');
+                    if isfield(files, 'zMin') && ~isempty(files(fnIndex).zMin)
+                        res = obj.loadSection(files(fnIndex));
+                    else
+                        res = load(files(fnIndex).filename, '-mat');
+                    end
 
                     % Check dimension order and permute if needed
                     if isfield(res, 'options') && isfield(res.options, 'dimOrder')
@@ -354,7 +361,7 @@ classdef MibImgLoader < io.loaders.BaseImageLoader
                         tDim = find(dimOrder == 't');
                         
                         if hDim~=1 || wDim~=2 || zDim~=3 || cDim~=4 || tDim~=5
-                            if size(res.(res.imgVariable), cDim) < 6
+                            if size(res.(res.imgVariable), cDim) < 6 && ~isfield(files, 'zMin')   % loadSection has done it
                                 % it seems that MIB2 does not correctly
                                 % saves res.options.dimOrder, at least for images C-channel encodes Z
                                 % Permute to YXZCT
@@ -392,6 +399,38 @@ classdef MibImgLoader < io.loaders.BaseImageLoader
             imginfo{'Time'} = time;
 
             [img, imginfo] = obj.finalizeImageLoading(img, imginfo, options);
+        end
+    end
+
+    methods (Access = protected)
+        function tf = readsSliceRanges(obj, file, options)
+            % READSSLICERANGES - See :meth:`io.loaders.BaseImageLoader.readsSliceRanges`.
+            %
+            % Only MAT files of version 7.3 (HDF5) can be read in parts.
+            tf = obj.keepsIntensities(file, options) && H5F.is_hdf5(file.filename) > 0;
+        end
+    end
+
+    methods (Static, Access = private)
+        function res = loadSection(file)
+            % LOADSECTION - Load only the custom section of the image variable, as ``[Y X Z C T]``.
+            %
+            % Returns the struct ``load`` gives for the whole file (``imgVariable`` and the
+            % image), reading through ``matfile``: in parts from a version 7.3 file, whole
+            % from an older one. A C axis longer than 5 is the Z axis, as in ``loadMetadata``.
+            matObject = matfile(file.filename);
+            options = matObject.options;
+            res = struct('imgVariable', matObject.imgVariable);
+            imageInfo = whos(matObject, res.imgVariable);
+            imageSize = [imageInfo.size, ones(1, 5)];
+            [~, order] = ismember('yxzct', options.dimOrder);
+            if imageSize(order(4)) > 5; order([3 4]) = order([4 3]); end
+
+            ranges = arrayfun(@(count) 1:count, imageSize(1:numel(imageInfo.size)), 'UniformOutput', false);
+            ranges{order(1)} = file.yMin:file.xyStep:file.yMax;
+            ranges{order(2)} = file.xMin:file.xyStep:file.xMax;
+            ranges{order(3)} = file.zMin:file.zMax;
+            res.(res.imgVariable) = permute(matObject.(res.imgVariable)(ranges{:}), order);
         end
     end
 end

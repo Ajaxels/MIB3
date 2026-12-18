@@ -25,7 +25,10 @@ function pairs = findNeighborPairs(layout, options)
 % less than half a tile, i.e. for any real montage; at half or more the search
 % would also pair DIFFERENT tiles across sections, which the builder leaves out
 % on purpose - the section-to-section link is the same stage position. A section
-% layout with a piece missing falls back to the all-pairs search.
+% layout whose sections do not all hold the same tiles (a piece missing, or
+% sections with different grids) falls back to the all-pairs search - within
+% each section when ``.linkSections`` is ``false``, over the whole layout
+% otherwise.
 %
 % Input Arguments:
 %   - **layout** - struct array as returned by ``buildLayoutGrid`` etc.
@@ -72,6 +75,10 @@ end
 if isfield(layout, 'stageTile') && ~any(arrayfun(@(piece) isempty(piece.stageTile), layout))
     [pairs, isCompleteGrid] = sectionPairs(layout, options);
     if isCompleteGrid; return; end
+    if ~options.linkSections
+        pairs = pairsWithinSections(layout, options);
+        return;
+    end
 end
 
 numTiles = numel(layout);
@@ -211,6 +218,25 @@ for stageIdx = 1:numel(stageIds) * options.linkSections
         pairs(pairCount).nominal = layout(pieceJ).nomOrigin - layout(pieceI).nomOrigin;
     end
 end
+end
+
+% =========================================================================
+function pairs = pairsWithinSections(layout, options)
+% PAIRSWITHINSECTIONS - In-plane pairs of sections that differ in their grids:
+% the all-pairs search on one section at a time, so no section sees another one.
+sections = [layout.zLayer];
+sectionIds = unique(sections);
+sectionPairLists = cell(1, numel(sectionIds));
+for sectionIdx = 1:numel(sectionIds)
+    pieces = find(sections == sectionIds(sectionIdx));
+    sectionPairList = utils.stitch.findNeighborPairs(rmfield(layout(pieces), 'stageTile'), options);
+    for pairIdx = 1:numel(sectionPairList)
+        sectionPairList(pairIdx).i = pieces(sectionPairList(pairIdx).i);
+        sectionPairList(pairIdx).j = pieces(sectionPairList(pairIdx).j);
+    end
+    sectionPairLists{sectionIdx} = reshape(sectionPairList, 1, []);
+end
+pairs = [sectionPairLists{:}];
 end
 
 % =========================================================================

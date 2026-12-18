@@ -124,7 +124,9 @@ if mosaicMode
 else
     obj.zMosaicCrops = [];
     % ---- seam view: the pair's full tiles at the current offset --------------
-    deltaYX = round(obj.currentOffsetYX(obj.currentEdgeIdx));
+    geometry = obj.pairGeometry(obj.currentEdgeIdx);   % tile j turned by the pair's rotation, if any
+    rotateJ = geometry.rotateTile;
+    deltaYX = round(geometry.deltaYX);
     sizeI = layout(edge.i).tileSize;
     sizeJ = layout(edge.j).tileSize;
     tileFullI = obj.readerFcn(edge.i);
@@ -250,6 +252,9 @@ imageJ = takeSlice(tileFullJ, sliceB);
 if scale > 1
     imageI = imresize(imageI, 1 / scale);
     imageJ = imresize(imageJ, 1 / scale);
+end
+if ~mosaicMode
+    imageJ = rotateJ(imageJ);   % after downsampling: it turns about the array centre, at any scale
 end
 
 % Joint normalisation so both tiles render at comparable brightness.
@@ -393,8 +398,16 @@ set(findobj(pairAxes, 'Type', 'image'), ...
 if ~isempty(obj.tileOrderMenu) && isvalid(obj.tileOrderMenu)
     set(findobj(pairAxes, 'Type', 'image'), 'ContextMenu', obj.tileOrderMenu);
 end
+if ~mosaicMode; obj.drawTurnAnchors(); end
 
-updateOffsetLabel(obj, edge, deltaYX);
+rotationText = '';
+labelOffsetYX = deltaYX;
+if ~mosaicMode && geometry.rotated
+    % the corner offset, as edge.measured counts it - not the turned tile's frame
+    labelOffsetYX = round(geometry.offsetYX);
+    rotationText = sprintf('  |  rotation %.2f deg', geometry.rotationDeg);
+end
+updateOffsetLabel(obj, edge, labelOffsetYX, rotationText);
 end
 
 % =====================================================================
@@ -490,7 +503,7 @@ yLim = yLim - max(0, yLim(2) - yFull(2)) + max(0, yFull(1) - yLim(1));
 end
 
 % =====================================================================
-function updateOffsetLabel(obj, edge, deltaYX)
+function updateOffsetLabel(obj, edge, deltaYX, rotationText)
 % UPDATEOFFSETLABEL - Current vs measured offset + scores readout; in the
 % Fix-Z boundary view, the boundary position and the mosaic shift above it.
 if ~obj.hasWidget('offsetLabel'); return; end
@@ -518,9 +531,16 @@ end
 if isfield(edge, 'dzHint') && ~isempty(edge.dzHint) && edge.dzHint ~= 0
     dzText = sprintf('%s  |  pixels prefer dz%+d', dzText, edge.dzHint);
 end
+% Compare like with like: a seam matched with a full transform keeps only the
+% translation part of the match in .measured, the shift of pixel (1,1) is in .tform
+measuredYX = edge.measured(1:2);
+if isfield(edge, 'tform') && isequal(size(edge.tform), [3 3]) && all(isfinite(edge.tform(:)))
+    cornerXY = edge.tform \ [1; 1; 1];
+    measuredYX = [cornerXY(2) - 1, cornerXY(1) - 1];
+end
 obj.view.handles.offsetLabel.Text = sprintf( ...
-    'Solved offset [dy dx] = [%d %d]  |  measured [%.1f %.1f]  |  seam score %s  |  quality %.2f  |  %s%s', ...
-    deltaYX(1), deltaYX(2), edge.measured(1), edge.measured(2), scoreText, ...
+    'Solved offset [dy dx] = [%d %d]%s  |  measured [%.1f %.1f]  |  seam score %s  |  quality %.2f  |  %s%s', ...
+    deltaYX(1), deltaYX(2), rotationText, measuredYX(1), measuredYX(2), scoreText, ...
     edge.quality, char(edge.source), dzText);
 end
 

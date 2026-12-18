@@ -35,10 +35,24 @@ function cancelled = ensureSeamScores(obj, options)
 %   - ``zSliceFixes`` is unchanged - the seams are scored where the mosaic puts
 %     the tiles (:meth:`scoringPositions`: solved positions plus each tile's
 %     Fix Z correction), so a corrected boundary is rated on what Stitch will
-%     write. When ONLY the corrections changed, just the links across the
-%     changed boundaries are re-scored;
+%     write;
 %   - and every edge actually carries a score, so a partially-scored set (a
 %     cancelled pass, or a project saved before scoring existed) is redone.
+%
+% **What is re-read when the placement did change.** Only the seams whose two
+% tiles now sit differently relative to EACH OTHER, in whole pixels (what
+% :func:`utils.stitch.scoreSeams` cuts the strips at); the others would return the
+% score they have. A fix in one of many separately solved sections moves that
+% section only: on 52 sections (416 tiles, 520 seams) all seams were re-read after
+% every fix, 27 s from a hard drive, where 10 had changed. The exception is
+% ``'Re-exposure damage'``, whose corrected pixels follow the placement of all
+% tiles: there any move re-scores everything.
+%
+% **After a Rigid / Similarity / Affine solve** the seams are scored at the
+% per-tile transforms (``obj.tforms``, with the Fix Z shifts added), so a turned
+% tile is rated where the mosaic puts it (:func:`utils.stitch.scoreSeams`). The
+% transforms are kept with the stamp, and "moved relative to each other" then
+% means: a corner of tile j lands half a pixel or more elsewhere in tile i's frame.
 %
 % Deliberately NOT invalidated by an edge edit that leaves the positions alone:
 % excluding a seam, or a manual fix awaiting its re-solve, cannot change any
@@ -79,22 +93,39 @@ scoreOptions = struct( ...
 if isfield(options, 'readerFcn') && ~isempty(options.readerFcn)
     scoreOptions.readerFcn = options.readerFcn;
 end
+scoringTforms = {};
+if ~isempty(obj.tforms)
+    shifts = obj.zFixTileShifts(obj.zSliceFixes);   % Fix Z moves whole tiles in the mosaic
+    scoringTforms = obj.tforms;
+    for tileIdx = 1:numel(scoringTforms)
+        scoringTforms{tileIdx}(1:2, 3) = scoringTforms{tileIdx}(1:2, 3) + shifts(tileIdx, [2 1])';
+    end
+    scoreOptions.tforms = scoringTforms;
+end
 
-% Only the Fix Z corrections changed since the last pass (a boundary moved or
-% its correction removed in the inspector): just the links whose two tiles now
-% sit differently relative to each other need new pixels - the links across
-% that boundary, 4 of 188 on smoke test 19 - not every overlap.
+% A seam whose two tiles kept their relative position has the score it had: after
+% a fix in the inspector only the seams around the moved tiles need new pixels.
 toScore = 1:numel(obj.edges);
 stamp = obj.seamScoresStamp;
-if ~isempty(stamp) && isfield(stamp, 'zSliceFixes') && isequal(stamp.positions, obj.positions) && ...
+if ~isempty(stamp) && isfield(stamp, 'zSliceFixes') && isequal(size(stamp.positions), size(obj.positions)) && ...
+        isequal(round(stamp.positions(:, 3)), round(obj.positions(:, 3))) && ...   % zFixTileShifts reads the current z
+        (isequal(stamp.positions, obj.positions) || ~strcmp(stamp.correctionMethod, 'Re-exposure damage')) && ...
         stamp.numEdges == numel(obj.edges) && ...
         strcmp(stamp.correctionMethod, obj.BatchOpt.IntensityCorrection{1}) && ...
         isfield(obj.edges, 'seamScore') && ~any(cellfun(@isempty, {obj.edges.seamScore}))
-    shiftsBefore = obj.zFixTileShifts(stamp.zSliceFixes);
-    shiftsNow = obj.zFixTileShifts(obj.zSliceFixes);
-    relativeBefore = shiftsBefore([obj.edges.j], :) - shiftsBefore([obj.edges.i], :);
-    relativeNow = shiftsNow([obj.edges.j], :) - shiftsNow([obj.edges.i], :);
-    toScore = find(any(relativeBefore ~= relativeNow, 2))';
+    before = stamp.positions;
+    before(:, 1:2) = before(:, 1:2) + obj.zFixTileShifts(stamp.zSliceFixes);
+    now = obj.scoringPositions();
+    relativeBefore = before([obj.edges.j], :) - before([obj.edges.i], :);
+    relativeNow = now([obj.edges.j], :) - now([obj.edges.i], :);
+    toScore = find(any(round(relativeBefore) ~= round(relativeNow), 2))';
+    if ~isempty(scoringTforms) || (isfield(stamp, 'tforms') && ~isempty(stamp.tforms))
+        if ~isfield(stamp, 'tforms') || numel(stamp.tforms) ~= numel(scoringTforms)
+            toScore = 1:numel(obj.edges);
+        else
+            toScore = find(arrayfun(@(edge) pairMoved(stamp.tforms, scoringTforms, edge, obj.layout), obj.edges));
+        end
+    end
 end
 
 try
@@ -113,6 +144,18 @@ end
 
 if ~cancelled
     obj.seamScoresStamp = obj.currentSeamScoreStamp();
+    obj.seamScoresStamp.tforms = scoringTforms;
 end
 
+end
+
+% =========================================================================
+function moved = pairMoved(tformsBefore, tformsNow, edge, layout)
+% PAIRMOVED - Does a corner of tile j land half a pixel or more elsewhere in
+% tile i's frame than it did?
+sizeJ = layout(edge.j).tileSize;
+cornersJ = [1, sizeJ(2), 1, sizeJ(2); 1, 1, sizeJ(1), sizeJ(1); 1, 1, 1, 1];
+before = (double(tformsBefore{edge.i}) \ double(tformsBefore{edge.j})) * cornersJ;
+now = (double(tformsNow{edge.i}) \ double(tformsNow{edge.j})) * cornersJ;
+moved = max(abs(before(:) - now(:))) >= 0.5;
 end

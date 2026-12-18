@@ -1,16 +1,22 @@
-function newMatrix = manualDragMatrix(transformationType, startMatrix, startPoint, currentPoint, anchors)
-% MANUALDRAGMATRIX - Pair transform after moving one point of the moving slice, with the anchors fixed.
+function newMatrix = anchoredDragMatrix(transformationType, startMatrix, startPoint, currentPoint, anchors)
+% ANCHOREDDRAGMATRIX - Pair transform after moving one point of the moving image, with the anchors fixed.
 %
 % Syntax:
 %   .. code-block:: matlab
 %
-%      newMatrix = manualDragMatrix(transformationType, startMatrix, startPoint, currentPoint, anchors)
+%      newMatrix = utils.align.anchoredDragMatrix(transformationType, startMatrix, startPoint, currentPoint, anchors)
 %
-% Private helper of the Manual mode: the one rule for "the point of the moving
-% slice shown at ``startPoint`` goes to ``currentPoint``", used by a mouse drag
-% (:meth:`manualButtonDown`) and by Shift+click, which moves the clicked point
-% to its correlation match (:meth:`manualCorrelate`). All points are reference
-% data coordinates ``[x y]``; the result is ``D * startMatrix``.
+% The one rule for "the point of the moving image shown at ``startPoint`` goes to
+% ``currentPoint``" while the anchors stay where they are. Used by a mouse drag and
+% by Shift+click, which moves the clicked point to its correlation match, in two
+% places: the Manual mode of the Alignment tool
+% (:meth:`controllers.Alignment.manualButtonDown`,
+% :meth:`controllers.Alignment.manualCorrelate`; moving = slice z+1, reference =
+% slice z) and the pair view of the Stitching Inspector
+% (:meth:`controllers.StitchingInspector.pairViewButtonDown`,
+% :meth:`controllers.StitchingInspector.correlateAtPoint`; moving = tile j,
+% reference = tile i). All points are reference data coordinates ``[x y]``; the
+% result is ``D * startMatrix``.
 %
 % The stage is the number of anchors, capped by the type - ``translation`` 0,
 % ``rigid`` / ``similarity`` 1, ``affine`` 2:

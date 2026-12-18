@@ -93,8 +93,8 @@ hold(mapAxes, 'on');
 % is not a reliable fallback once every child is non-pickable, so the mini-map
 % needs one real, always-present hit target rather than relying on that.)
 extentX0 = min(positions(drawTiles, 2)); extentY0 = min(positions(drawTiles, 1));
-extentX1 = max(positions(drawTiles, 2) + arrayfun(@(t) layout(t).tileSize(2), drawTiles));
-extentY1 = max(positions(drawTiles, 1) + arrayfun(@(t) layout(t).tileSize(1), drawTiles));
+extentX1 = max(positions(drawTiles, 2) + arrayfun(@(t) layout(t).tileSize(2), drawTiles(:)));
+extentY1 = max(positions(drawTiles, 1) + arrayfun(@(t) layout(t).tileSize(1), drawTiles(:)));
 
 % Low-res fused preview behind the patches (skipped when thumbs declined).
 obj.ensureTileThumbs();
@@ -130,25 +130,34 @@ else
         'FaceColor', [1 1 1], 'FaceAlpha', 0, 'EdgeColor', 'none');
 end
 hitTarget.ButtonDownFcn = @(~, ~) obj.miniMapButtonDown();
-for tileIdx = drawTiles(:)'
-    x0 = positions(tileIdx, 2);
-    y0 = positions(tileIdx, 1);
-    w = layout(tileIdx).tileSize(2);
-    h = layout(tileIdx).tileSize(1);
-    if ismember(tileIdx, currentTiles)
-        edgeColor = [0.10 0.35 0.95]; lineWidth = 2.5;
-    else
-        edgeColor = [0.25 0.25 0.25]; lineWidth = 0.5;
-    end
-    patch(mapAxes, 'XData', [x0, x0 + w, x0 + w, x0], ...
-        'YData', [y0, y0, y0 + h, y0 + h], ...
-        'FaceColor', tileColor(worstScore(tileIdx)), 'FaceAlpha', patchAlpha, ...
-        'EdgeColor', edgeColor, 'LineWidth', lineWidth, ...
-        'HitTest', 'off', 'PickableParts', 'none');
+% All tiles are one patch: with an object per tile the map of a 328-tile mosaic
+% took over a second, twice after every fix.
+tileSizes = reshape([layout(drawTiles).tileSize], [], numel(drawTiles))';
+x0 = positions(drawTiles, 2);
+y0 = positions(drawTiles, 1);
+x1 = x0 + tileSizes(:, 2);
+y1 = y0 + tileSizes(:, 1);
+tileFaces = reshape(1:4 * numel(drawTiles), 4, [])';
+tileVertices = [reshape([x0, x1, x1, x0]', [], 1), reshape([y0, y0, y1, y1]', [], 1)];
+faceColors = cell2mat(arrayfun(@tileColor, reshape(worstScore(drawTiles), [], 1), 'UniformOutput', false));
+patch(mapAxes, 'Faces', tileFaces, 'Vertices', tileVertices, ...
+    'FaceVertexCData', faceColors, 'FaceColor', 'flat', 'FaceAlpha', patchAlpha, ...
+    'EdgeColor', [0.25 0.25 0.25], 'LineWidth', 0.5, 'HitTest', 'off', 'PickableParts', 'none');
+isCurrent = ismember(drawTiles(:), currentTiles);
+if any(isCurrent)
+    patch(mapAxes, 'Faces', tileFaces(isCurrent, :), 'Vertices', tileVertices, 'FaceColor', 'none', ...
+        'EdgeColor', [0.10 0.35 0.95], 'LineWidth', 2.5, 'HitTest', 'off', 'PickableParts', 'none');
+end
+tileLabels = drawTiles(:);
+if isSectionLayout; tileLabels = [layout(drawTiles).stageTile]'; end
+% Labels only while they fit into the tiles: on a mosaic of hundreds they ran into
+% each other and hid the score colours (and were most of the drawing time).
+mapPixels = getpixelposition(mapAxes);
+screenScale = min(mapPixels(3:4) ./ [extentX1 - extentX0, extentY1 - extentY0]);
+labelSize = [7 * numel(sprintf('%d', max(tileLabels))), 12];     % [width height], screen px at FontSize 9
+if all(screenScale * median([x1 - x0, y1 - y0], 1) >= labelSize)
     % black in both themes: the label sits on the pale tile colour, not on the axes background
-    tileLabel = tileIdx;
-    if isSectionLayout; tileLabel = layout(tileIdx).stageTile; end
-    text(mapAxes, x0 + w/2, y0 + h/2, sprintf('%d', tileLabel), ...
+    text(mapAxes, (x0 + x1) / 2, (y0 + y1) / 2, compose('%d', tileLabels), 'Clipping', 'on', ...
         'Color', [0 0 0], 'HorizontalAlignment', 'center', 'FontSize', 9, 'HitTest', 'off', ...
         'PickableParts', 'none');
 end

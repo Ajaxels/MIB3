@@ -101,11 +101,14 @@ function initialize(obj, img, meta, datasetType, modelType, enableSelection)
             % as NaN whenever enableSelection was 0. The layer is allocated later by
             % createModel, or by Preferences when selection is switched back on.
             if enableSelection
-                labelsData    = zeros(labelsDims, 'uint8');
-                labelsData255 = zeros(size(img), 'uint8');
+                % one array only: even an unused one is reserved, tens of GB for a large image
+                switch modelType
+                    case 'labels';      labelsData = zeros(size(img), 'uint8');
+                    case 'labels16383'; labelsData = zeros(labelsDims, 'uint16');
+                    otherwise;          labelsData = zeros(labelsDims, 'uint8');
+                end
             else
-                labelsData    = [];
-                labelsData255 = [];
+                labelsData = [];
             end
             switch modelType
                 case 'imageOnly'
@@ -114,7 +117,7 @@ function initialize(obj, img, meta, datasetType, modelType, enableSelection)
                     % requiring an explicit createModel call first.
                     newLabels = core.MibLabels63(labelsData, labelsMeta);
                 case 'labels'
-                    newLabels = core.MibLabels(labelsData255, meta);
+                    newLabels = core.MibLabels(labelsData, meta);
                 case 'labels63'
                     newLabels = core.MibLabels63(labelsData, labelsMeta);
                 case 'labels16383'

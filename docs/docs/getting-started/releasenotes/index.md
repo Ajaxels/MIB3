@@ -42,8 +42,14 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
       can be opened. Saving to MRC needs much less memory, can be cancelled, and now also works for
       16-bit images and for models with more than 255 materials. Saved MRC files keep the bounding
       box of the dataset, so a cropped volume opens in MIB at its original position.
+    - **Import of IMOD contour models (`*.mod`)**: contours drawn in IMOD can be loaded as a model, also
+      when the open image is a cropped or binned copy of the volume used in IMOD. Slices that were
+      skipped during tracing can be filled by interpolation, and a model that is outside of the
+      open image can be shifted to the current view.
+      See [Load model](../../user-interface/ribbon/model/index.md#imod-contours)
     - **Export of models as IMOD contours (`*.mod`)**: many times faster for models with many
-      separate objects, and can be cancelled. When a material is empty, the following materials
+      separate objects, and can be cancelled. Exported models are no longer upside down in IMOD;
+      export again the `*.mod` files made with earlier versions. When a material is empty, the following materials
       now keep their own names and colours in IMOD. The export dialog no longer offers
       *Show detected points in the selection layer*.
       See [Dataset types](../dataset-types/index.md#virtual)
@@ -51,6 +57,9 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
       Stereology grid, visible at every zoom level. Set it in
       [Preferences → Colors and styles → Masks](../../user-interface/ribbon/home/home-preferences.md#masks)
       or in the [Stereology](../../user-interface/ribbon/tools/tools-stereology.md) tool
+    - **3D viewer, Alpha curve**: points of the curve are now moved by dragging them with the left mouse
+      button; selecting a point with the right mouse button first is no longer needed.
+      See [3D viewer](../../user-interface/ribbon/home/home-mib3Dviewer.md)
     - **Make movie of the 3D viewer**: *Spin* and *Animation* modes; the spin is set by its number of
       frames. See [Make movie](../../user-interface/ribbon/home/home-makevideo.md#movies-of-the-3d-viewer)
     - **OME-Zarr pyramids**: every coarser level is now exactly half the size of the level above, so
@@ -67,6 +76,10 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
         - faster; with **Parallel processing** the workers share the conversion
         - an interrupted or cancelled conversion can be resumed with the same settings
         - TIF images too large for the memory are converted in parts
+        - volumes such as MRC, AmiraMesh, NRRD, HDF5 and multi-page TIF are read a few slices at a
+          time, which needs much less memory
+        - the intensity range of 32-bit images is asked for once and used for all files; 32-bit
+          labels are no longer converted to 16-bit
         - the memory needed is checked before the conversion starts
         - a failed conversion is reported as failed, and MIB warns when an incomplete dataset is opened
         - the output directory must be empty or hold a previous Zarr dataset
@@ -105,6 +118,23 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
       a model segmented on these tiles is fused back into the matching level of the BigData model
     - **Stitching**: the inspector handles mosaics of Z-stacks; the *Fix Z* table lists the section
       or slice boundaries, each opened in the Fix Z boundary view
+    - **Stitching, Thermo Fisher Maps projects**: tile sets of a Maps project can be stitched, one at a
+      time or a whole group as a stack of sections, using the seams measured in Maps.
+      See [Stitching](../../user-interface/ribbon/dataset/dataset-stitch.md#thermo-fisher-maps-projects)
+    - **Directory contents, Thermo Fisher Maps projects**: double-clicking `MapsProject.xml` opens the
+      tiles of the chosen tile sets as a stack, one tile per slice, without stitching. An `.xml` that
+      is neither a Maps project nor an HDF5 header gives a clear message
+    - **Stitching, Measure overlaps**: tiles that are far from their expected position are now found;
+      overlaps that could not be measured are repeated in a wider area
+    - **Stitching**: correcting a seam in the inspector is much faster for large mosaics and stacks of sections
+    - **Stitching Inspector**: after a *Rigid*, *Similarity* or *Affine* solve, the pair view shows the
+      second tile turned as in the mosaic and the seam score rates it that way; a fix keeps the rotation.
+      A tile at a wrong angle can be turned by hand about a pinned point, as in the Manual mode of the
+      Alignment tool, with or without scaling. The seam table marks the seam on screen
+    - **Stitching, Filename pattern**: tile names may use lower-case letters, such as `tile_x01_y02`,
+      and need a `Z` number only when there are several layers
+    - **Interval slicing**: the new *Random start* checkbox starts the slicing from a randomly picked slice.
+      See [Interval slicing](../../user-interface/ribbon/dataset/dataset-slice.md#interval-slicing)
     - **Resize dataset** can be cancelled; downloads show their progress
     - **Resize dataset**: *max pooling* and *min pooling* methods for images and labels keep thin
       structures, such as membranes in a probability map, when the dataset is made smaller
@@ -161,6 +191,8 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
       See [Image converter](../../user-interface/ribbon/home/home-imageconverter.md)
     - **Rename files**: the Multi Rename Tool moved from *Plugins → File Processing* to the new
       *Files* section of the Tools tab, as *Ribbon → Tools → Files → Rename files*.
+      *Rename selected file* in the context menu of the Directory Contents panel opens it with
+      the selected files when several files are selected.
       See [Rename files](../../user-interface/ribbon/tools/tools-renamefiles.md)
     - **Preferences, Fine-tuning**: a new category for small adjustments of existing actions, such
       as the zoom step of the ++q++ / ++w++ keys.
@@ -196,11 +228,22 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
           cancelled. See [Automatic everything](../../user-interface/panels/segm/segm-sam.md#automatic-everything)
         - changed settings of the automatic mode are used at once, without restarting MIB
     - **Fixes**:
+        - Stitching: the pixel size was lost when *Optimize positions* was pressed before *Stitch*
+        - Load model: needs much less memory for large datasets. A 255-material model that does not fit
+          in the memory can be opened with 63 materials, and loading can be cancelled
+        - Opening an image and creating a new model need less memory for large datasets
+        - Load model: the mask and the selection are kept when a model with 63 or 16383 materials is loaded
+        - Load model: models of time series in the `.model` format
         - Resize dataset: the Selection and Mask layers of a dataset with an instance model follow the
           new size, which previously caused an error when the resized image was displayed
         - MATLAB no longer crashes at exit after ZARR files were opened in a session that also used
           Computer Vision Toolbox features
         - Image converter: OME-Zarr conversion of AmiraMesh volumes
+        - Image converter: conversion of HDF5 files without an XML header
+        - Image converter: conversion of pyramidal TIF files
+        - *Load part of dataset* for multi-page TIF, NRRD, HDF5 and `.mibImg` files
+        - Stitching: *Estimate overlap* failed when the tiles had different sizes
+        - Stitching, *Filename pattern*: tile numbers with three or more digits were read incorrectly
         - DeepMIB: *Export network*
         - Quantify: *Correlation* of 2D objects used the wrong color channels when some
           channels of the image were hidden
