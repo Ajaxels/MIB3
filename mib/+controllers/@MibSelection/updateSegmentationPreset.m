@@ -81,6 +81,7 @@ switch handles.segmTool.Value
     case 'Object picker'
         obj.mibModel.preferences.SegmTools.Presets.ObjectPicker.(setName).lassoType = handles.lassoType.Value;
         obj.mibModel.preferences.SegmTools.Presets.ObjectPicker.(setName).lassoMode = handles.lassoMode.Value;
+        obj.mibModel.preferences.SegmTools.Presets.ObjectPicker.(setName).Objects3D = logical(handles.objectPickerObjects3D.Value);
     case 'Segment-anything model'
         obj.mibModel.preferences.SegmTools.Presets.SAM.(setName).Method = handles.samMethod.Value;
         obj.mibModel.preferences.SegmTools.Presets.SAM.(setName).Dataset = handles.samDataset.Value;

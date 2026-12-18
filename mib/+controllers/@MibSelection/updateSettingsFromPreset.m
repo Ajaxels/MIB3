@@ -162,6 +162,10 @@ switch handles.segmTool.Value
         ObjectPicker = obj.mibModel.preferences.SegmTools.Presets.ObjectPicker;
         handles.lassoType.Value = ObjectPicker.(setName).lassoType;
         handles.lassoMode.Value = ObjectPicker.(setName).lassoMode;
+        % presets saved before the 3D objects checkbox existed have no Objects3D field
+        if isfield(ObjectPicker.(setName), 'Objects3D')
+            handles.objectPickerObjects3D.Value = logical(ObjectPicker.(setName).Objects3D);
+        end
     case 'Segment-anything model'
         SAM = obj.mibModel.preferences.SegmTools.Presets.SAM;
         handles.samMethod.Value =SAM.(setName).Method;

@@ -520,8 +520,10 @@ elseif strcmp(operation, 'select')
             end
 
         case 'Object picker'
-            % targeted selection from Mask/Models layers
-            if switch3d
+            % targeted selection from Mask/Models layers; 3D is set by the
+            % '3D objects' checkbox of the tool, not by the 3D switch of the
+            % Selection panel
+            if obj.mibController.cSegmentation.handles.objectPickerObjects3D.Value
                 [w, h, z] = obj.mibModel.convertMouseToDataCoordinates(xy(1,1), xy(1,2), 'shown', 0);
             else
                 if obj.mibModel.getImageProperty('blockModeSwitch') == 1

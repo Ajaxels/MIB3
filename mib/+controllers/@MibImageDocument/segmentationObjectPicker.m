@@ -11,6 +11,12 @@ function segmentationObjectPicker(obj, yxzCoordinate, modifier)
 % object selection), Lasso/Rectangle/Ellipse/Polyline (ROI-based), and
 % Mask within Selection (AND operation).
 %
+% The 2D/3D switch is the ``objectPickerObjects3D`` checkbox ("3D objects")
+% of the Object Picker tool in the Segmentation panel; the 3D switch of the
+% Selection panel (``obj.mibModel.applySegmentationIn3D``) is ignored by this
+% tool. In 3D the Click mode needs the object statistics from
+% ``recalculateObjects`` (the "Recalculate stats for 3D objects" button).
+%
 % Input Arguments:
 %   - **yxzCoordinate** - [vector] ``[y, x, z]`` coordinates of starting point;
 %     ``[y, x]`` is sufficient for 2D case
@@ -43,11 +49,13 @@ function segmentationObjectPicker(obj, yxzCoordinate, modifier)
 if obj.mibModel.disableSegmentation; return; end
 
 id = obj.mibModel.getActiveId();
-switch3d = obj.mibModel.applySegmentationIn3D;
 
 % get the sub-tool from lassoType dropdown
 segmHandles = obj.mibController.cSegmentation.handles;
 subTool = segmHandles.lassoType.Value;
+% 3D picking is governed by the '3D objects' checkbox of the tool, not by
+% obj.mibModel.applySegmentationIn3D (the 3D switch of the Selection panel)
+switch3d = segmHandles.objectPickerObjects3D.Value;
 
 % BigData: 2D only, and only these modes; all read and write at FULL resolution
 % (magFactor = 1): getData2D otherwise returns the displayed pyramid level while
