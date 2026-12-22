@@ -132,6 +132,49 @@ classdef MaterialsTest < matlab.unittest.TestCase
             testCase.verifyEqual(ds.labels.materialsCount, 2);
         end
 
+        function reorderMaterials_pixelsFollowNames(testCase)
+            % a 3-cycle: unlike a swap it differs from its own inverse, so a
+            % pixel remap in the wrong direction is caught
+            newOrder = [1 2 3 6 4 5];
+            getOptions = struct('id', 1, 'blockModeSwitch', 0);
+            for modelType = ["labels63", "labels255"]
+                [mibModel, gt] = mibtest.helpers.buildSyntheticModel('modelType', char(modelType));
+                dataset = mibModel.I{1};
+                dataset.labels.materialNames  = compose('mat%d', (1:6)');
+                dataset.labels.materialColors = rand(6, 3);
+
+                dataset.reorderMaterials(newOrder);
+
+                labels = mibModel.getData3D('labels', 1, 3, NaN, getOptions);
+                expectedLabels = zeros(size(gt.labels), 'uint8');
+                for newIndex = 1:6
+                    oldIndex = newOrder(newIndex);
+                    testCase.verifyEqual(dataset.labels.materialNames{newIndex}, sprintf('mat%d', oldIndex));
+                    expectedLabels(gt.labels == oldIndex) = newIndex;
+                end
+                testCase.verifyTrue(isequal(labels{1}, expectedLabels), ...
+                    sprintf('%s: pixel values do not follow the reordered names', modelType));
+            end
+        end
+
+        function reorderMaterials_labels255_topIndexRemapped(testCase)
+            % index 255 is the top of uint8, where img + 1 would saturate
+            [mibModel, ~] = mibtest.helpers.buildSyntheticModel('modelType', 'labels255');
+            options = struct('id', 1, 'blockModeSwitch', 0);
+            labelsIn = zeros([64 64 16], 'uint8');
+            labelsIn(1) = 255;
+            labelsIn(2) = 254;
+            mibModel.setData3D(labelsIn, 'labels', 1, 3, [], options);
+            dataset = mibModel.I{1};
+            dataset.labels.materialNames  = compose('mat%d', (1:255)');
+            dataset.labels.materialColors = rand(255, 3);
+
+            dataset.reorderMaterials([255 1:254]);
+
+            labels = mibModel.getData3D('labels', 1, 3, NaN, options);
+            testCase.verifyEqual(labels{1}(1:3), uint8([1 255 0]));
+        end
+
         % -----------------------------------------------------------------
         % removeMaterial
         % -----------------------------------------------------------------

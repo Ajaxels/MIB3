@@ -214,13 +214,15 @@ classdef OmeTiffSaver < io.savers.BaseSaver
             % --- "Define naming" dialog (2D mode only) ---
             if strcmp(saving3d, '2D') && ~options.silent && ~callerSetFilename
                 prompts = {'Filename generator:'};
-                defAns  = {{'Use original filename', 'Use sequential filename', 2}};
+                settings = obj.recallDialogSettings('OmeTiff', struct('FilenameGenerator', 'Use sequential filename'));
+                defAns  = {obj.dropdownItems({'Use original filename', 'Use sequential filename'}, settings.FilenameGenerator)};
                 dlgOpts.mibPath     = obj.mibPath;
                 dlgOpts.WindowStyle = 'modal';
                 answer = utils.dlgs.inputUniversalDlg(obj.ParentFigure, '', prompts, defAns, ...
                     'Define naming', dlgOpts);
                 if isempty(answer); return; end
                 options.FilenameGenerator = answer{1};
+                obj.storeDialogSettings('OmeTiff', struct('FilenameGenerator', answer{1}));
             end
 
             % --- permute MIB3 [H,W,D,C,T] → [H,W,C,D,T] for mibImage2ometiff ---
@@ -330,13 +332,15 @@ classdef OmeTiffSaver < io.savers.BaseSaver
             % --- "Define naming" dialog (2D mode only) ---
             if strcmp(saving3d, '2D') && ~options.silent && ~callerSetFilename
                 prompts = {'Filename generator:'};
-                defAns  = {{'Use original filename', 'Use sequential filename', 2}};
+                settings = obj.recallDialogSettings('OmeTiff', struct('FilenameGenerator', 'Use sequential filename'));
+                defAns  = {obj.dropdownItems({'Use original filename', 'Use sequential filename'}, settings.FilenameGenerator)};
                 dlgOpts.mibPath     = obj.mibPath;
                 dlgOpts.WindowStyle = 'modal';
                 answer = utils.dlgs.inputUniversalDlg(obj.ParentFigure, '', prompts, defAns, ...
                     'Define naming', dlgOpts);
                 if isempty(answer); return; end
                 options.FilenameGenerator = answer{1};
+                obj.storeDialogSettings('OmeTiff', struct('FilenameGenerator', answer{1}));
             end
 
             % --- pixel size (default 1×1×1 µm) ---

@@ -11,11 +11,17 @@ function updateWidgets(obj)
 % (pixSize, SliceName, Colormap, Extras, customMeta, …) gets a single
 % ``'Loading…'`` placeholder child instead.  Real children are populated
 % on demand by :meth:`treeNodeExpanded_Callback` when the user expands a
-% section.  This makes every dataset-switch update nearly instantaneous
-% regardless of dataset size.
+% section.  This keeps the dataset-switch update fast regardless of dataset
+% size.
+%
+% Nodes that were expanded before the update (``obj.expandedNodePaths``) are
+% expanded again and the selected node is selected again. Nodes that are
+% absent from the active dataset are skipped, sections with more than 200
+% entries stay collapsed (see :meth:`restoreExpandedNodes`).
 
 tree = obj.view.handles.metaTree;
 tree.NodeExpandedFcn = @obj.treeNodeExpanded_Callback;
+tree.NodeCollapsedFcn = @(~, event) obj.treeNodeCollapsed_Callback(event);
 
 if ~isempty(tree.Children)
     delete(tree.Children);
@@ -151,23 +157,21 @@ if ~isempty(pyramid.levelNames)
     addLoadingPlaceholder(pyramidNode);
 end
 
-% Restore rendering and expand root to show first level.
-tree.Visible = 'on';
-expand(rootNode);
-
-% Build flat node list for search (skeleton only; updated on each expansion).
-obj.allTreeNodes = obj.flattenTreeNodes(tree);
-
 % Build complete metadata search list (includes collapsed sections).
 obj.metaSearchList = obj.buildMetaSearchList();
 
-% Restore selection - works for first-level nodes; child nodes inside a
-% deferred section are not found until that section is expanded.
-if ~isempty(obj.selectedNodeText) && ~isempty(obj.allTreeNodes)
-    searchPrefix = [obj.selectedNodeText, ':'];
+% Restore rendering and expand the nodes that were expanded before the update.
+tree.Visible = 'on';
+obj.restoreExpandedNodes(tree);
+
+% Build flat node list for search (without collapsed sections; updated on each expansion).
+obj.allTreeNodes = obj.flattenTreeNodes(tree);
+
+% Restore selection by path: a text such as 'Name' may occur in several
+% sections. Nodes inside a collapsed section are not found.
+if obj.selectedNodePath ~= ""
     for nodeIdx = 1:numel(obj.allTreeNodes)
-        nodeText = obj.allTreeNodes{nodeIdx}.Text;
-        if strcmp(nodeText, obj.selectedNodeText) || startsWith(nodeText, searchPrefix)
+        if obj.getNodePath(obj.allTreeNodes{nodeIdx}) == obj.selectedNodePath
             obj.view.handles.metaTree.SelectedNodes = obj.allTreeNodes{nodeIdx};
             scroll(obj.view.handles.metaTree, obj.allTreeNodes{nodeIdx});
             break;

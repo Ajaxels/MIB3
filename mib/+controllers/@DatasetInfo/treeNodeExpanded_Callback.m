@@ -11,12 +11,18 @@ function treeNodeExpanded_Callback(obj, ~, event)
 % this callback removes the placeholder and inserts real child nodes from
 % the active dataset metadata.  After populating, the node is kept expanded
 % and the flat search index is refreshed.
+%
+% The node is also added to ``obj.expandedNodePaths``, from which
+% :meth:`updateWidgets` restores the expanded nodes when the tree is rebuilt.
 
 if obj.mibModel.preferences.System.DeveloperMode
     fprintf('controllers.DatasetInfo.treeNodeExpanded_Callback: triggered\n');
 end
 node = event.Node;
 nodeData = node.NodeData;
+
+% Remember the node to keep it expanded when the tree is rebuilt.
+obj.expandedNodePaths = union(obj.expandedNodePaths, obj.getNodePath(node));
 
 % Only act on deferred nodes that still carry the loading placeholder.
 if isempty(node.Children); return; end
@@ -139,6 +145,7 @@ end
 
 % Keep the node expanded now that real children are in place.
 expand(node);
+obj.restoreExpandedNodes(node);
 
 % Refresh flat node list so the search covers newly populated nodes.
 obj.allTreeNodes = obj.flattenTreeNodes(obj.view.handles.metaTree);

@@ -21,6 +21,8 @@ classdef DatasetInfo < handle
         view                % handle to DatasetInfoGUI (set by core.ChildView)
         listener            % cell array of listener handles
         selectedNodeText    % key name of the currently selected tree node
+        selectedNodePath    % path of the last selected tree node, see getNodePath
+        expandedNodePaths   % string array with paths of the expanded tree nodes, see getNodePath
         foundNodeIndex      % index of the last found entry during search (into metaSearchList)
         allTreeNodes        % flat cell array of rendered tree nodes for tree navigation
         metaSearchList      % flat cell array of all metadata entries for search
@@ -111,6 +113,8 @@ classdef DatasetInfo < handle
 
             obj.mibModel = mibModel;
             obj.selectedNodeText = '';
+            obj.selectedNodePath = "";
+            obj.expandedNodePaths = "meta";   % the root node starts expanded
             obj.foundNodeIndex = 0;
             obj.allTreeNodes = {};
 
@@ -193,6 +197,7 @@ classdef DatasetInfo < handle
                 selectedParameterValue = nodeText;
             end
 
+            obj.selectedNodePath = obj.getNodePath(nodes(1));
             obj.view.handles.selectedParameterLabel.Text  = obj.selectedNodeText;
             obj.view.handles.selectedParameterValue.Value = selectedParameterValue;
             
@@ -1186,6 +1191,83 @@ classdef DatasetInfo < handle
         end
 
         % ---------------------------------------------------------------
+        function nodePath = getNodePath(~, node)
+            % GETNODEPATH - Identify a tree node by its position in the metadata.
+            %
+            % The path is built from the ``NodeData`` of the node and all its
+            % ancestors and not from the node texts, because a text may contain
+            % a value (``'Image pyramid: 5 levels'``). The same metadata entry
+            % therefore has the same path in every dataset.
+            %
+            % Input Arguments:
+            %   - **node** - tree node (matlab.ui.container.TreeNode)
+            %
+            % Output Arguments:
+            %   - **nodePath** - string, one ``key|subIndex|cellIndex`` part per
+            %     tree level (without the empty indices), separated with ``/``.
+            %     The root node is ``"meta"``.
+            nodePath = "";
+            while isa(node, 'matlab.ui.container.TreeNode')
+                nodeData = node.NodeData;
+                cellIndex = [];
+                if isfield(nodeData, 'cellIndex'); cellIndex = nodeData.cellIndex; end
+                nodePart = join([string(nodeData.key), string(nodeData.subIndex), string(cellIndex)], "|");   % empty indices are left out
+                if nodePath == ""
+                    nodePath = nodePart;
+                else
+                    nodePath = nodePart + "/" + nodePath;
+                end
+                node = node.Parent;
+            end
+        end
+
+        % ---------------------------------------------------------------
+        function treeNodeCollapsed_Callback(obj, event)
+            % TREENODECOLLAPSED_CALLBACK - Forget a node collapsed by the user.
+            %
+            % Paths of the expanded nodes inside the collapsed one are kept, so
+            % that they are shown expanded when the node is expanded again.
+            obj.expandedNodePaths = setdiff(obj.expandedNodePaths, obj.getNodePath(event.Node));
+        end
+
+        % ---------------------------------------------------------------
+        function restoreExpandedNodes(obj, parentNode)
+            % RESTOREEXPANDEDNODES - Expand children of a node that are listed in expandedNodePaths.
+            %
+            % Works recursively and populates deferred sections on the way.
+            % Paths that are absent from the active dataset are skipped but
+            % stay in the list, so the nodes are expanded again after returning
+            % to a dataset that has them.
+            %
+            % Deferred sections with more than 200 entries (e.g. ``SliceName``
+            % of a long stack) stay collapsed: creating a tree node takes
+            % 3-4 ms and the tree is rebuilt on every ``UpdateGuiWidgets``
+            % event, 1000 nodes would block MIB for several seconds each time.
+            % The entries are counted in ``obj.metaSearchList``, which should
+            % be up to date.
+            %
+            % Input Arguments:
+            %   - **parentNode** - tree or tree node, its children are checked
+            maxSectionEntries = 200;
+            childNodes = parentNode.Children;
+            for childIdx = 1:numel(childNodes)
+                childNode = childNodes(childIdx);
+                if isempty(childNode.Children); continue; end
+                if ~ismember(obj.getNodePath(childNode), obj.expandedNodePaths); continue; end
+                if strcmp(childNode.Children(1).NodeData.key, '__loading__')
+                    sectionKey = string(childNode.NodeData.key);
+                    numEntries = nnz(cellfun(@(entry) strcmp(entry.sectionKey, sectionKey), obj.metaSearchList));
+                    if numEntries > maxSectionEntries; continue; end
+                    % populates the section and restores the nodes inside it
+                    obj.treeNodeExpanded_Callback([], struct('Node', childNode));
+                else
+                    expand(childNode);
+                    obj.restoreExpandedNodes(childNode);
+                end
+            end
+        end
+
+        % ---------------------------------------------------------------
         function updateSiblingIndices(~, deletedNode, deletedIndex)
             % UPDATESIBLINGINDICES - Decrement numeric subIndex of siblings
             % above the deleted index so that subsequent deletions stay
@@ -1495,11 +1577,8 @@ classdef DatasetInfo < handle
             if ~isempty(entry.sectionKey)
                 sectionNode = obj.findSectionNode(entry.sectionKey, entry.sectionPopulationType);
                 if ~isempty(sectionNode)
-                    if ~isempty(sectionNode.Children) && ...
-                            isfield(sectionNode.Children(1).NodeData, 'key') && ...
-                            strcmp(sectionNode.Children(1).NodeData.key, '__loading__')
-                        obj.treeNodeExpanded_Callback([], struct('Node', sectionNode));
-                    end
+                    % remembers the section as expanded and populates it when needed
+                    obj.treeNodeExpanded_Callback([], struct('Node', sectionNode));
                     expand(sectionNode);
                     obj.allTreeNodes = obj.flattenTreeNodes(tree);
                 end

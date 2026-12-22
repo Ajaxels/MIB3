@@ -250,22 +250,28 @@ classdef TiffSaver < io.savers.BaseSaver
             hasSliceSizes = isfield(metadata, 'sliceSize') && size(metadata.sliceSize, 1) == nD;
             if ~options.silent && ~callerSetFilename && nD > 1
                 prompts = {'Filename generator:'; 'Multi-dimensional saving policy:'};
-                defAns  = {{'Use original filename', 'Use sequential filename', 2}; ...
-                           {'3D stack', '2D sequence', 1}};
+                settings = obj.recallDialogSettings('Tiff', struct('FilenameGenerator', 'Use sequential filename', ...
+                    'Saving3DPolicy', '3D stack', 'RestoreOriginalSize', 'No'));
+                defAns  = {obj.dropdownItems({'Use original filename', 'Use sequential filename'}, settings.FilenameGenerator); ...
+                           obj.dropdownItems({'3D stack', '2D sequence'}, settings.Saving3DPolicy)};
                 if hasSliceSizes
                     prompts{end+1} = 'Restore original slice dimensions:';
-                    defAns{end+1}  = {'No', 'Yes', 1};
+                    defAns{end+1}  = obj.dropdownItems({'No', 'Yes'}, settings.RestoreOriginalSize);
                 end
                 dlgOpts.mibPath     = obj.mibPath;
                 dlgOpts.WindowStyle = 'modal';
                 answer = utils.dlgs.inputUniversalDlg(obj.ParentFigure, '', prompts, defAns, ...
                     'TIF saving settings', dlgOpts);
                 if isempty(answer); return; end
-                options.FilenameGenerator = answer{1};
-                options.Saving3DPolicy    = answer{2};
+                options.FilenameGenerator  = answer{1};
+                options.Saving3DPolicy     = answer{2};
+                settings.FilenameGenerator = answer{1};
+                settings.Saving3DPolicy    = answer{2};
                 if hasSliceSizes
-                    options.RestoreOriginalSize = strcmp(answer{3}, 'Yes');
+                    options.RestoreOriginalSize  = strcmp(answer{3}, 'Yes');
+                    settings.RestoreOriginalSize = answer{3};
                 end
+                obj.storeDialogSettings('Tiff', settings);
             end
 
             % --- outer waitbar for time series ---
@@ -459,22 +465,28 @@ classdef TiffSaver < io.savers.BaseSaver
             hasSliceSizes = isfield(metadata, 'sliceSize') && size(metadata.sliceSize, 1) == nD;
             if ~options.silent && ~callerSetFilename && nD > 1
                 prompts = {'Filename generator:'; 'Multi-dimensional saving policy:'};
-                defAns  = {{'Use original filename', 'Use sequential filename', 2}; ...
-                           {'3D stack', '2D sequence', 1}};
+                settings = obj.recallDialogSettings('Tiff', struct('FilenameGenerator', 'Use sequential filename', ...
+                    'Saving3DPolicy', '3D stack', 'RestoreOriginalSize', 'No'));
+                defAns  = {obj.dropdownItems({'Use original filename', 'Use sequential filename'}, settings.FilenameGenerator); ...
+                           obj.dropdownItems({'3D stack', '2D sequence'}, settings.Saving3DPolicy)};
                 if hasSliceSizes
                     prompts{end+1} = 'Restore original slice dimensions:';
-                    defAns{end+1}  = {'No', 'Yes', 1};
+                    defAns{end+1}  = obj.dropdownItems({'No', 'Yes'}, settings.RestoreOriginalSize);
                 end
                 dlgOpts.mibPath     = obj.mibPath;
                 dlgOpts.WindowStyle = 'modal';
                 answer = utils.dlgs.inputUniversalDlg(obj.ParentFigure, '', prompts, defAns, ...
                     'TIF saving settings', dlgOpts);
                 if isempty(answer); return; end
-                options.FilenameGenerator = answer{1};
-                options.Saving3DPolicy    = answer{2};
+                options.FilenameGenerator  = answer{1};
+                options.Saving3DPolicy     = answer{2};
+                settings.FilenameGenerator = answer{1};
+                settings.Saving3DPolicy    = answer{2};
                 if hasSliceSizes
-                    options.RestoreOriginalSize = strcmp(answer{3}, 'Yes');
+                    options.RestoreOriginalSize  = strcmp(answer{3}, 'Yes');
+                    settings.RestoreOriginalSize = answer{3};
                 end
+                obj.storeDialogSettings('Tiff', settings);
             end
 
             wbOuter = [];

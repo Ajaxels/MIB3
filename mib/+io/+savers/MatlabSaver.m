@@ -496,19 +496,24 @@ classdef MatlabSaver < io.savers.BaseSaver
                 if isfield(options, 'mibPath'); mibPathLocal = options.mibPath; end
                 dlgOpts.mibPath     = mibPathLocal;
                 dlgOpts.WindowStyle = 'modal';
+                settings = obj.recallDialogSettings('Model2DSequence', ...
+                    struct('FilenameGenerator', 'Use sequential filename', 'RestoreOriginalSize', 'No'));
                 prompts = {'Filename generator:'};
-                defAns  = {{'Use sequential filename', 'Use original filename', 1}};
+                defAns  = {obj.dropdownItems({'Use sequential filename', 'Use original filename'}, settings.FilenameGenerator)};
                 if hasSliceSizes
                     prompts{end+1} = 'Restore original slice dimensions:';
-                    defAns{end+1}  = {'No', 'Yes', 1};
+                    defAns{end+1}  = obj.dropdownItems({'No', 'Yes'}, settings.RestoreOriginalSize);
                 end
                 answer = utils.dlgs.inputUniversalDlg(parentFig, '', prompts, defAns, ...
                     'Model 2D sequence saving options', dlgOpts);
                 if isempty(answer); return; end
-                options.FilenameGenerator = answer{1};
+                options.FilenameGenerator  = answer{1};
+                settings.FilenameGenerator = answer{1};
                 if hasSliceSizes
-                    options.RestoreOriginalSize = strcmp(answer{2}, 'Yes');
+                    options.RestoreOriginalSize  = strcmp(answer{2}, 'Yes');
+                    settings.RestoreOriginalSize = answer{2};
                 end
+                obj.storeDialogSettings('Model2DSequence', settings);
             end
 
             sliceNames = obj.buildSliceNames(baseName, pathStr, nZ, ext, options, metadata);
@@ -638,14 +643,17 @@ classdef MatlabSaver < io.savers.BaseSaver
                 if isfield(options,'mibPath'); mibPathLocal = options.mibPath; end
 
                 prompts = {'Saving policy:'; 'Filename policy (2D sequence only):'};
-                defAns  = {{'3D stack', '2D sequence', 1}; ...
-                           {'Use sequential filename', 'Use existing name', 1}};
+                settings = obj.recallDialogSettings('MibCat', ...
+                    struct('Saving3DPolicy', '3D stack', 'FilenamePolicy', 'Use sequential filename'));
+                defAns  = {obj.dropdownItems({'3D stack', '2D sequence'}, settings.Saving3DPolicy); ...
+                           obj.dropdownItems({'Use sequential filename', 'Use existing name'}, settings.FilenamePolicy)};
                 dlgOpt.mibPath = mibPathLocal;
                 answer = utils.dlgs.inputUniversalDlg(parentFig, '', prompts, defAns, ...
                     'mibCat saving options', dlgOpt);
                 if isempty(answer); return; end
                 options.Saving3DPolicy = answer{1};
                 options.FilenamePolicy  = answer{2};
+                obj.storeDialogSettings('MibCat', struct('Saving3DPolicy', answer{1}, 'FilenamePolicy', answer{2}));
             end
 
             % Map FilenamePolicy → FilenameGenerator so buildSliceNames

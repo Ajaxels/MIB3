@@ -152,6 +152,8 @@ classdef ImodContourSaver < io.savers.BaseSaver
 
             fnOut = [];
 
+            callerFields = fieldnames(options);
+
             % --- defaults ---
             if ~isfield(options, 'showWaitbar');          options.showWaitbar          = true;   end
             if ~isfield(options, 'silent');               options.silent               = false;  end
@@ -163,11 +165,14 @@ classdef ImodContourSaver < io.savers.BaseSaver
             % --- interactive dialog (skipped in silent/batch mode) ---
             if ~options.silent
                 prompts  = {'Take each Nth point in contours (> 0):'};
-                defAns   = {num2str(options.xyScaleFactor)};
+                settings = obj.recallDialogSettings('ImodContours', ...
+                    struct('xyScaleFactor', options.xyScaleFactor), callerFields);
+                defAns   = {num2str(settings.xyScaleFactor)};
                 dlgTitle = 'Export to IMOD';
                 answer = utils.dlgs.inputUniversalDlg(obj.ParentFigure, '', prompts, defAns, dlgTitle);
                 if isempty(answer); return; end
                 options.xyScaleFactor = str2double(answer{1});
+                obj.storeDialogSettings('ImodContours', struct('xyScaleFactor', options.xyScaleFactor));
             end
 
             % Warn if caller has incorrectly specified an image layer

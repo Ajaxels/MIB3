@@ -161,6 +161,7 @@ classdef JpgSaver < io.savers.BaseSaver
             callerSetQuality     = isfield(options, 'Quality');
             callerSetCompression = isfield(options, 'Compression');
             callerSetFilename    = isfield(options, 'FilenameGenerator');
+            callerFields         = fieldnames(options);
 
             % --- defaults ---
             if ~isfield(options, 'showWaitbar');       options.showWaitbar    = true;   end
@@ -214,16 +215,19 @@ classdef JpgSaver < io.savers.BaseSaver
 
             if ~options.silent && (~callerSetQuality || ~callerSetCompression || showNaming)
                 prompts = {'Compression mode:'; 'Quality (0-100):'};
-                defAns  = {{'lossy', 'lossless', 1}; 
-                    struct('Spinner', true, 'Value', options.Quality, 'Limits', [0 100], 'Step', 1, 'Round', true)};
+                settings = obj.recallDialogSettings('Jpg', struct('Compression', options.Compression, ...
+                    'Quality', options.Quality, 'FilenameGenerator', 'Use original filename', ...
+                    'RestoreOriginalSize', 'No'), callerFields);
+                defAns  = {obj.dropdownItems({'lossy', 'lossless'}, settings.Compression); ...
+                    struct('Spinner', true, 'Value', settings.Quality, 'Limits', [0 100], 'Step', 1, 'Round', true)};
 
                 if showNaming
                     prompts{end+1} = 'Filename generator:';
-                    defAns{end+1}  = {'Use original filename', 'Use sequential filename', 1};
+                    defAns{end+1}  = obj.dropdownItems({'Use original filename', 'Use sequential filename'}, settings.FilenameGenerator);
                 end
                 if hasSliceSizes && nD > 1
                     prompts{end+1} = 'Restore original slice dimensions:';
-                    defAns{end+1}  = {'No', 'Yes', 1};
+                    defAns{end+1}  = obj.dropdownItems({'No', 'Yes'}, settings.RestoreOriginalSize);
                 end
                 dlgOpts.mibPath     = obj.mibPath;
                 dlgOpts.WindowStyle = 'modal';
@@ -233,13 +237,19 @@ classdef JpgSaver < io.savers.BaseSaver
                 if isempty(answer); return; end
                 options.Compression = answer{1};
                 options.Quality     = answer{2};
+                settings.Compression = answer{1};
+                settings.Quality     = answer{2};
                 nextIdx = 3;
                 if showNaming
-                    options.FilenameGenerator = answer{nextIdx}; nextIdx = nextIdx + 1;
+                    options.FilenameGenerator  = answer{nextIdx};
+                    settings.FilenameGenerator = answer{nextIdx};
+                    nextIdx = nextIdx + 1;
                 end
                 if hasSliceSizes && nD > 1
-                    options.RestoreOriginalSize = strcmp(answer{nextIdx}, 'Yes');
+                    options.RestoreOriginalSize  = strcmp(answer{nextIdx}, 'Yes');
+                    settings.RestoreOriginalSize = answer{nextIdx};
                 end
+                obj.storeDialogSettings('Jpg', settings);
             end
 
             % --- build output names ---

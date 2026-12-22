@@ -56,6 +56,11 @@ sessionSettings.contentAwareFill.FillOrder   = 'gradient';
 % (models.MibModel.stitchModelInstances and controllers.MibDeep.mergeInstancesTo3D),
 % because they show the same dialog for the same algorithm.
 
+% NOTE: sessionSettings.Saving is absent for the same reason - the settings dialogs
+% shown while saving images, models and masks own it. The savers keep their answers in
+% .Saving.(layerType).(dialogName) (io.savers.BaseSaver.recallDialogSettings /
+% storeDialogSettings), models.MibModel.saveImage the pyramid level in .Saving.PyramidLevel.
+
 % add physical pixel size in meters
 pixelsPerInch = get(0, 'ScreenPixelsPerInch');
 sessionSettings.metersPerPixel = 0.0254/pixelsPerInch;

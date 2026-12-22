@@ -100,7 +100,8 @@ if strcmp(hWidget.Value, 'BigData') && ~strcmp(convDs.datasetType, 'BigData') &&
     % preset regardless of the dataset's actual voxel size, same as the Export dialogs.
     datasetInfo = struct('Y', convDs.image.height, 'X', convDs.image.width, ...
         'Z', convDs.image.depth, 'pixSize', convDs.image.pixSize);
-    zOpt = io.savers.Zarr3Saver.optionsDialog(obj.view.gui, obj.mibModel.mibPath, false, datasetInfo);
+    zOpt = io.savers.Zarr3Saver(struct('ParentFigure', obj.view.gui, 'mibPath', obj.mibModel.mibPath, ...
+        'mibModel', obj.mibModel)).askExportOptions(false, datasetInfo);
     if isempty(zOpt); hWidget.Value = hData.PreviousValue; return; end   % cancelled settings
 
     zOpt.ParentFigure = obj.view.gui;   % the saver shows a progress dialog with Cancel

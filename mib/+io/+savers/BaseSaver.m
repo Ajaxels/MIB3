@@ -64,6 +64,19 @@ classdef (Abstract) BaseSaver < handle
         % Handle to an indeterminate uiprogressdlg created upstream (before data
         % extraction).  When set, createProgressDialog() reuses and switches this
         % dialog to determinate mode instead of creating a new one.
+        layerType (1,:) char = 'image'
+        % Layer being saved, 'image' | 'labels' | 'mask'; the answers of the
+        % settings dialogs are remembered separately for each of them.
+        % Set from options.layerType at construction time.
+    end
+
+    properties (Transient)
+        mibModel = []
+        % Handle to models.MibModel, the owner of sessionSettings.Saving where the
+        % answers of the settings dialogs are remembered. Set from options.mibModel
+        % at construction time; empty in standalone use, then nothing is remembered.
+        % Transient: a saver sent to a parallel worker must not take the open
+        % datasets along.
     end
 
     % ------------------------------------------------------------------ %
@@ -228,6 +241,8 @@ classdef (Abstract) BaseSaver < handle
             %     - `` `.mibPath` `` - [char] path to MIB installation directory
             %     - `` `.ParentFigure` `` - handle to main MIB window for ``uiprogressdlg``
             %     - `` `.waitbarHandle` `` - *(optional)* handle to upstream indeterminate progress dialog
+            %     - `` `.layerType` `` - ``'image'`` | ``'labels'`` | ``'mask'``
+            %     - `` `.mibModel` `` - handle to ``models.MibModel``, enables remembering of dialog answers
             %
             %     All fields are optional; absent or empty values are silently ignored.
             %
@@ -243,6 +258,93 @@ classdef (Abstract) BaseSaver < handle
             if isfield(options, 'waitbarHandle') && ~isempty(options.waitbarHandle)
                 obj.WaitbarHandle = options.waitbarHandle;
             end
+            if isfield(options, 'layerType') && ~isempty(options.layerType)
+                obj.layerType = lower(options.layerType);
+            end
+            if isfield(options, 'mibModel') && ~isempty(options.mibModel)
+                obj.mibModel = options.mibModel;
+            end
+        end
+
+        function settings = recallDialogSettings(obj, dialogName, settings, callerFields)
+            % RECALLDIALOGSETTINGS - Replace dialog defaults with the answers given earlier in this session.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      settings = obj.recallDialogSettings(dialogName, settings)
+            %      settings = obj.recallDialogSettings(dialogName, settings, callerFields)
+            %
+            % Reads ``mibModel.sessionSettings.Saving.(layerType).(dialogName)``,
+            % written by ``storeDialogSettings``. Call it only when a dialog is
+            % about to be shown: silent and batch saves must not depend on what was
+            % selected in the GUI before.
+            %
+            % Input Arguments:
+            %   - **dialogName** - [char] key of the dialog, a valid field name, e.g. ``'Tiff'``
+            %   - **settings** - struct with the default value of every dialog field;
+            %     stored fields that are not listed here are ignored
+            %   - **callerFields** - *(optional)* [cell of char] fields set explicitly by
+            %     the caller of the saver; they keep the value from ``settings``
+            %
+            % Output Arguments:
+            %   - **settings** - the same struct with the remembered values; unchanged
+            %     without ``mibModel`` or before the first use of the dialog
+            if nargin < 4; callerFields = {}; end
+            if isempty(obj.mibModel); return; end
+            stored = obj.mibModel.sessionSettings;
+            for level = {'Saving', obj.layerType, dialogName}
+                if ~isfield(stored, level{1}); return; end
+                stored = stored.(level{1});
+            end
+            recalledFields = setdiff(intersect(fieldnames(settings), fieldnames(stored)), callerFields);
+            for k = 1:numel(recalledFields)
+                settings.(recalledFields{k}) = stored.(recalledFields{k});
+            end
+        end
+
+        function storeDialogSettings(obj, dialogName, settings)
+            % STOREDIALOGSETTINGS - Remember the answers of a settings dialog for this session.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      obj.storeDialogSettings(dialogName, settings)
+            %
+            % Counterpart of ``recallDialogSettings``. The fields are merged into the
+            % stored ones, so a field that the dialog did not show this time (e.g.
+            % "Restore original slice dimensions") keeps its earlier value. NaN,
+            % the result of a text that is not a number, is not stored.
+            %
+            % Input Arguments:
+            %   - **dialogName** - [char] key of the dialog, see ``recallDialogSettings``
+            %   - **settings** - struct with the answers to remember
+            if isempty(obj.mibModel); return; end
+            settingNames = fieldnames(settings);
+            for k = 1:numel(settingNames)
+                value = settings.(settingNames{k});
+                if isnumeric(value) && any(isnan(value(:))); continue; end
+                obj.mibModel.sessionSettings.Saving.(obj.layerType).(dialogName).(settingNames{k}) = value;
+            end
+        end
+
+        function dropdownAnswer = dropdownItems(~, items, selectedItem)
+            % DROPDOWNITEMS - Dropdown entry for ``inputUniversalDlg`` with the given item selected.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %      dropdownAnswer = obj.dropdownItems(items, selectedItem)
+            %
+            % Input Arguments:
+            %   - **items** - [1xN cell of char] dropdown items
+            %   - **selectedItem** - [char] item to select; the first one when it is not in the list
+            %
+            % Output Arguments:
+            %   - **dropdownAnswer** - ``[items, {index}]``
+            selectedIndex = find(strcmp(items, selectedItem), 1);
+            if isempty(selectedIndex); selectedIndex = 1; end
+            dropdownAnswer = [items, {selectedIndex}];
         end
 
         function wb = createProgressDialog(obj, title, message, cancelable, indeterminate)

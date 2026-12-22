@@ -1012,6 +1012,66 @@ classdef Zarr3Saver < io.savers.BaseSaver
         end
     end
 
+    methods
+        function options = askExportOptions(obj, isModel, datasetInfo)
+            % ASKEXPORTOPTIONS - ``optionsDialog`` that opens on the answers given earlier in this session.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %       saver = io.savers.Zarr3Saver(struct('ParentFigure', parentFig, ...
+            %           'mibPath', obj.mibModel.mibPath, 'mibModel', obj.mibModel));
+            %       options = saver.askExportOptions(isModel, datasetInfo);
+            %
+            % All fields are remembered, separately for images and models (their method
+            % lists differ). The level count, chunk, shard and strategy are in addition
+            % kept apart for flat images (1-2 slices) and volumes, the two cases for
+            % which ``optionsDialog`` has different defaults: a chunk or strategy
+            % selected for a volume does not suit a slide scan and the other way round.
+            % ``ShardSize`` is stored in voxels, the form ``presetDefaults`` takes.
+            %
+            % Input Arguments:
+            %   - **isModel** - [logical] a model is exported, see ``optionsDialog``
+            %   - **datasetInfo** - struct with ``Y``, ``X``, ``Z``, ``pixSize``, or ``[]``
+            %
+            % Output Arguments:
+            %   - **options** - as returned by ``optionsDialog``, ``[]`` when cancelled
+            obj.layerType = 'image';
+            if isModel; obj.layerType = 'labels'; end
+            presetDefaults = obj.recallDialogSettings('Zarr3', struct('Compressors', [], 'DownsampleMethod', ''));
+            geometryKey = 'Zarr3Volume';
+            if ~isempty(datasetInfo) && datasetInfo.Z <= 2; geometryKey = 'Zarr3Flat'; end
+            geometry = obj.recallDialogSettings(geometryKey, ...
+                struct('Levels', [], 'ChunkSize', [], 'ShardSize', [], 'DownsampleStrategy', ''));
+            if ~isempty(geometry.ChunkSize)     % an empty ShardSize alone would mean "no sharding"
+                presetDefaults.ChunkSize = geometry.ChunkSize;
+                presetDefaults.ShardSize = geometry.ShardSize;
+            end
+            presetDefaults.Levels = geometry.Levels;
+            presetDefaults.DownsampleStrategy = geometry.DownsampleStrategy;
+
+            options = io.savers.Zarr3Saver.optionsDialog(obj.ParentFigure, obj.mibPath, isModel, datasetInfo, presetDefaults);
+            if isempty(options); return; end
+
+            geometry = struct('Levels', 0, 'DownsampleStrategy', options.DownsampleStrategy);   % 0 = auto
+            if isfield(options, 'Levels'); geometry.Levels = options.Levels; end
+            if isfield(options, 'ChunkSize')    % absent when the text was not three numbers
+                geometry.ChunkSize = options.ChunkSize;
+                geometry.ShardSize = [];
+                if isfield(options, 'ShardSize'); geometry.ShardSize = options.ShardSize .* options.ChunkSize; end
+            end
+            obj.storeDialogSettings(geometryKey, geometry);
+
+            codec = options.Compressors;
+            if ~isstruct(codec)
+                % a codec name alone means level 0 (codec default); spelled out,
+                % otherwise the dialog would show its own default level next time
+                codec = struct('name', codec, 'configuration', struct('level', 0));
+            end
+            obj.storeDialogSettings('Zarr3', struct('Compressors', codec, 'DownsampleMethod', options.DownsampleMethod));
+        end
+    end
+
     methods (Access = private)
         function [options, cancelled] = resolveExportOptions(obj, options, metadata, sizeYXZ)
             % RESOLVEEXPORTOPTIONS - show the zarr3 export-settings dialog when interactive.
@@ -1044,7 +1104,7 @@ classdef Zarr3Saver < io.savers.BaseSaver
                 datasetInfo = struct('Y', sizeYXZ(1), 'X', sizeYXZ(2), 'Z', sizeYXZ(3), ...
                     'pixSize', metadata.pixSize);
             end
-            dlgOptions = io.savers.Zarr3Saver.optionsDialog(obj.ParentFigure, obj.mibPath, isModel, datasetInfo);
+            dlgOptions = obj.askExportOptions(isModel, datasetInfo);
             if isempty(dlgOptions); cancelled = true; return; end
             fn = fieldnames(dlgOptions);
             for k = 1:numel(fn); options.(fn{k}) = dlgOptions.(fn{k}); end

@@ -317,7 +317,8 @@ Saves the model to a file in MATLAB format without prompting for a filename.
 
 ### Save model as...
 
-Prompts for a filename and format to save the model.
+Prompts for a filename and format to save the model.  
+MIB remembers the options you select in the saving dialogs until you close it.
 
 <div class="h4-like">Available formats</div>
 

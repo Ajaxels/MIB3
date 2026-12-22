@@ -51,9 +51,13 @@ for t = 1:numT
     M = obj.getData3D('labels', t, 3, NaN, options);
     if ~isempty(M) && ~isempty(M{1})
         img = M{1};
-        % Build mapping: 0 stays 0, then newOrder(k) maps to k
-        mapping = cast([0, newOrder], class(img));
-        newImg = mapping(img + 1);
+        % Build mapping: 0 stays 0, then newOrder(k) maps to k. The table is
+        % looked up by the old value, so newOrder is the index into it;
+        % using newOrder as the table itself gives the inverse permutation.
+        % intlut is used because img + 1 saturates for index 255 of uint8
+        mapping = uint8(0:255);
+        mapping(newOrder + 1) = 1:numel(newOrder);
+        newImg = intlut(img, mapping);
         obj.setData3D({newImg}, 'labels', t, 3, NaN, options);
     end
     if ~isempty(wb); wb.Value = t / numT * 0.9; end

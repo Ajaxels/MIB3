@@ -914,6 +914,10 @@ try
                     end
                     [net, info] = trainnet(AugTrainDS, net, @(Y,T)deepmib.customDiceForwardLoss(Y,T, dataDimension, useClasses), TrainingOptions);
                     fprintf('DeepMIB stop reason: %s\n', info.StopReason);
+                case 'crossEntropyDiceCustomClassificationLayer'
+                    dataDimension = 3;  % same rule as in updateSegmentationLayer
+                    if startsWith(obj.BatchOpt.Workflow{1}, '2D') || startsWith(obj.BatchOpt.Architecture{1}, 'Z2C'); dataDimension = 2; end
+                    [net, info] = trainnet(AugTrainDS, net, @(Y,T)deepmib.customCrossEntropyDiceLoss(Y, T, dataDimension), TrainingOptions);
                 %case 'focalLossLayer'
                     % focalLoss = focalCrossEntropy(dlX, targets, ...
                     %     'Gamma', obj.SegmentationLayerOpt.focalLossLayer.Gamma, ...

@@ -294,6 +294,7 @@ else
         saveOpts.overwrite    = true;
         saveOpts.ParentFigure = obj.mibGUI;
         saveOpts.mibPath      = obj.mibPath;
+        saveOpts.mibModel     = obj;    % the saver dialogs remember their answers in sessionSettings.Saving
         if isfield(BatchOptIn, 'PyramidLevel') && ~isempty(BatchOptIn.PyramidLevel)
             pyrLvl = BatchOptIn.PyramidLevel;
             if iscell(pyrLvl); pyrLvl = pyrLvl{1}; end
@@ -371,6 +372,7 @@ else
         saveOpts.overwrite    = true;
         saveOpts.ParentFigure = obj.mibGUI;
         saveOpts.mibPath      = obj.mibPath;
+        saveOpts.mibModel     = obj;    % the saver dialogs remember their answers in sessionSettings.Saving
 
         % --- pyramid level selection (Virtual / BigData with >1 level) ---
         % The chosen level is streamed slice-by-slice on save, so the full volume
@@ -399,15 +401,23 @@ else
                         levelItems{levelId}, saveImageLevelScales(levelId, 1));
                 end
             end
+            % the level exported last in this session, only for the same pyramid: in
+            % another one the same index would mean another resolution
+            defaultLevel = 1;
+            if isfield(obj.sessionSettings, 'Saving') && isfield(obj.sessionSettings.Saving, 'PyramidLevel') && ...
+                    isequal(obj.sessionSettings.Saving.PyramidLevel.levelSizes, levelSizes)
+                defaultLevel = obj.sessionSettings.Saving.PyramidLevel.level;
+            end
             dlgLevelOpts.mibPath     = obj.mibPath;
             dlgLevelOpts.WindowStyle = 'modal';
             answerLevel = utils.dlgs.inputUniversalDlg(obj.mibGUI, '', ...
-                {'Pyramid resolution level to export:'}, {[levelItems, {1}]}, ...
+                {'Pyramid resolution level to export:'}, {[levelItems, {defaultLevel}]}, ...
                 'Select pyramid level', dlgLevelOpts);
             if isempty(answerLevel); return; end   % user cancelled
             selectedLevel = find(strcmp(levelItems, answerLevel{1}), 1);
             if isempty(selectedLevel); selectedLevel = 1; end
             saveOpts.PyramidLevel = selectedLevel;
+            obj.sessionSettings.Saving.PyramidLevel = struct('levelSizes', levelSizes, 'level', selectedLevel);
         end
 
         % When saving image data: prompt the user to review / update voxel sizes
@@ -455,6 +465,7 @@ if ~isfield(BatchOptIn, 'mibBatchTooltip')
     saveOpts.overwrite    = true;
     saveOpts.ParentFigure = obj.mibGUI;
     saveOpts.mibPath      = obj.mibPath;
+    saveOpts.mibModel     = obj;
     if isfield(saveOpts, 'PyramidLevel') && iscell(saveOpts.PyramidLevel)
         saveOpts.PyramidLevel = saveOpts.PyramidLevel{1};   % normalise cell → scalar
     end

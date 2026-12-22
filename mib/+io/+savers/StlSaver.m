@@ -182,6 +182,8 @@ classdef StlSaver < io.savers.BaseSaver
 
             fnOut = [];
 
+            callerFields = fieldnames(options);
+
             % --- defaults ---
             if ~isfield(options, 'showWaitbar');   options.showWaitbar  = true;   end
             if ~isfield(options, 'silent');        options.silent       = false;  end
@@ -219,16 +221,23 @@ classdef StlSaver < io.savers.BaseSaver
                     'Reduce volume to width (px) [0 = no reduction]:'; ...
                     'Smoothing kernel width (px) [0 = no smoothing]:'; ...
                     'Max faces per mesh [0 = no limit]:'};
+                shown = obj.recallDialogSettings('Isosurface', struct('reduce', options.reduce, ...
+                    'smooth', options.smooth, 'maxFaces', options.maxFaces), callerFields);
                 defAns = { ...
-                    num2str(options.reduce); ...
-                    num2str(options.smooth); ...
-                    num2str(options.maxFaces)};
+                    num2str(shown.reduce); ...
+                    num2str(shown.smooth); ...
+                    num2str(shown.maxFaces)};
                 answer = utils.dlgs.inputUniversalDlg(obj.ParentFigure, '', prompts, defAns, ...
                     'Isosurface parameters', dlgOpt);
                 if isempty(answer); return; end
                 options.reduce   = str2double(answer{1});
                 options.smooth   = str2double(answer{2});
                 options.maxFaces = str2double(answer{3});
+                settings = struct('smooth', options.smooth, 'maxFaces', options.maxFaces);
+                % the default width depends on the image, so only a value that the
+                % user changed is remembered
+                if options.reduce ~= shown.reduce; settings.reduce = options.reduce; end
+                obj.storeDialogSettings('Isosurface', settings);
             end
 
             % Squeeze to [H, W, D]

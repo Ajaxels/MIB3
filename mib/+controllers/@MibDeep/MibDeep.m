@@ -443,9 +443,9 @@ classdef MibDeep < handle
             obj.BatchOpt.T_NumberOfClasses{2} = [1 Inf];
             obj.BatchOpt.T_SegmentationLayer = {'dicePixelCustomClassificationLayer'};
             if verLessThan('matlab','9.8')  % 'focalLossLayer' - is available from R2020a
-                obj.BatchOpt.T_SegmentationLayer{2} = {'pixelClassificationLayer', 'dicePixelClassificationLayer', 'dicePixelCustomClassificationLayer'};
+                obj.BatchOpt.T_SegmentationLayer{2} = {'pixelClassificationLayer', 'dicePixelClassificationLayer', 'dicePixelCustomClassificationLayer', 'crossEntropyDiceCustomClassificationLayer'};
             else
-                obj.BatchOpt.T_SegmentationLayer{2} = {'pixelClassificationLayer', 'focalLossLayer', 'dicePixelClassificationLayer', 'dicePixelCustomClassificationLayer'};
+                obj.BatchOpt.T_SegmentationLayer{2} = {'pixelClassificationLayer', 'focalLossLayer', 'dicePixelClassificationLayer', 'dicePixelCustomClassificationLayer', 'crossEntropyDiceCustomClassificationLayer'};
             end
             obj.BatchOpt.T_ActivationLayer = {'reluLayer'};
             obj.BatchOpt.T_ActivationLayer{2} = {'clippedReluLayer', 'eluLayer', 'leakyReluLayer', 'reluLayer', 'swishLayer', 'tanhLayer'};

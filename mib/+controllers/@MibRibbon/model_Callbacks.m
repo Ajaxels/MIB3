@@ -106,7 +106,8 @@ switch mode
         if isequal(zFile, 0); return; end
         datasetInfo = struct('Y', ds.image.height, 'X', ds.image.width, 'Z', ds.image.depth, ...
             'pixSize', ds.image.pixSize);
-        zOpt = io.savers.Zarr3Saver.optionsDialog(parentFig, obj.mibModel.mibPath, true, datasetInfo);
+        zOpt = io.savers.Zarr3Saver(struct('ParentFigure', parentFig, 'mibPath', obj.mibModel.mibPath, ...
+            'mibModel', obj.mibModel)).askExportOptions(true, datasetInfo);
         if isempty(zOpt); return; end   % cancelled the settings dialog
         zOpt.ParentFigure = parentFig;  % the saver shows a progress dialog with Cancel
         try

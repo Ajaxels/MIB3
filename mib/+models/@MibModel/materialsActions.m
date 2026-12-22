@@ -26,7 +26,10 @@ function status = materialsActions(obj, action, BatchOptIn)
 %       shifting existing materials downward
 %     - ``'Swap materials'`` - exchange two materials (pixel data + metadata)
 %     - ``'Reorder materials'`` - rearrange all materials according to a
-%       permutation vector (small models only, maxMaterials < 256)
+%       permutation vector (small models only, maxMaterials < 256). The new
+%       order is given in ``.MaterialIndex1`` and must list each material
+%       exactly once; otherwise a message names the missing, repeated and
+%       unknown indices and the model stays unchanged
 %     - ``'Export material'`` - [not yet ported] export a material to the
 %       MATLAB workspace
 %     - ``'Save material to file'`` - [not yet ported] save a material to a
@@ -291,6 +294,32 @@ switch BatchOpt.Action{1}
             utils.dlgs.inputUniversalDlg(obj.getProgressBarParent(), header, {''}, ...
                 {sprintf('The current model has %d materials, but %d indices were specified.', nMats, numel(newOrder))}, ...
                 'Wrong number', dlgOpt);
+            return;
+        end
+
+        % each material exactly once: a repeated index would merge materials
+        % and a missing one would leave its pixels under the wrong name
+        newOrder = newOrder(:)';
+        if ~isequal(sort(newOrder), 1:nMats)
+            messageText = 'Each material should be listed exactly once.';
+            missingMaterials = setdiff(1:nMats, newOrder);
+            if ~isempty(missingMaterials)
+                messageText = sprintf('%s Missing: %s.', messageText, strjoin(string(missingMaterials), ', '));
+            end
+            repeatedMaterials = unique(newOrder(sum(newOrder == newOrder', 1) > 1));
+            if ~isempty(repeatedMaterials)
+                messageText = sprintf('%s Repeated: %s.', messageText, strjoin(string(repeatedMaterials), ', '));
+            end
+            wrongIndices = setdiff(newOrder, 1:nMats);
+            if ~isempty(wrongIndices)
+                messageText = sprintf('%s Not in the model: %s.', messageText, strjoin(string(wrongIndices), ', '));
+            end
+            dlgOpt.MsgBoxOnly  = true;
+            dlgOpt.HeaderLines = 1;
+            dlgOpt.WindowWidth = 450;
+            dlgOpt.WindowHeight = 170;
+            utils.dlgs.inputUniversalDlg(obj.getProgressBarParent(), 'Wrong order of materials', {''}, ...
+                {messageText}, 'Wrong order', dlgOpt);
             return;
         end
 

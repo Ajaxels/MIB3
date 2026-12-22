@@ -57,6 +57,13 @@ function lgraph = updateSegmentationLayer(obj, lgraph, classNames)
             %numClasses = 4;
             %validInputSize = [4 4 numClasses];
             %checkLayer(layer,validInputSize, 'ObservationDimension',4)
+        case 'crossEntropyDiceCustomClassificationLayer'
+            % the classes are in the 3rd dimension for the 2D workflows and for the Z2C networks,
+            % which squeeze the depth; the other networks keep the depth as the 3rd dimension
+            dataDimension = 3;
+            if startsWith(obj.BatchOpt.Workflow{1}, '2D') || startsWith(obj.BatchOpt.Architecture{1}, 'Z2C'); dataDimension = 2; end
+            outputLayer = crossEntropyDiceCustomClassificationLayer('Segmentation-Layer', dataDimension);
+            outputLayer.Classes = classNames;
         case 'focalLossLayer'
             segLayerInitString = sprintf('outputLayer = %s(''Alpha'', %.3f, ''Gamma'', %.3f, ''Classes'', classNames, ''Name'', ''Segmentation-Layer'');', ...
                 obj.BatchOpt.T_SegmentationLayer{1}, ...

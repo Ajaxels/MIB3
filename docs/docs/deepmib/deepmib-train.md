@@ -63,6 +63,11 @@ via the ![Settings button](images/DeepLearningTrainSettingsBtn.png){.inline-imag
         - [focalLossLayer](https://se.mathworks.com/help/vision/ref/nnet.cnn.layer.focallosslayer.html): focal loss for class imbalance  
         - [dicePixelClassificationLayer](https://se.mathworks.com/help/vision/ref/nnet.cnn.layer.dicepixelclassificationlayer.html): generalized Dice loss for class imbalance  
         - **dicePixelCustomClassificationLayer**: modified Dice loss for rare classes  
+        - **crossEntropyDiceCustomClassificationLayer**: custom cross-entropy plus Dice loss; use it when large and small classes appear in the same patch  
+
+        The figure shows which mistakes each layer reacts to most. A layer with one long bar mostly ignores the other mistakes.
+
+        ![Reaction of the segmentation layers to mistakes in large, medium and small objects](images/DeepLearning_LossComparison.png){.on-glb width="800"}
 
 - <span class="widget widget-dropdown">Starting weights</span> states where the initial weights come from and how much of
 the network is retrained. The available states are a property of the selected workflow.

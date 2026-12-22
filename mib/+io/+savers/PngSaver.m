@@ -237,13 +237,15 @@ classdef PngSaver < io.savers.BaseSaver
             if showNamingDlg || showSizeDlg
                 prompts = {};
                 defAns  = {};
+                settings = obj.recallDialogSettings('Png', ...
+                    struct('FilenameGenerator', 'Use original filename', 'RestoreOriginalSize', 'No'));
                 if showNamingDlg
                     prompts{end+1} = 'Filename generator:';
-                    defAns{end+1}  = {'Use original filename', 'Use sequential filename', 1};
+                    defAns{end+1}  = obj.dropdownItems({'Use original filename', 'Use sequential filename'}, settings.FilenameGenerator);
                 end
                 if showSizeDlg
                     prompts{end+1} = 'Restore original slice dimensions:';
-                    defAns{end+1}  = {'No', 'Yes', 1};
+                    defAns{end+1}  = obj.dropdownItems({'No', 'Yes'}, settings.RestoreOriginalSize);
                 end
                 dlgOpts.mibPath     = obj.mibPath;
                 dlgOpts.WindowStyle = 'modal';
@@ -252,11 +254,15 @@ classdef PngSaver < io.savers.BaseSaver
                 if isempty(answer); return; end
                 answerIdx = 1;
                 if showNamingDlg
-                    options.FilenameGenerator = answer{answerIdx}; answerIdx = answerIdx + 1;
+                    options.FilenameGenerator  = answer{answerIdx};
+                    settings.FilenameGenerator = answer{answerIdx};
+                    answerIdx = answerIdx + 1;
                 end
                 if showSizeDlg
-                    options.RestoreOriginalSize = strcmp(answer{answerIdx}, 'Yes');
+                    options.RestoreOriginalSize  = strcmp(answer{answerIdx}, 'Yes');
+                    settings.RestoreOriginalSize = answer{answerIdx};
                 end
+                obj.storeDialogSettings('Png', settings);
             end
 
             % --- build per-slice output names ---

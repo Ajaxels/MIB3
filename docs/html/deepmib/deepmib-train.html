@@ -5887,7 +5887,10 @@ via the <img alt="Settings button" class="inline-image" src="images/DeepLearning
 <li><a href="https://se.mathworks.com/help/vision/ref/nnet.cnn.layer.focallosslayer.html">focalLossLayer</a>: focal loss for class imbalance  </li>
 <li><a href="https://se.mathworks.com/help/vision/ref/nnet.cnn.layer.dicepixelclassificationlayer.html">dicePixelClassificationLayer</a>: generalized Dice loss for class imbalance  </li>
 <li><strong>dicePixelCustomClassificationLayer</strong>: modified Dice loss for rare classes  </li>
+<li><strong>crossEntropyDiceCustomClassificationLayer</strong>: custom cross-entropy plus Dice loss; use it when large and small classes appear in the same patch  </li>
 </ul>
+<p>The figure shows which mistakes each layer reacts to most. A layer with one long bar mostly ignores the other mistakes.</p>
+<p><a class="glightbox" data-title="Reaction of the segmentation layers to mistakes in large, medium and small objects" data-type="image" href="images/DeepLearning_LossComparison.png"><img alt="Reaction of the segmentation layers to mistakes in large, medium and small objects" class="on-glb" src="images/DeepLearning_LossComparison.png" width="800" /></a></p>
 </details>
 </li>
 <li>

@@ -313,13 +313,15 @@ classdef AmiraMeshSaver < io.savers.BaseSaver
                             isfield(metadata, 'sliceName') && numel(metadata.sliceName) == nD && ...
                             nT == 1 && nD > 1
                         prompts  = {'Filename generator:'};
-                        defAns   = {{'Use original filename', 'Use sequential filename', 1}};
+                        settings = obj.recallDialogSettings('AmiraMesh', struct('FilenameGenerator', 'Use original filename'));
+                        defAns   = {obj.dropdownItems({'Use original filename', 'Use sequential filename'}, settings.FilenameGenerator)};
                         dlgOpts.mibPath     = obj.mibPath;
                         dlgOpts.WindowStyle = 'modal';
                         answer = utils.dlgs.inputUniversalDlg(obj.ParentFigure, '', prompts, defAns, ...
                             'Define naming', dlgOpts);
                         if isempty(answer); return; end
                         options.FilenameGenerator = answer{1};
+                        obj.storeDialogSettings('AmiraMesh', struct('FilenameGenerator', answer{1}));
                     end
 
                     % Build per-slice output names and pass to bitmap2amiraMesh.

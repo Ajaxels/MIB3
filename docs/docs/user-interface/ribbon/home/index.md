@@ -217,6 +217,8 @@ Quickly access demo datasets and full DeepMIB projects for image segmentation, g
 
 ### Save Image As
 
+MIB remembers the options you select in the saving dialogs until you close it.
+
 Save the open dataset to disk in various formats:
 
 ??? info "Supported Image Formats"

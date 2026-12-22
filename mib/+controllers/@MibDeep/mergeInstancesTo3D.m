@@ -357,6 +357,7 @@ for jobId = 1:numJobs
     saveOpts.overwrite      = true;     % uiputfile / the folder selection have confirmed the destination
     saveOpts.ParentFigure   = obj.view.gui;
     saveOpts.mibPath        = obj.mibModel.mibPath;
+    saveOpts.mibModel       = obj.mibModel;     % the saver dialogs remember their answers in sessionSettings
 
     try
         saver = io.SaverFactory.create(selectedFormat, saveOpts);
