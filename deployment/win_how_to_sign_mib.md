@@ -20,8 +20,11 @@ Image Browser", Store ID `9NPH3CQ79HL6`. Findings and background:
    Get-AppxPackage *MicroscopyImageBrowser* | Remove-AppxPackage
    Add-AppxPackage -Register "C:\MATLAB\MIB3\deployed\win_runtime\msix\layout\AppxManifest.xml"
    ```
-   Then start it once more as on a PC without MATLAB (MATLAB or the Runtime on `PATH` hides a
-   Runtime that is not found):
+   Then close MIB and start it once more as on a PC without MATLAB: the command below removes the
+   MATLAB folders from `PATH` for this start only (on our PCs they hide a Runtime that MIB does not
+   find). MIB must open; the console stays open and its first line must be
+   `MIB installation path: C:\MATLAB\MIB3\deployed\win_runtime\msix\layout`. A failure shows
+   "Could not find version ... of the MATLAB Runtime" in that console:
    ```powershell
    $package = Get-AppxPackage *MicroscopyImageBrowser*
    Invoke-CommandInDesktopPackage -PackageFamilyName $package.PackageFamilyName -AppId MIB3 -Command cmd.exe -Args "/k set PATH=C:\Windows\system32;C:\Windows&& `"$($package.InstallLocation)\MIB3_start.exe`""
@@ -58,7 +61,8 @@ The ordinary installer still comes from `deploymentScript_Win.m`.
       MATLAB Runtime". Not Smart App Control: the launcher in MIB3.exe looks for the Runtime on
       `PATH` only. Fixed 2026-12-17: the package starts `MIB3_start.exe` (`mib3_start.cs`), which
       adds the Runtime of the package to `PATH`
-- [ ] Rebuild and submit the fixed version (steps 3-5 above)
+- [x] Fixed version rebuilt: `MIB3_2026.11.47.0.msix`, both tests of step 4 passed (2026-12-19)
+- [ ] Submit it (step 5), then ask the reporting user to update from the Store and try again
 - [ ] Expected next problem: MIB's own MEX files are unsigned and unpacked outside the package
       (`%LOCALAPPDATA%\MathWorks\MatlabRuntimeCache`), so Smart App Control may block them.
       Start does not depend on them since 2026-12-17: `utils.getInstallationPath` uses .NET instead

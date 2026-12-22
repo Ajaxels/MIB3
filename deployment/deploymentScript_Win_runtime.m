@@ -16,3 +16,6 @@
 RUNTIME_ROOT = "D:\MATLAB\R2026a_MCR\R2026a";  % <-- UPDATE THE PATH
 
 run(fullfile(fileparts(mfilename('fullpath')), "deploymentScript_Win.m"));
+
+% next message
+fprintf('Continue with packageMsix_Win.m\n')

@@ -182,4 +182,14 @@ disp(output);
 if status ~= 0
     error('packageMsix:makeappxFailed', 'makeappx failed with exit code %d, see the output above', status);
 end
+
+fprintf('Done: %s\n', msixFile);
+fprintf('Test locally in PowerShell, then start "Microscopy Image Browser" from the Start menu:\n');
+fprintf('   1. start powershell\n');
+fprintf('   2. Remove old version with\n');
+fprintf('     >> Get-AppxPackage *MicroscopyImageBrowser* | Remove-AppxPackage\n');
+fprintf('   3. Add new one with\n');
+fprintf('     >> Add-AppxPackage -Register "C:\MATLAB\MIB3\deployed\win_runtime\msix\layout\AppxManifest.xml"\n');
+fprintf('   4. Start "Microscopy Image Browser" from the Start menu\n');
+
 fprintf('Done: %s\nUpload it in Partner Center -> Packages.\n', msixFile);
