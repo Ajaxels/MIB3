@@ -8,9 +8,11 @@ function childWindowKeyPressFcn(controller, hWidget, hData)
 %      childWindowKeyPressFcn(controller, hWidget, hData)
 %
 % Provides a safe subset of MIB keyboard shortcuts that work correctly
-% in child dialog windows (Quantification, Annotations, etc.) without
+% in child dialog windows (ObjectClassesEditor, DisplayAdjust, etc.) without
 % requiring a handle to MibController.  Reads the user's KeyShortcuts
-% preferences so custom bindings are respected.
+% preferences so custom bindings are respected.  A window where all MIB
+% shortcuts should work forwards its keys with the ``KeyPressEvent`` of
+% MibModel instead, see ``controllers.Quantification.figureKeyPress``.
 %
 % Currently supported actions:
 %   - Undo/Redo last action - calls mibModel.undo() + fires ShowImage

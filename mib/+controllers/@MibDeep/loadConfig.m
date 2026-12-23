@@ -136,6 +136,7 @@ end
 % restored network design (selectWorkflow/selectArchitecture only ran if they changed),
 % so rebuild it before the widgets are refreshed
 obj.updateStartingWeightsList();
+obj.updateEncoderDepthLimits();
 obj.wb.Value = 0.8;
 
 try

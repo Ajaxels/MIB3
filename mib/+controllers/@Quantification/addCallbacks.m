@@ -62,8 +62,10 @@ h.statTable.CellSelectionCallback = @(~,evnt) obj.statTable_CellSelectionCallbac
 obj.view.gui.WindowButtonDownFcn = @(~,~) obj.gui_WindowButtonDownFcn();
 h.highlightRange.ButtonPushedFcn = @(~,~) obj.highlightRange_Callback();
 
-% keyboard shortcuts (undo, escape) - shared handler for child dialogs
-obj.view.gui.WindowKeyPressFcn = @(h,d) utils.childWindowKeyPressFcn(obj, h, d);
+% keyboard shortcuts - forwarded to the main MIB window, Escape closes the dialog.
+% WindowKeyPressFcn, not KeyPressFcn: the latter does not fire while a widget, such as the
+% results table, has the focus
+obj.view.gui.WindowKeyPressFcn = @(~, keyData) obj.figureKeyPress(keyData);
 
 % context menu
 obj.createContextMenus();

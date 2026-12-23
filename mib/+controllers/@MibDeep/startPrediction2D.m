@@ -223,10 +223,6 @@ function startPrediction2D(obj)
             else        % the section below is for obj.BatchOpt.P_OverlappingTiles == true
                 % pad the image to include extended areas due to
                 % the overlapping strategy
-                if strcmp(obj.BatchOpt.Architecture{1}, 'DeepLab v3+')
-                    obj.BatchOpt.T_EncoderDepth{1} = 4;
-                end
-
                 %padShift = (obj.BatchOpt.T_FilterSize{1}-1)*obj.BatchOpt.T_EncoderDepth{1};
                 padShift = ceil(inputPatchSize(1)*obj.BatchOpt.P_OverlappingTilesPercentage{1}/100);
 

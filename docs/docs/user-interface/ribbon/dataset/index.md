@@ -142,7 +142,7 @@ Operations on individual slices and time frames. The **Slices** dropdown contain
 
 - **Copy slice...**: copy a slice to another position.
 - **Insert empty slice(s)...**: insert one or more blank slices at a chosen position.
-- **Interval slicing...**: keep every Nth slice, removing the rest.
+- **Interval slicing...**: keep every Nth slice or a number of randomly picked slices, removing the rest.
 - **Swap slices...**: exchange the positions of two slices.
 - **Delete slice(s)...**: remove one or more slices from the Z stack.
 - **Delete frame(s)...**: remove one or more frames from the time dimension.

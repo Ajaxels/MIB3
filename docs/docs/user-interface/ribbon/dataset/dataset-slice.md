@@ -61,15 +61,25 @@ accommodate the new ones.
 
 ![Interval Slicing](images/menuDatasetSlice-reslice.png){.on-glb align=left width="260"}
 
-This action extracts every N-th slice to create a new dataset:
+This action keeps a part of the slices, taken at a regular interval or picked at random, and removes the rest:
 
-- <span class="widget widget-dropdown">Dimensions</span> select re-slicing dimension: ***depth*, **height**, **width**
-- <span class="widget widget-edit">Slice index(es) to keep</span> provide the step size 
-(e.g., `1:2:end` to keep every second slice, `1:5:end` to keep every fifth slice).
-- <span class="widget widget-checkbox">Random start</span> start from a randomly picked slice 
+- <span class="widget widget-dropdown">Mode</span> select how the slices are chosen:
+    - **Interval slicing** keeps the slices that you list, for example every fifth slice
+    - **Random selection** keeps a given number of slices picked at random from the whole dataset. 
+    The picked slices stay in their original order
+- <span class="widget widget-dropdown">Dimension</span> select re-slicing dimension: ***depth*, **height**, **width**
+- <span class="widget widget-edit">Slices to keep</span> the meaning of this field depends on the mode:
+    - for **Interval slicing**, enter the slices to keep (e.g., `1:2:end` to keep every second slice, 
+    `1:5:end` to keep every fifth slice)
+    - for **Random selection**, enter how many slices to pick (e.g., `10`)
+- <span class="widget widget-checkbox">Random start</span> (only for **Interval slicing**) start from a randomly picked slice 
 instead of the specified one. For example, `1:5:end` starts from any of the slices 1 to 5 and 
 then keeps every fifth slice. A message shows the picked slice. Use it when the slices are sampled for measurements and 
 the first slice should be picked by chance.
+- <span class="widget widget-edit">Random seed</span> a number that controls the random choice 
+in **Random selection** and **Random start**. With `0`, different slices are picked each time. 
+With any other number, the same slices are picked each time for datasets with the same number of slices. 
+To repeat a choice made with `0`, enter the seed shown in the message after the slicing.
 
 The current dataset is replaced with the selected slices, reducing the selected dimension.
 This is useful for downsampling a stack to reduce data size, focusing on key slices, 

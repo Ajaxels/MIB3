@@ -14,13 +14,13 @@
 % part of Microscopy Image Browser, http:\\mib.helsinki.fi 
 % Date: 25.04.2023
 
-function net = generateDeepLabV3Network(obj, imageSize, numClasses, targetNetwork)
+function net = generateDeepLabV3Network(obj, imageSize, numClasses, targetNetwork, encoderDepth)
 % GENERATEDEEPLABV3NETWORK - generate DeepLab v3+ convolutional neural network for semantic image.
 %
 % Syntax:
 %   .. code-block:: matlab
 %
-%       net = obj.generateDeepLabV3Network(imageSize, numClasses, targetNetwork)
+%       net = obj.generateDeepLabV3Network(imageSize, numClasses, targetNetwork, encoderDepth)
 %
 % segmentation of 2D RGB images
 %
@@ -33,6 +33,9 @@ function net = generateDeepLabV3Network(obj, imageSize, numClasses, targetNetwor
 %     'resnet50' - resnet50 network
 %     'xception' - xception network (requires matlab)
 %     'inceptionresnetv2' - inceptionresnetv2 network (required matlab)
+%   - **encoderDepth** - number of downsampling levels, 3 to 7, default 4. The templates have 4 levels,
+%     for other values the network is rebuilt with :func:`deepmib.setDeepLabEncoderDepth`, which keeps
+%     the pretrained weights. Not used for 'xception' and 'inceptionresnetv2', they always have 4
 %
 % Output Arguments:
 %   - **net** - layer graph of the network; ``[]`` when the user closed the
@@ -55,6 +58,7 @@ function net = generateDeepLabV3Network(obj, imageSize, numClasses, targetNetwor
 % - add for classification layer options
 % - add ReLU layer options
 
+if nargin < 5; encoderDepth = 4; end
 if nargin < 4; targetNetwork = 'resnet18'; end
 
 % generate template network
@@ -318,6 +322,10 @@ noSourceLayers = numel(sourceLayers);
 for connectId = 1:noSourceLayers
     net = connectLayers(net, sourceLayers{connectId}, destinationLayers{connectId});
     if obj.BatchOpt.showWaitbar && mod(layerId, 20) == 1; obj.wb.Value = 0.5+(connectId/(noSourceLayers*2));  end
+end
+
+if encoderDepth ~= 4 && ismember(targetNetwork, {'resnet18', 'resnet50'})
+    net = deepmib.setDeepLabEncoderDepth(net, encoderDepth);
 end
 
 end

@@ -93,7 +93,8 @@ try
                         utils.dlgs.inputUniversalDlg(obj.view.gui, header, {}, {'Try to use DLv3-Resnet18/50 instead!'}, 'Ops!', mgsOpt);
                         return;
                     end
-                    lgraph = obj.generateDeepLabV3Network(inputPatchSize([1 2 colorDimension]), obj.BatchOpt.T_NumberOfClasses{1}, targetNetwork);
+                    if localPatchTooSmall(obj, inputPatchSize, mgsOpt); return; end
+                    lgraph = obj.generateDeepLabV3Network(inputPatchSize([1 2 colorDimension]), obj.BatchOpt.T_NumberOfClasses{1}, targetNetwork, obj.BatchOpt.T_EncoderDepth{1});
                     if isempty(lgraph); return; end
                     outputPatchSize = inputPatchSize([1 2 4]);
             end
@@ -163,8 +164,8 @@ try
                             return;
                         end
                         targetNetwork = lower(obj.BatchOpt.T_EncoderNetwork{1});
-                        
-                        lgraph = obj.generateDeepLabV3Network(inputPatchSize([1 2 colorDimension]), obj.BatchOpt.T_NumberOfClasses{1}, targetNetwork);
+                        if localPatchTooSmall(obj, inputPatchSize, mgsOpt); return; end
+                        lgraph = obj.generateDeepLabV3Network(inputPatchSize([1 2 colorDimension]), obj.BatchOpt.T_NumberOfClasses{1}, targetNetwork, obj.BatchOpt.T_EncoderDepth{1});
                         if isempty(lgraph); return; end
                         outputPatchSize = inputPatchSize([1 2 4]);
                 end
@@ -291,8 +292,24 @@ if strcmp(obj.BatchOpt.Workflow{1}, '2D Patch-wise') % 2D Patch-wise Resnet18 or
         lgraph = replaceLayer(lgraph, lgraph.Layers(end).Name, classificationOutputLayer); % 'ClassificationLayer_predictions'
     end
 else    % semantic segmentation
-    if ~isa(lgraph, 'dlnetwork')
+    if ismember(obj.BatchOpt.Architecture{1}, {'DeepLab v3+', 'Z2C + DLv3'})
+        % trained with trainnet, which gets the loss as a function (see startTraining) and needs a
+        % network without the output layer
+        lgraph = dlnetwork(removeLayers(lgraph, lgraph.OutputNames));
+    elseif ~isa(lgraph, 'dlnetwork')
         lgraph = obj.updateSegmentationLayer(lgraph);
     end
+end
+end
+
+% -------------------------------------------------------------------------------------
+function tooSmall = localPatchTooSmall(obj, inputPatchSize, mgsOpt)
+% true, with a message, when the smallest feature map of DeepLab v3+ would be below 4x4 pixels
+minPatchSize = 4 * 2^obj.BatchOpt.T_EncoderDepth{1};
+tooSmall = any(inputPatchSize(1:2) < minPatchSize);
+if tooSmall
+    msgText = sprintf('Encoder depth %d requires an input patch of at least %d x %d pixels.\nIncrease "Input patch size" or decrease "Encoder depth"', ...
+        obj.BatchOpt.T_EncoderDepth{1}, minPatchSize, minPatchSize);
+    utils.dlgs.inputUniversalDlg(obj.view.gui, 'The input patch is too small!', {}, {msgText}, 'Wrong configuration!', mgsOpt);
 end
 end

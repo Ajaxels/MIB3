@@ -11,9 +11,6 @@ global counter;     % for patch test
 global mibDeepStopTraining
 global mibDeepTrainingProgressStruct
 
-%obj.TrainEngine = 'trainNetwork'; % use this later as one of the parameters for main obj.BatchOpt
-%obj.TrainEngine = 'trainnet'; % use this later as one of the parameters for main obj.BatchOpt
-if  obj.mibController.matlabVersion < 24.1; obj.TrainEngine = 'trainNetwork'; end
 
 counter = 1;
 mibDeepTrainingProgressStruct.emergencyBrake = false;   % emergency brake without finishing the weights
@@ -568,7 +565,8 @@ try
         return;
     end
 
-    % just in case, controlled from selection of architectures at the moment
+    % new semantic networks are dlnetwork objects; 2D Patch-wise and the networks trained with
+    % trainNetwork in earlier versions of MIB are not, and continue with trainNetwork
     if isa(lgraph, 'dlnetwork')
         obj.TrainEngine = 'trainnet'; % new training method for dlnetwork
     else
@@ -886,13 +884,22 @@ try
                 net = dlnetwork(lgraph2); 
             end
 
-            switch obj.BatchOpt.T_SegmentationLayer{1} % define the loss function
-                case 'pixelClassificationLayer'
-                    [net, info] = trainnet(AugTrainDS, net, 'crossentropy', TrainingOptions);  % 10.89 vs 15.69 seconds
-                    %[net, info] = trainnet(AugTrainDS, net, 'binary-crossentropy', TrainingOptions); 
-                case 'weightedCrossEntropy'
-                    weights = [1 1 1]; % needs to be specified
-                    [net, info] = trainnet(AugTrainDS, net, @(Y,T)crossentropy(Y, T, weights), TrainingOptions);
+            % define the loss function
+            segmentationLayer = obj.BatchOpt.T_SegmentationLayer{1};
+            dataDimension = 3;  % same rule as in updateSegmentationLayer
+            if startsWith(obj.BatchOpt.Workflow{1}, '2D') || startsWith(obj.BatchOpt.Architecture{1}, 'Z2C')
+                dataDimension = 2;
+            elseif startsWith(obj.BatchOpt.Workflow{1}, '2.5D')
+                dataDimension = 2.5;
+            end
+            switch segmentationLayer
+                case {'pixelClassificationLayer', 'dicePixelClassificationLayer'}
+                    % not the built-in 'crossentropy': it is NaN for the undefined labels made by augmentation
+                    lossFunction = @(Y,T)deepmib.builtInSegmentationLoss(Y, T, segmentationLayer, dataDimension);
+                case 'focalLossLayer'
+                    alpha = obj.SegmentationLayerOpt.focalLossLayer.Alpha;
+                    gamma = obj.SegmentationLayerOpt.focalLossLayer.Gamma;
+                    lossFunction = @(Y,T)deepmib.builtInSegmentationLoss(Y, T, segmentationLayer, dataDimension, alpha, gamma);
                 case 'dicePixelCustomClassificationLayer'
                     if obj.SegmentationLayerOpt.dicePixelCustom.ExcludeExerior
                         % exclude the background class from calculation of
@@ -901,45 +908,14 @@ try
                     else
                         useClasses = [];
                     end
-
-                    switch obj.BatchOpt.Workflow{1}
-                        case '3D Semantic'
-                            dataDimension = 3;
-                        case {'2D Semantic', '2D Patch-wise', '2.5D Semantic'}
-                            if strcmp(obj.BatchOpt.Architecture{1}(1:3), 'Z2C') || strcmp(obj.BatchOpt.Workflow{1}(1:2), '2D')
-                                dataDimension = 2;
-                            else    % '2.5D Semantic'
-                                dataDimension = 2.5;
-                            end
-                    end
-                    [net, info] = trainnet(AugTrainDS, net, @(Y,T)deepmib.customDiceForwardLoss(Y,T, dataDimension, useClasses), TrainingOptions);
-                    fprintf('DeepMIB stop reason: %s\n', info.StopReason);
+                    lossFunction = @(Y,T)deepmib.customDiceForwardLoss(Y, T, dataDimension, useClasses);
                 case 'crossEntropyDiceCustomClassificationLayer'
-                    dataDimension = 3;  % same rule as in updateSegmentationLayer
-                    if startsWith(obj.BatchOpt.Workflow{1}, '2D') || startsWith(obj.BatchOpt.Architecture{1}, 'Z2C'); dataDimension = 2; end
-                    [net, info] = trainnet(AugTrainDS, net, @(Y,T)deepmib.customCrossEntropyDiceLoss(Y, T, dataDimension), TrainingOptions);
-                %case 'focalLossLayer'
-                    % focalLoss = focalCrossEntropy(dlX, targets, ...
-                    %     'Gamma', obj.SegmentationLayerOpt.focalLossLayer.Gamma, ...
-                    %     'Alpha', obj.SegmentationLayerOpt.focalLossLayer.Alpha, ...
-                    %     'DataFormat','SSCB', ...
-                    %     'Reduction','mean', 'ClassificationMode', 'multilabel');
-                    
-                    % focalLoss = focalCrossEntropy(dlX, targets, ...
-                    %     'Gamma', obj.SegmentationLayerOpt.focalLossLayer.Gamma, ...
-                    %     'Alpha', obj.SegmentationLayerOpt.focalLossLayer.Alpha, ...
-                    %     'DataFormat','SSCB', ...
-                    %     'Reduction','mean', 'ClassificationMode', 'single-label');
-                    % 
-                    % [net, info] = trainnet(AugTrainDS, net, focalLoss, TrainingOptions);
-                    % [net, info] = trainnet(AugTrainDS, net, @(Y,T)mibFocalCrossEntropyLoss(Y,T, obj.SegmentationLayerOpt.focalLossLayer.Alpha, obj.SegmentationLayerOpt.focalLossLayer.Gamma), TrainingOptions);
-                case {'focalLossLayer', 'dicePixelClassificationLayer'}
-                % case 'dicePixelClassificationLayer'
-                    mgsOpt.MsgBoxOnly = true;
-                    header = sprintf('%s is not yet implemented for the trainnet engine!\nSwitch to another segmentation layer or use trainNetwork engine', obj.BatchOpt.T_SegmentationLayer{1});
-                    utils.dlgs.inputUniversalDlg(obj.view.gui, header, {}, {}, 'Not implemented', mgsOpt);
-                    return;
+                    lossFunction = @(Y,T)deepmib.customCrossEntropyDiceLoss(Y, T, dataDimension);
+                otherwise
+                    error('MibDeep:startTraining:segmentationLayer', 'The segmentation layer %s is not available for this network', segmentationLayer);
             end
+            [net, info] = trainnet(AugTrainDS, net, lossFunction, TrainingOptions);
+            fprintf('DeepMIB stop reason: %s\n', info.StopReason);
     end
 catch err
     utils.dlgs.showErrorDialog(obj.view.gui, err, 'Train network error');
@@ -993,6 +969,33 @@ if mibDeepTrainingProgressStruct.emergencyBrake && (obj.BatchOpt.Workflow{1}(1) 
             checkPointRestoreFile = fullfile(progressFiles(idx(1)).folder, progressFiles(idx(1)).name);
             load(checkPointRestoreFile, 'net', '-mat');
         end
+    end
+end
+
+% trainnet keeps the moving average of the batch normalization statistics, which is noisy for small
+% mini-batches; calculate them over the training patches as trainNetwork does
+if strcmp(obj.TrainEngine, 'trainnet')
+    progressFcn = [];
+    if showWaitbarLocal
+        obj.wb.Message = sprintf('Calculating batch normalization statistics...\nCancel to skip this step');
+        progressFcn = @(fraction)localUpdateProgress(obj.wb, 0.3 + 0.3*fraction);
+    end
+    try
+        [net, statisticsUpdated] = deepmib.recalculateBatchNormStatistics(net, AugTrainDS, obj.BatchOpt.T_MiniBatchSize{1}, ...
+            'ExecutionEnvironment', TrainingOptions.ExecutionEnvironment, 'ProgressFcn', progressFcn);
+    catch err
+        % do not lose the trained network because of this step
+        statisticsUpdated = false;
+        fprintf('%s\n', err.getReport('basic', 'hyperlinks', 'off'));
+    end
+    if ~statisticsUpdated
+        fprintf('Batch normalization statistics were not recalculated, the network is saved with the moving averages from the training\n');
+    end
+    if showWaitbarLocal && obj.wb.CancelRequested
+        % only this step was cancelled, continue with a new dialog to save the network
+        delete(obj.wb);
+        obj.wb = uiprogressdlg(obj.view.gui, 'Message', 'Saving network...', 'Value', 0.6, ...
+            'Title', 'Finalize training', 'Cancelable', 'on');
     end
 end
 
@@ -1109,6 +1112,18 @@ if obj.SendReports.T_SendReports && obj.SendReports.sendWhenFinished && ...
         mgsText = sprintf(['%s' ...
                 'Output Network Iteration: %d\n'], ...
                 mgsText, info.OutputNetworkIteration);
+    elseif strcmp(obj.TrainEngine, 'trainnet')
+        mgsText = sprintf(['DeepMIB training of "%s" network\n' ...
+            'Training Loss: %f\n' ...
+            'Training Accuracy: %f\n'], ...
+            fn, info.TrainingHistory.Loss(end), info.TrainingHistory.Accuracy(end));
+        if ~isempty(info.ValidationHistory)
+            mgsText = sprintf(['%s' ...
+                'Validation Loss: %f\n' ...
+                'Validation Accuracy: %f\n'], ...
+                mgsText, info.ValidationHistory.Loss(end), info.ValidationHistory.Accuracy(end));
+        end
+        mgsText = sprintf('%sOutput Network Iteration: %d\n', mgsText, info.OutputNetworkIteration);
     else
         mgsText = sprintf(['DeepMIB training of "%s" network\n' ...
             'Training Loss: %f\n' ...
@@ -1136,6 +1151,20 @@ obj.view.handles.TrainButton.Text = 'Train';
 obj.view.handles.TrainButton.BackgroundColor = utils.themeColors(obj.view.gui).panelBlue;
 
 fprintf('Training is finished, elapsed time: %f\n', toc(trainTimer));
+
+if strcmp(obj.TrainEngine, 'trainnet') && contains(info.StopReason, 'NaN')
+    mgsOpt.MsgBoxOnly = true;
+    header = sprintf('The training was stopped at iteration %d because the loss became undefined (NaN)!\n\nThe network saved is from before that moment. Decrease the initial learning rate and train again', ...
+        height(info.TrainingHistory) + 1);
+    utils.dlgs.inputUniversalDlg(obj.view.gui, header, {}, {}, 'Training was stopped', mgsOpt);
+end
+end
+
+% -------------------------------------------------------------------------------------
+function cancelRequested = localUpdateProgress(progressDialog, value)
+% move the progress bar and report whether Cancel was pressed
+progressDialog.Value = value;
+cancelRequested = progressDialog.CancelRequested;
 end
 
 % -------------------------------------------------------------------------------------

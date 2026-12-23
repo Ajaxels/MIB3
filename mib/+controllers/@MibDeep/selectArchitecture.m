@@ -80,9 +80,10 @@ switch obj.BatchOpt.Workflow{1}
         obj.view.handles.SingleModelTrainingFile.Enable = 'on';
         switch obj.BatchOpt.Architecture{1}
             case {'DeepLab v3+'}
-                obj.view.handles.T_EncoderDepth.Enable = 'off';
-                obj.view.handles.T_EncoderDepth.Value = 4;
-                obj.BatchOpt.T_EncoderDepth{1} = 4;
+                % default depth when coming from another architecture; the limits [3 7] mean that DeepLab was
+                % already selected (updateWidgets calls this function too), and the depth set by the user stays
+                if ~isequal(obj.BatchOpt.T_EncoderDepth{2}, [3 7]); obj.BatchOpt.T_EncoderDepth{1} = 4; end
+                obj.TrainEngine = 'trainnet';
                 obj.view.handles.T_NumFirstEncoderFilters.Enable = 'off';
                 obj.view.handles.T_FilterSize.Enable = 'off';
                 obj.view.handles.T_EncoderNetwork.Enable = 'on';
@@ -114,9 +115,10 @@ switch obj.BatchOpt.Workflow{1}
                 obj.view.handles.T_EncoderDepth.Value = 4;
                 obj.BatchOpt.T_EncoderDepth{1} = 4;
             case {'Z2C + DLv3'}
-                obj.view.handles.T_EncoderDepth.Enable = 'off';
-                obj.view.handles.T_EncoderDepth.Value = 4;
-                obj.BatchOpt.T_EncoderDepth{1} = 4;
+                % default depth when coming from another architecture; the limits [3 7] mean that DeepLab was
+                % already selected (updateWidgets calls this function too), and the depth set by the user stays
+                if ~isequal(obj.BatchOpt.T_EncoderDepth{2}, [3 7]); obj.BatchOpt.T_EncoderDepth{1} = 4; end
+                obj.TrainEngine = 'trainnet';
                 obj.view.handles.T_NumFirstEncoderFilters.Enable = 'off';
                 obj.view.handles.T_EncoderNetwork.Enable = 'on';
             case {'Z2C + U-net'}
@@ -246,6 +248,8 @@ end
 % the possible starting weights depend on the encoder too, so refresh after the
 % encoder list above has been settled
 obj.updateStartingWeightsList();
+% so do the possible numbers of downsampling levels of DeepLab v3+
+obj.updateEncoderDepthLimits();
 
 if pickedByUser && strcmp(obj.BatchOpt.Workflow{1}, '2D Instance') && strcmp(obj.BatchOpt.Architecture{1}, 'StarDist')
     % a StarDist network is already selected: nothing to offer

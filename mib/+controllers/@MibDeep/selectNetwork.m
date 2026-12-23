@@ -66,6 +66,7 @@ end
             % list in T_StartingWeights{2} never arrives from the file and still describes
             % the previously selected network design; rebuild it for the restored one
             obj.updateStartingWeightsList();
+            obj.updateEncoderDepthLimits();
 
             try
                 if isfield(res.AugOpt2DStruct, 'ImageBlur') == 0

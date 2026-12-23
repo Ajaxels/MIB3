@@ -351,5 +351,53 @@ classdef Quantification < handle
             obj.listener{2} = addlistener(obj.mibModel, 'NewDataset', @(src, evnt) controllers.Quantification.ViewListner_Callback2(obj, src, evnt));
         end
 
+        function figureKeyPress(obj, keyData)
+            % FIGUREKEYPRESS - Forward key presses to MIB so its shortcuts work in this window.
+            %
+            % Syntax:
+            %   .. code-block:: matlab
+            %
+            %       obj.figureKeyPress(keyData)
+            %
+            % The key is sent with the ``KeyPressEvent`` of MibModel to
+            % ``MibController.gui_WindowKeyPressFcn``, so all shortcuts defined in Preferences
+            % act as over the image; for example, ++a++ adds the objects highlighted from the
+            % table to the material. The keys used by this window itself are not forwarded:
+            %
+            %   - any key while an edit field has the focus. The check has to be here, because
+            %     the forwarded event carries no information about the focused widget
+            %   - Escape, closes the window
+            %   - Ctrl, Shift and Alt on their own
+            %   - arrow keys, they move the selection in the table and in the dropdowns, and by
+            %     default also change the slice in MIB
+            %   - Space on a button, checkbox, radio button or dropdown, where it activates the widget
+            %
+            % The release of the modifier keys is reported to MIB by ``utils.startController``.
+            %
+            % Input Arguments:
+            %   - **keyData** - key press event data with ``.Key`` and ``.Modifier`` fields
+            %
+
+            focusedType = '';
+            focusedWidget = obj.view.gui.CurrentObject;
+            if ~isempty(focusedWidget) && isprop(focusedWidget, 'Type'); focusedType = focusedWidget.Type; end
+            if ismember(focusedType, {'uieditfield', 'uinumericeditfield', 'uitextarea', 'uispinner'}); return; end
+
+            switch keyData.Key
+                case 'escape'
+                    obj.closeWindow();
+                    return;
+                case {'control', 'shift', 'alt', 'uparrow', 'downarrow', 'leftarrow', 'rightarrow'}
+                    return;
+                case 'space'
+                    if ismember(focusedType, {'uibutton', 'uicheckbox', 'uiradiobutton', 'uidropdown'}); return; end
+            end
+
+            if obj.mibModel.preferences.System.DeveloperMode
+                fprintf('controllers.Quantification.figureKeyPress(%s): triggered\n', keyData.Key);
+            end
+            notify(obj.mibModel, 'KeyPressEvent', core.ToggleEventData(struct('eventdata', keyData)));
+        end
+
     end % methods
 end

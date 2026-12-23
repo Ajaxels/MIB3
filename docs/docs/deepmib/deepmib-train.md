@@ -37,8 +37,9 @@ sorted from lightweight to more complex
         Press <span class="widget widget-button">Check network</span> to verify compatibility of the input patch size with the selected padding method
 
 - <span class="widget widget-edit">Number of classes...</span> specifies the total number of materials, including `Exterior`  
-- <span class="widget widget-edit">Encoder depth...</span> sets the number of encoding/decoding layers in U-Net, 
-controlling downsampling/upsampling by 2^D. Tweak with <span class="widget widget-edit">Downsampling factor...</span> (*Beta version*) to adjust patch size  
+- <span class="widget widget-edit">Encoder depth...</span> sets how many times the network downsamples the image by 2. 
+With a larger depth the network sees a larger area around each pixel, but it has more weights to train and needs a larger input patch. 
+For DeepLab v3+ and Z2C + DLv3 see [Encoder depth of DeepLab v3+](deepmib-networks.md#2d-semantic-workflow). Tweak with <span class="widget widget-edit">Downsampling factor...</span> (*Beta version*) to adjust patch size  
 - <span class="widget widget-edit">Filters...</span> defines the number of output channels (filters) in the first encoder stage, doubling per subsequent stage, mirrored in the decoder  
 - <span class="widget widget-edit">Filter size...</span> sets convolutional filter size (e.g., 3, 5, 7)  
 - <span class="widget widget-button">Input layer</span> configures input image normalization settings  

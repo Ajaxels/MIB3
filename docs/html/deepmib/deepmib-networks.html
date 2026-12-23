@@ -5949,12 +5949,19 @@ in Microscopy Image Browser.</p>
 <li><strong>Resnet18</strong>: 18-layer network, lightest option, quickest with low GPU needs, 224x224 input size, initialized with a pretrained EM/pathology template (<a href="https://ieeexplore.ieee.org/document/7780459">IEEE</a>).  </li>
 <li><strong>Resnet50</strong>: 50-layer network, balanced performance, 224x224 input size, initialized with a pretrained EM/pathology template (<a href="https://ieeexplore.ieee.org/document/7780459">IEEE</a>).  </li>
 <li><strong>Xception</strong> (<em>MATLAB version only</em>): 71-layer network, 299x299 input size (<a href="https://arxiv.org/abs/1610.02357">arXiv</a>).  </li>
-<li><strong>Inception-ResNet-v2</strong> (<em>MATLAB version only</em>): 164-layer network, high GPU demands, 299x299 input size (<a href="https://dl.acm.org/doi/10.5555/3298023.3298188">AAAI</a>).<br />
-<strong>Reference</strong>:  </li>
-<li>Chen, L., et al. "Encoder-Decoder with Atrous Separable Convolution for Semantic Image Segmentation." <em>ECCV</em>, 2018 (<a href="https://arxiv.org/abs/1802.02611">arXiv</a>).</li>
+<li><strong>Inception-ResNet-v2</strong> (<em>MATLAB version only</em>): 164-layer network, high GPU demands, 299x299 input size (<a href="https://dl.acm.org/doi/10.5555/3298023.3298188">AAAI</a>).  </li>
+</ul>
+<p><strong>Encoder depth of DeepLab v3+</strong> can be changed for Resnet18 and Resnet50:  </p>
+<ul>
+<li><strong>4</strong> (default): suits most datasets  </li>
+<li><strong>3</strong>: keeps more detail; try it when small objects are missed  </li>
+<li><strong>5-7</strong>: the network sees a larger area; try it when objects are large or can only be recognized 
+from their surroundings. Increase the input patch size as well: at least 128x128 pixels for the depth of 5, 256x256 for 6, and 512x512 for 7  </li>
 </ul>
 </li>
 </ul>
+<p><strong>Reference</strong>:<br />
+    - Chen, L., et al. "Encoder-Decoder with Atrous Separable Convolution for Semantic Image Segmentation." <em>ECCV</em>, 2018 (<a href="https://arxiv.org/abs/1802.02611">arXiv</a>).</p>
 </details>
 <hr />
 <h2 id="25d-semantic-workflow">2.5D Semantic workflow<a class="headerlink" href="#25d-semantic-workflow" title="Permanent link">&para;</a></h2>

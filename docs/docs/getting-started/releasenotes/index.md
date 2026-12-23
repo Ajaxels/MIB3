@@ -133,8 +133,10 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
       Alignment tool, with or without scaling. The seam table marks the seam on screen
     - **Stitching, Filename pattern**: tile names may use lower-case letters, such as `tile_x01_y02`,
       and need a `Z` number only when there are several layers
-    - **Interval slicing**: the new *Random start* checkbox starts the slicing from a randomly picked slice.
+    - **Interval slicing**: the new *Random start* checkbox starts the slicing from a randomly picked slice;
+      the new *Random selection* mode keeps a given number of randomly picked slices. *Random seed* repeats the same choice.
       See [Interval slicing](../../user-interface/ribbon/dataset/dataset-slice.md#interval-slicing)
+    - **Quantification**: MIB shortcuts, such as ++a++ and ++s++, also work while the quantification window is active
     - **Resize dataset** can be cancelled; downloads show their progress
     - **Resize dataset**: *max pooling* and *min pooling* methods for images and labels keep thin
       structures, such as membranes in a probability map, when the dataset is made smaller

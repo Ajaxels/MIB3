@@ -5958,15 +5958,29 @@ applied to the image and all layers, shifting existing slices as needed to
 accommodate the new ones.</p>
 <h2 id="interval-slicing">Interval Slicing<a class="headerlink" href="#interval-slicing" title="Permanent link">&para;</a></h2>
 <p><a class="glightbox" data-title="Interval Slicing" data-type="image" href="images/menuDatasetSlice-reslice.png"><img align="left" alt="Interval Slicing" class="on-glb" src="images/menuDatasetSlice-reslice.png" width="260" /></a></p>
-<p>This action extracts every N-th slice to create a new dataset:</p>
+<p>This action keeps a part of the slices, taken at a regular interval or picked at random, and removes the rest:</p>
 <ul>
-<li><span class="widget widget-dropdown">Dimensions</span> select re-slicing dimension: <em>*</em>depth<em>, *</em>height<strong>, **width</strong></li>
-<li><span class="widget widget-edit">Slice index(es) to keep</span> provide the step size 
-(e.g., <code>1:2:end</code> to keep every second slice, <code>1:5:end</code> to keep every fifth slice).</li>
-<li><span class="widget widget-checkbox">Random start</span> start from a randomly picked slice 
+<li><span class="widget widget-dropdown">Mode</span> select how the slices are chosen:<ul>
+<li><strong>Interval slicing</strong> keeps the slices that you list, for example every fifth slice</li>
+<li><strong>Random selection</strong> keeps a given number of slices picked at random from the whole dataset. 
+The picked slices stay in their original order</li>
+</ul>
+</li>
+<li><span class="widget widget-dropdown">Dimension</span> select re-slicing dimension: <em>*</em>depth<em>, *</em>height<strong>, **width</strong></li>
+<li><span class="widget widget-edit">Slices to keep</span> the meaning of this field depends on the mode:<ul>
+<li>for <strong>Interval slicing</strong>, enter the slices to keep (e.g., <code>1:2:end</code> to keep every second slice, 
+<code>1:5:end</code> to keep every fifth slice)</li>
+<li>for <strong>Random selection</strong>, enter how many slices to pick (e.g., <code>10</code>)</li>
+</ul>
+</li>
+<li><span class="widget widget-checkbox">Random start</span> (only for <strong>Interval slicing</strong>) start from a randomly picked slice 
 instead of the specified one. For example, <code>1:5:end</code> starts from any of the slices 1 to 5 and 
 then keeps every fifth slice. A message shows the picked slice. Use it when the slices are sampled for measurements and 
 the first slice should be picked by chance.</li>
+<li><span class="widget widget-edit">Random seed</span> a number that controls the random choice 
+in <strong>Random selection</strong> and <strong>Random start</strong>. With <code>0</code>, different slices are picked each time. 
+With any other number, the same slices are picked each time for datasets with the same number of slices. 
+To repeat a choice made with <code>0</code>, enter the seed shown in the message after the slicing.</li>
 </ul>
 <p>The current dataset is replaced with the selected slices, reducing the selected dimension.
 This is useful for downsampling a stack to reduce data size, focusing on key slices, 

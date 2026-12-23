@@ -185,6 +185,11 @@ Use <mouse class="left"></mouse> / <mouse class="right"></mouse> on the histogra
 - <span class="widget widget-edit">Highlight range</span> + <span class="widget widget-button">Do</span>: select all objects whose value falls within the specified min-max range.
 - **The Details panel**: defines the selection action - add, remove, or replace the *Selection* layer.
 
+!!! tip
+    The [MIB shortcuts](../../key-and-mouse-shortcuts.md) also work while the quantification window is active. For example, 
+    click an object in the table to highlight it, then press ++a++ to add it to the selected material or ++s++ to 
+    subtract it from the material.
+
 ---
 
 ## Quantification properties of 3D objects

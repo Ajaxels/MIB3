@@ -94,8 +94,17 @@ end
     % convert DAG object to LayerGraph object to allow
     % modification of layers
     net = layerGraph(net);
-    for layerId=segmLayerId:numel(net.Layers)
-        net = replaceLayer(net, net.Layers(layerId).Name, lgraph.Layers(layerId));
+    if ~dlnetwork_flag && isa(lgraph, 'dlnetwork')
+        % network trained with trainNetwork in an earlier version of MIB: the new one has no output layer
+        net = removeLayers(net, net.OutputNames);
+        dlnetwork_flag = true;
+    end
+    % replace layerName and the layers it is connected to; the position in the list of layers can not be
+    % used, because DeepLab v3+ with an encoder depth above 4 has trained decoder layers at its end
+    replacedNames = localFollowingLayers(net, layerName);
+    newNames = localFollowingLayers(lgraph, layerName);
+    for layerId=1:numel(replacedNames)
+        net = replaceLayer(net, replacedNames{layerId}, lgraph.Layers(strcmp({lgraph.Layers.Name}, newNames{layerId})));
     end
     obj.wb.Value = 0.6;
 
@@ -116,3 +125,10 @@ end
     delete(obj.wb);
 end
 
+% -------------------------------------------------------------------------------------
+function layerNames = localFollowingLayers(net, layerName)
+% names of layerName and of all layers after it, in the order of data flow
+sources = extractBefore(strcat(net.Connections.Source, '/'), '/');            % "layer/input" -> "layer"
+destinations = extractBefore(strcat(net.Connections.Destination, '/'), '/');
+layerNames = bfsearch(digraph(sources, destinations), layerName);
+end

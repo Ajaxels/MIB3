@@ -68,7 +68,11 @@ yc = max(1, min(shownH, yc));
 
 Child dialog controllers (Quantification, Annotations, CropObjects, etc.) are separate windows launched via `startController`. They do **not** receive `MibController` and cannot use `gui_WindowKeyPressFcn` directly.
 
-**Solution:** `utils.childWindowKeyPressFcn` — a shared handler that reads the same `KeyShortcuts` table as the main window but only handles a whitelisted set of actions.
+There are two solutions.
+
+**All MIB shortcuts work in the dialog:** forward the key with `notify(mibModel, 'KeyPressEvent', ...)`; `MibController.listner_ModelEvent` passes it to `gui_WindowKeyPressFcn`. Wire it to `WindowKeyPressFcn`, and leave out the keys typed into edit fields: the forwarded event does not tell which widget has the focus. Examples: `Quantification.figureKeyPress`, `InstanceEditor.figureKeyPress`.
+
+**Only undo and Escape:** `utils.childWindowKeyPressFcn` - a shared handler that reads the same `KeyShortcuts` table as the main window but only handles a whitelisted set of actions.
 
 | Action | Shortcut | What it does |
 |--------|----------|--------------|
@@ -86,7 +90,7 @@ obj.view.gui.WindowKeyPressFcn = @(h,d) utils.childWindowKeyPressFcn(obj, h, d);
 - `notify(mibModel, 'ShowImage')` triggers main-window refresh via existing listener
 - Edit fields / text areas are skipped (same guard as main handler)
 - Extensible: add more `case` entries in the switch block for additional actions
-- First adopter: `controllers.Quantification` (in `addCallbacks.m`)
+- Used by `ObjectClassesEditor`, `DisplayAdjust`, `QuantificationProperties`
 
 **Do NOT pass `MibController` into child dialogs** just for keyboard shortcuts — the shared utility handles it through `mibModel` alone.
 

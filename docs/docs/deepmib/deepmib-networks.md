@@ -48,6 +48,14 @@ Start a new project by selecting a workflow:
         - **Resnet50**: 50-layer network, balanced performance, 224x224 input size, initialized with a pretrained EM/pathology template ([IEEE](https://ieeexplore.ieee.org/document/7780459)).  
         - **Xception** (*MATLAB version only*): 71-layer network, 299x299 input size ([arXiv](https://arxiv.org/abs/1610.02357)).  
         - **Inception-ResNet-v2** (*MATLAB version only*): 164-layer network, high GPU demands, 299x299 input size ([AAAI](https://dl.acm.org/doi/10.5555/3298023.3298188)).  
+
+        **Encoder depth of DeepLab v3+** can be changed for Resnet18 and Resnet50:  
+
+        - **4** (default): suits most datasets  
+        - **3**: keeps more detail; try it when small objects are missed  
+        - **5-7**: the network sees a larger area; try it when objects are large or can only be recognized 
+        from their surroundings. Increase the input patch size as well: at least 128x128 pixels for the depth of 5, 256x256 for 6, and 512x512 for 7  
+
       **Reference**:  
         - Chen, L., et al. "Encoder-Decoder with Atrous Separable Convolution for Semantic Image Segmentation." *ECCV*, 2018 ([arXiv](https://arxiv.org/abs/1802.02611)).
 

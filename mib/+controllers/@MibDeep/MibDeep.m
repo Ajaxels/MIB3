@@ -306,7 +306,7 @@ classdef MibDeep < handle
         evaluateSegmentationInstances(obj)        % evaluate 2D Instance predictions by matching objects with the ground truth
         exploreActivations(obj)        % [MOVE TO THE BUTTON CALLBACK] explore activations within the trained network
         exportNetwork(obj)        % convert and export network to ONNX or TensorFlow formats
-        net = generateDeepLabV3Network(obj, imageSize, numClasses, targetNetwork)% generate DeepLab v3+ convolutional neural network for semantic image segmentation of 2D RGB images
+        net = generateDeepLabV3Network(obj, imageSize, numClasses, targetNetwork, encoderDepth)% generate DeepLab v3+ convolutional neural network for semantic image segmentation of 2D RGB images
         net = generate3DDeepLabV3Network(obj, imageSize, numClasses, downsamplingFactor, targetNetwork) % generate DeepLab v3+ convolutional neural network for semantic image segmentation of 2D RGB images
         [net, outputSize] = generateUnet2DwithEncoder(obj, imageSize, encoderNetwork) % enerate Unet convolutional neural network for semantic image segmentation of 2D RGB images using a specified encoder
         bls = generateDynamicMaskingBlocks(obj, vol, blockSize, noColors)        % generate blocks using dynamic masking parameters acquired in obj.DynamicMaskOpt
@@ -356,6 +356,7 @@ classdef MibDeep < handle
         updateBatchOptFromGUI(obj, event)       % update obj.BatchOpt from widgets of GUI
         lgraph = updateConvolutionLayers(obj, lgraph)        % update the convolution layers by providing new set of weight initializers
         updateModelOutputSettings(obj)        % update settings for the "Zarr3 (BigData model)" output of prediction, the settings are stored in obj.ZarrModelOpt
+        updateEncoderDepthLimits(obj)        % set the allowed encoder depth for the selected architecture and encoder
         updateDynamicMaskSettings(obj)        % update settings for calculation of dynamic masks during prediction using blockedimage mode the settings are stored in obj.DynamicMaskOpt
         updateOverlapInstancesSettings(obj)        % update settings for stitching of instances across tiles during 2D Instance prediction, the settings are stored in obj.OverlapInstancesOpt; for StarDist the prediction settings in obj.StarDistOpt
         setStartingWeightsSettings(obj)        % update settings for the two-phase "COCO, frozen then trainable" schedule, the settings are stored in obj.StartingWeightsOpt
@@ -582,7 +583,7 @@ classdef MibDeep < handle
             obj.BatchOpt.mibBatchTooltip.T_NumberOfClasses = 'Number of classes in the model including Exterior';
             obj.BatchOpt.mibBatchTooltip.T_ActivationLayer = 'Replace default activation layer with any one from this list';
             obj.BatchOpt.mibBatchTooltip.T_SegmentationLayer = 'Define the type of the last (segmentation) layer of the network';
-            obj.BatchOpt.mibBatchTooltip.T_EncoderDepth = 'The depth of the network determines the number of times the input volumetric image is downsampled or upsampled during processing';
+            obj.BatchOpt.mibBatchTooltip.T_EncoderDepth = 'Number of times the image is downsampled in the network. DeepLab: 3-7, default 4; 6-7 see a larger area but need a large input patch';
             obj.BatchOpt.mibBatchTooltip.T_NumFirstEncoderFilters = 'Number of output channels for the first encoder stage';
             obj.BatchOpt.mibBatchTooltip.T_FilterSize = 'Convolutional layer filter size, specified as a positive odd integer';
             obj.BatchOpt.mibBatchTooltip.T_NumAnisotropicBlocks = 'Number of initial 2D-only downsampling blocks before full 3D convolutions; for anisotropic datasets where Z spacing is coarser than XY (U-net Anisotropic only)';
