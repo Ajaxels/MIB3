@@ -1,13 +1,13 @@
 function [outputLabels, scoreImg, cancelled] = processBlocksBlockedImage(obj, vol, zValue, net, ...
         inputPatchSize, outputPatchSize, blockSize, padShift, ...
         dataDimension, patchwiseWorkflowSwitch, patchwisePatchesPredictSwitch, ...
-        classNames, generateScoreFiles, executionEnvironment, fn, pwb)
+        classNames, generateScoreFiles, executionEnvironment, fn, pwb, blockBatch)
 % PROCESSBLOCKSBLOCKEDIMAGE - Segment one image volume using the blockedImage overlap-tile strategy.
 %
 % Syntax:
 %   .. code-block:: matlab
 %
-%       [outputLabels, scoreImg, cancelled] = obj.processBlocksBlockedImage(vol, zValue, net, inputPatchSize, outputPatchSize, blockSize, padShift, dataDimension, patchwiseWorkflowSwitch, patchwisePatchesPredictSwitch, classNames, generateScoreFiles, executionEnvironment, fn, pwb)
+%       [outputLabels, scoreImg, cancelled] = obj.processBlocksBlockedImage(vol, zValue, net, inputPatchSize, outputPatchSize, blockSize, padShift, dataDimension, patchwiseWorkflowSwitch, patchwisePatchesPredictSwitch, classNames, generateScoreFiles, executionEnvironment, fn, pwb, blockBatch)
 %
 % Converts the input volume to a blockedImage, divides it into tiles of
 % blockSize (with optional border padding for overlap or valid-padding
@@ -58,6 +58,9 @@ function [outputLabels, scoreImg, cancelled] = processBlocksBlockedImage(obj, vo
 %   - **pwb** - *(optional)* uiprogressdlg handle used to check for user
 %     cancellation between the pre-apply and post-apply stages; pass [] when
 %     no progress dialog is active
+%   - **blockBatch** - *(optional)* ``deepmib.BlockBatch`` to predict the tiles of several
+%     images together, see ``processBlocksInBatch``; while it is collecting, the tiles
+%     are only stored and the outputs are empty. [] or omitted: the tiles are segmented here
 %
 % Output Arguments:
 %   - **outputLabels** - predicted label matrix (uint8); [] when cancelled
@@ -79,6 +82,7 @@ function [outputLabels, scoreImg, cancelled] = processBlocksBlockedImage(obj, vo
     % 24.04.2025 - added pwb parameter and cancelled output for cancel support
     
     cancelled = false;
+    if nargin < 17; blockBatch = []; end
 
     % define padding method for blocks
     if verLessThan('matlab', '9.14')
@@ -123,13 +127,19 @@ function [outputLabels, scoreImg, cancelled] = processBlocksBlockedImage(obj, vo
 
     if ~isempty(pwb) && pwb.CancelRequested; outputLabels = []; scoreImg = []; cancelled = true; return; end
 
+    if isempty(blockBatch)
+        segmentBlock = @(block, blockInfo) deepmib.segmentBlockedImage(block, net, dataDimension, patchwiseWorkflowSwitch, generateScoreFiles, executionEnvironment, padShift);
+    else    % collect the tiles, or take their predictions
+        segmentBlock = @(block, blockInfo) blockBatch.process(block);
+    end
+
     if numel(bls.ImageNumber) > 0
         blockedImageWaitBarStatus = false; % due to a bug switch off waitbar for blockedImage/apply
         if strcmp(obj.BatchOpt.T_ConvolutionPadding{1}, 'same')     % same
             if obj.BatchOpt.P_OverlappingTiles == false
                 if obj.BatchOpt.P_DynamicMasking
                     [outputLabels, scoreImg] = apply(vol, ...       % apply(blockedImage, function, parameters)
-                        @(block, blockInfo) deepmib.segmentBlockedImage(block, net, dataDimension, patchwiseWorkflowSwitch, generateScoreFiles, executionEnvironment, padShift), ...
+                        segmentBlock, ...
                         'Adapter', images.blocked.InMemory, ...
                         'Level', 1, ...
                         'PadPartialBlocks', true, ...
@@ -140,7 +150,7 @@ function [outputLabels, scoreImg, cancelled] = processBlocksBlockedImage(obj, vo
                         'BlockLocationSet', bls);
                 else
                     [outputLabels, scoreImg] = apply(vol, ...       % apply(blockedImage, function, parameters)
-                        @(block, blockInfo) deepmib.segmentBlockedImage(block, net, dataDimension, patchwiseWorkflowSwitch, generateScoreFiles, executionEnvironment, padShift), ...
+                        segmentBlock, ...
                         'Adapter', images.blocked.InMemory, ...
                         'Level', 1, ...
                         'PadPartialBlocks', true, ...
@@ -154,7 +164,7 @@ function [outputLabels, scoreImg, cancelled] = processBlocksBlockedImage(obj, vo
                 %padShift = ceil(inputPatchSize(1)*obj.BatchOpt.P_OverlappingTilesPercentage{1}/100);
                 if obj.BatchOpt.P_DynamicMasking
                     [outputLabels, scoreImg] = apply(vol, ...       % apply(blockedImage, function, parameters)
-                        @(block, blockInfo) deepmib.segmentBlockedImage(block, net, dataDimension, patchwiseWorkflowSwitch, generateScoreFiles, executionEnvironment, padShift), ...
+                        segmentBlock, ...
                         'Adapter', images.blocked.InMemory, ...
                         'Level', 1, ...
                         'PadPartialBlocks', true, ...
@@ -166,7 +176,7 @@ function [outputLabels, scoreImg, cancelled] = processBlocksBlockedImage(obj, vo
                         'BlockLocationSet', bls);
                 else
                     [outputLabels, scoreImg] = apply(vol, ...       % apply(blockedImage, function, parameters)
-                        @(block, blockInfo) deepmib.segmentBlockedImage(block, net, dataDimension, patchwiseWorkflowSwitch, generateScoreFiles, executionEnvironment, padShift), ...
+                        segmentBlock, ...
                         'Adapter', images.blocked.InMemory, ...
                         'Level', 1, ...
                         'PadPartialBlocks', true, ...
@@ -179,13 +189,17 @@ function [outputLabels, scoreImg, cancelled] = processBlocksBlockedImage(obj, vo
                 end
             end
         else    % valid padding
+            % context around each block: [(inputPatchSize(1)-outputPatchSize(1))/2 (inputPatchSize(2)-outputPatchSize(2))/2 ...]
+            borderSize = (inputPatchSize(1:numel(blockSize)) - outputPatchSize(1:numel(blockSize))) / 2;
+            % the block of a Z2C network has all its slices already, they are the colors of the network
+            if strcmp(obj.BatchOpt.Architecture{1}(1:3), 'Z2C'); borderSize(3) = 0; end
             if obj.BatchOpt.P_DynamicMasking
                 [outputLabels, scoreImg] = apply(vol, ...       % apply(blockedImage, function, parameters)
-                    @(block, blockInfo) deepmib.segmentBlockedImage(block, net, dataDimension, patchwiseWorkflowSwitch, generateScoreFiles, executionEnvironment, padShift), ...
+                    segmentBlock, ...
                     'Adapter', images.blocked.InMemory, ...
                     'Level', 1, ...
                     'PadPartialBlocks', true, ...
-                    'BorderSize', (inputPatchSize(1:numel(blockSize)) - outputPatchSize(1:numel(blockSize))) / 2,...  %  [(inputPatchSize(1)-outputPatchSize(1))/2 (inputPatchSize(2)-outputPatchSize(2))/2]
+                    'BorderSize', borderSize, ...
                     'UseParallel', false,...
                     'DisplayWaitbar', blockedImageWaitBarStatus, ...
                     'BatchSize', obj.BatchOpt.P_MiniBatchSize{1}, ...
@@ -193,12 +207,12 @@ function [outputLabels, scoreImg, cancelled] = processBlocksBlockedImage(obj, vo
                     'BlockLocationSet', bls);
             else
                 [outputLabels, scoreImg] = apply(vol, ...       % apply(blockedImage, function, parameters)
-                    @(block, blockInfo) deepmib.segmentBlockedImage(block, net, dataDimension, patchwiseWorkflowSwitch, generateScoreFiles, executionEnvironment, padShift), ...
+                    segmentBlock, ...
                     'Adapter', images.blocked.InMemory, ...
                     'Level', 1, ...
                     'PadPartialBlocks', true, ...
                     'BlockSize', blockSize,...  	% outputPatchSize(1:numel(outputPatchSize)-1) or [outputPatchSize(1) outputPatchSize(2)]
-                    'BorderSize', (inputPatchSize(1:numel(blockSize)) - outputPatchSize(1:numel(blockSize))) / 2,...  %  [(inputPatchSize(1)-outputPatchSize(1))/2 (inputPatchSize(2)-outputPatchSize(2))/2]
+                    'BorderSize', borderSize, ...
                     'UseParallel', false,...
                     'PadMethod', padMethod, ...
                     'DisplayWaitbar', blockedImageWaitBarStatus, ...
@@ -225,6 +239,8 @@ function [outputLabels, scoreImg, cancelled] = processBlocksBlockedImage(obj, vo
     end
 
     if ~isempty(pwb) && pwb.CancelRequested; outputLabels = []; scoreImg = []; cancelled = true; return; end
+
+    if ~isempty(blockBatch) && blockBatch.collecting; outputLabels = []; scoreImg = []; return; end
 
     %[~, fn] = fileparts(imgDS.Files{id});
     if ~patchwisePatchesPredictSwitch % standard semantic segmentation mode or patch-wise mode when prediction images are not in patches
@@ -301,9 +317,9 @@ function [outputLabels, scoreImg, cancelled] = processBlocksBlockedImage(obj, vo
                     scoreImg = uint8(scoreImg*255); % convert to uint8 and scale 0-255
                     if obj.BatchOpt.P_PatchWiseUpsample
                         % upscale the resulting scores
-                        dummyLabels = zeros([inputPatchSize(1)*size(scoreImg,1), inputPatchSize(2)*size(scoreImg,2), size(scoreImg, 3)], 'uint8');
+                        dummyLabels = zeros([outHeight, outWidth, size(scoreImg, 3)], 'uint8');     % the same size as for the labels above
                         for colCh=1:size(scoreImg, 3)
-                            dummyLabels(:,:,colCh) = imresize(scoreImg(:,:,colCh), [inputPatchSize(1)*size(scoreImg,1), inputPatchSize(2)*size(scoreImg,2)], 'nearest');
+                            dummyLabels(:,:,colCh) = imresize(scoreImg(:,:,colCh), [outHeight, outWidth], 'nearest');
                         end
                         scoreImg = dummyLabels(1:size(vol.Source, 1), 1:size(vol.Source, 2), :);
                     end

@@ -88,6 +88,17 @@ end
 % update res.BatchOpt to be compatible with DeepMIB v2.83
 res = obj.correctBatchOpt(res);
 if isempty(res); delete(obj.wb); return; end
+
+% offer to convert an old network of this config; asked before any of the settings are changed, so
+% that Cancel leaves DeepMIB as it was
+if ismember(res.BatchOpt.Architecture{1}, {'DeepLab v3+', 'Z2C + DLv3'}) && isfile(res.BatchOpt.NetworkFilename)
+    obj.keepOldNetworks(strcmp(obj.keepOldNetworks, res.BatchOpt.NetworkFilename)) = [];    % ask again at every loading
+    networkStruct = load(res.BatchOpt.NetworkFilename, 'net', '-mat');
+    if isfield(networkStruct, 'net') && isempty(obj.convertToTrainNet(res.BatchOpt.NetworkFilename, networkStruct.net))
+        delete(obj.wb);
+        return;
+    end
+end
 obj.wb.Value = 0.4;
 
 % remove ImageNoise that may somehow sneak when importing old projects

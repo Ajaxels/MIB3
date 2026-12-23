@@ -13,7 +13,7 @@ if obj.mibModel.preferences.System.DeveloperMode
 end
 
     obj.BatchOpt.Mode{1} = 'Predict';   % change the mode, so that selectNetwork function loads the network
-    net = obj.selectNetwork();
+    net = obj.selectNetwork('', false);     % the result of transfer learning is always in the new format
     if isempty(net); return; end
     dlnetwork_flag = false; % type of the loaded model
     if isa(net, 'dlnetwork'); dlnetwork_flag = true; end

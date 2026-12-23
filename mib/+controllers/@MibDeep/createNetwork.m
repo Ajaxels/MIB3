@@ -117,6 +117,7 @@ try
                                 'NumFirstEncoderFilters', obj.BatchOpt.T_NumFirstEncoderFilters{1}, 'FilterSize', obj.BatchOpt.T_FilterSize{1}, ...
                                 'ConvolutionPadding', obj.BatchOpt.T_ConvolutionPadding{1}, 'EncoderDepth', obj.BatchOpt.T_EncoderDepth{1}); %#ok<UNRCH>
                         end
+                        outputPatchSize = [outputPatchSize(1) outputPatchSize(2) 1]; % [height, width, depth], unet returns the number of classes as the 3rd value
                     case 'U-net +Encoder'
                         [lgraph, outputPatchSize] = obj.generateUnet2DwithEncoder(inputPatchSize([1 2 colorDimension]), obj.BatchOpt.T_EncoderNetwork{1});
                         if isempty(lgraph); return; end
@@ -147,6 +148,10 @@ try
                         removeLayerName1 = lgraph.Layers(skipConnectionLayer+1).Name;
                         removeLayerName2 = lgraph.Layers(skipConnectionLayer+2).Name;
                         removeLayerName3 = lgraph.Layers(skipConnectionLayer+3).Name;
+                        if strcmp(obj.BatchOpt.T_ConvolutionPadding{1}, 'valid')
+                            % without the removed convolution the output is larger, by 2 pixels for the filter size of 3
+                            outputPatchSize(1:2) = outputPatchSize(1:2) + lgraph.Layers(skipConnectionLayer+2).FilterSize - 1;
+                        end
 
                         lgraph = removeLayers(lgraph, removeLayerName0);
                         lgraph = removeLayers(lgraph, removeLayerName1);

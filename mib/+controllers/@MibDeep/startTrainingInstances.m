@@ -573,6 +573,7 @@ try
         valLabelsDS = [];
     end
     TrainingOptions = obj.preprareTrainingOptionsInstances(valLabelsDS);
+    if isstruct(TrainingOptions); mibDeepTrainingProgressStruct = struct(); return; end   % cancelled, or wrong options
 
     %% Train Network
     % After configuring the training options and the data source, train the 3-D U-Net network

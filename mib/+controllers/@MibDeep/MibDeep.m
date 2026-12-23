@@ -104,6 +104,8 @@ classdef MibDeep < handle
         % .ReflectedRotation90 = true;
         ActivationLayerOpt
         % options for the activation layer
+        keepOldNetworks = {}
+        % files of old DeepLab v3+ networks the user decided not to convert, see convertToTrainNet
         DynamicMaskOpt
         % options for calculation of dynamic masks for prediction using blocked image mode
         % .Method = 'Keep above threshold';  % 'Keep above threshold' or 'Keep below threshold'
@@ -295,6 +297,7 @@ classdef MibDeep < handle
         checkNetwork(obj, fn)        % generate and check network using settings in the Train tab
         [zarrList, zarrStores, cancelled] = checkZarrStores(obj)        % list the zarr stores for prediction and check them before the run
         closeWindow(obj)        % callback on closing of DeepMIB window
+        net = convertToTrainNet(obj, networkFilename, net)        % offer to convert a DeepLab v3+ network of an earlier MIB version to the new format
         res = correctBatchOpt(obj, res)        % correct loaded BatchOpt structure if it is not compatible with the current version of DeepMIB
         countLabels(obj)        % count occurrences of labels in model files callback for press of the "Count labels" in the Options panel
         [lgraph, outputPatchSize] = createNetwork(obj, previewSwitch) % generate network
@@ -321,7 +324,9 @@ classdef MibDeep < handle
         previewImagePatches_Callback(obj, event)        % callback for value change of obj.view.handles.O_PreviewImagePatches
         previewModels(obj, loadImagesSwitch)        % load images for predictions and the resulting models into MIB
         previewPredictions(obj)        % load images of prediction scores into MIB
-        [cancelled, outputLabels, scoreImg] = processBlocksBlockedImage(obj, vol, zValue, net, inputPatchSize, outputPatchSize, blockSize, padShift, dataDimension, patchwiseWorkflowSwitch, patchwisePatchesPredictSwitch, classNames, generateScoreFiles, executionEnvironment, fn, progressDlg) % process image as patches using the blockmode    
+        numImages = getImagesPerBatch(obj, imageSize, blockSize, inputPatchSize, patchwiseWorkflowSwitch)        % number of images or slices to predict together in the blockmode
+        [outputLabels, scoreImg, cancelled] = processBlocksBlockedImage(obj, vol, zValue, net, inputPatchSize, outputPatchSize, blockSize, padShift, dataDimension, patchwiseWorkflowSwitch, patchwisePatchesPredictSwitch, classNames, generateScoreFiles, executionEnvironment, fn, pwb, blockBatch) % process image as patches using the blockmode
+        [outputLabels, scoreImages, cancelled] = processBlocksInBatch(obj, volumes, zValues, net, inputPatchSize, outputPatchSize, blockSize, padShift, dataDimension, patchwiseWorkflowSwitch, patchwisePatchesPredictSwitch, classNames, generateScoreFiles, executionEnvironment, filenames, pwb) % process several images, predicting their patches together
         processImages(obj, preprocessFor)        % Preprocess images for training and prediction
         processImagesForInstanceSegmentation(obj, preprocessFor)        % Preprocess labels for 2D instance segmentation for training and prediction
         returnBatchOpt(obj, BatchOptOut)        % return structure with Batch Options and possible configurations via the notify 'SyncBatch' event
@@ -331,7 +336,7 @@ classdef MibDeep < handle
         selectDirerctories(obj, event)        % select directories containing images for training and prediction
         selectGPUDevice(obj)        % select environment for computations
         [storePaths, zarrFormat, cancelled, resumeStores] = selectModelStoreDestination(obj, zarrList, storeKind, allowResume)        % confirm where the BigData model or score stores of prediction are written
-        net = selectNetwork(obj, networkName)        % select a filename for a new network in the Train mode, or select a network to use for the Predict mode
+        net = selectNetwork(obj, networkName, offerConversion)        % select a filename for a new network in the Train mode, or select a network to use for the Predict mode
         selectWorkflow(obj, event)        % select deep learning workflow to perform
         sendReportsCallback(obj)        % define parameters for sending progress report to the user's email address
         setActivationLayerOptions(obj)        % update options for the activation layers

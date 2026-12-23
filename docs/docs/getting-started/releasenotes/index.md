@@ -99,6 +99,14 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
       output, now available for any type of images, opens with a ZARR image as an editable BigData
       model; the score maps can be written as a BigData image (*Zarr3 (BigData)*), and *Model files*
       has a *Do not generate* option
+    - **DeepMIB, DeepLab v3+**: networks made with earlier versions of MIB can be converted to the new format
+      when they are opened, used for prediction or trained further.
+      See [Network filename](../../deepmib/deepmib-networks.md#network-filename)
+    - **DeepMIB**: faster prediction of small images and slices in the *Blocked-image* mode, when
+      *Batch size for prediction* is larger than 1
+    - **DeepMIB**: the training accuracy counts only the labelled pixels, so it is also shown when augmentation leaves
+      unlabelled areas at the borders of patches; the augmentations in use are printed in the command window
+      at the start of training
     - **DeepMIB**: training can be limited in time (*MaxTime*); the progress window shows the time to go
       to whichever limit comes first
     - **BigData instance model**: new 16383- and 1073741823-material models for BigData datasets,
@@ -247,6 +255,22 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
         - Stitching: *Estimate overlap* failed when the tiles had different sizes
         - Stitching, *Filename pattern*: tile numbers with three or more digits were read incorrectly
         - DeepMIB: *Export network*
+        - DeepMIB: the first training after opening DeepMIB ran without augmentation, although it was switched on,
+          and changed augmentation settings were used one training late. This concerned all workflows except
+          *2D Instance*
+        - DeepMIB, 2.5D Semantic with Z2C networks: training with validation images stopped with an error when
+          the augmentation was off
+        - DeepMIB, 2.5D Semantic, *Z2C + U-net*: training with augmentation or with the *valid* padding stopped
+          with an error, as did prediction with the *valid* padding
+        - DeepMIB, 2.5D Semantic, *Z2C + U-net +Encoder*: training with the *valid* padding stopped with an error
+        - DeepMIB, *Legacy* prediction with overlapping tiles stopped with an error for large overlaps, for 3D networks also for small ones
+        - DeepMIB, 2D Patch-wise: score maps of large images were without the first class and did not match the labels when
+          overlapping tiles were used
+        - DeepMIB: *Cancel* in the question about missing validation images did not stop the training properly
+        - DeepMIB: saving a config could stop responding when its directories were on different network
+          servers; directories in another folder at the root of the same drive were not restored
+        - DeepMIB: with *Downsample factor for images*, the first image was downsampled differently from the others
+        - DeepMIB, 2D Patch-wise: prediction of patches in subfolders failed when score files were generated
         - Quantify: *Correlation* of 2D objects used the wrong color channels when some
           channels of the image were hidden
         - the installation directory of MIB on macOS is detected correctly

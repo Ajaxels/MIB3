@@ -267,22 +267,30 @@ function startPrediction3D(obj)
             else        % the section below is for obj.BatchOpt.P_OverlappingTiles == true
                 % pad the image to include extended areas due to the overlapping strategy
                 %padShift = (obj.BatchOpt.T_FilterSize{1}-1)*obj.BatchOpt.T_EncoderDepth{1};
-                padShift = ceil(inputPatchSize(1)*obj.BatchOpt.P_OverlappingTilesPercentage{1}/100);
-                padSize  = repmat(padShift, [1 nDims]);
-                volPadded = padarray(vol, padSize, 0, 'both');
+                padShift = ceil(inputPatchSize(1:nDims)*obj.BatchOpt.P_OverlappingTilesPercentage{1}/100);
+                if any(inputPatchSize(1:nDims)-padShift*2 < 1)   % nothing is left of the patch
+                    mgsOpt.MsgBoxOnly = true;
+                    mgsOpt.Icon = 'puffin_error';
+                    utils.dlgs.inputUniversalDlg(obj.view.gui, ...
+                        sprintf('The overlap of %d%% is too large for this patch size\n\nDecrease the overlap percentage, it should be below 50%%', obj.BatchOpt.P_OverlappingTilesPercentage{1}), ...
+                        {}, {}, 'Too large overlap', mgsOpt);
+                    if obj.BatchOpt.showWaitbar; close(pwb); end
+                    return;
+                end
+                volPadded = padarray(vol, padShift, 0, 'both');
 
                 % pad image to have dimensions as multiples of patchSize
                 [heightPad, widthPad, depthPad, colorPad] = size(volPadded);
-                outputPatchSize = max(inputPatchSize-padShift*2, 1);  % recompute output patch size, it is smaller than input patch size
+                outputPatchSize = inputPatchSize(1:nDims)-padShift*2;  % recompute output patch size, it is smaller than input patch size
 
-                padSize(1) = ceil(heightPad/outputPatchSize(1))*outputPatchSize(1) + padShift*2 - heightPad;
-                padSize(2) = ceil(widthPad/outputPatchSize(2))*outputPatchSize(2) + padShift*2 - widthPad;
-                padSize(3) = ceil(depthPad/outputPatchSize(3))*outputPatchSize(3) + padShift*2 - depthPad;
+                padSize(1) = ceil(heightPad/outputPatchSize(1))*outputPatchSize(1) + padShift(1)*2 - heightPad;
+                padSize(2) = ceil(widthPad/outputPatchSize(2))*outputPatchSize(2) + padShift(2)*2 - widthPad;
+                padSize(3) = ceil(depthPad/outputPatchSize(3))*outputPatchSize(3) + padShift(3)*2 - depthPad;
                 volPadded = padarray(volPadded, padSize, 0, 'post');
 
                 [heightPad, widthPad, depthPad, colorPad] = size(volPadded);
                 outputLabels = zeros([heightPad, widthPad, depthPad], 'uint8');
-                if generateScoreFiles > 0 && multipleScoreFactor < 4
+                if generateScoreFiles > 0 && generateScoreFiles < 4
                     scoreImg = zeros([heightPad, widthPad, depthPad, numClasses], 'uint8');
                     multipleScoreFactor = 255;
                 elseif generateScoreFiles == 4
@@ -291,15 +299,15 @@ function startPrediction3D(obj)
                 end
 
                 if obj.BatchOpt.showWaitbar
-                    iterNo = numel(1:outputPatchSize(3):depthPad-outputPatchSize(3)+1) * ...
-                        numel(1:outputPatchSize(2):widthPad-outputPatchSize(2)+1) * ...
-                        numel(1:outputPatchSize(1):heightPad-outputPatchSize(1)+1);
+                    iterNo = numel(1:outputPatchSize(3):depthPad-inputPatchSize(3)+1) * ...
+                        numel(1:outputPatchSize(2):widthPad-inputPatchSize(2)+1) * ...
+                        numel(1:outputPatchSize(1):heightPad-inputPatchSize(1)+1);
                     maxIterations = maxIterations + iterNo;
                 end
 
-                for k = 1:outputPatchSize(3):depthPad-outputPatchSize(3)+1
-                    for j = 1:outputPatchSize(2):widthPad-outputPatchSize(2)+1
-                        for i = 1:outputPatchSize(1):heightPad-outputPatchSize(1)+1
+                for k = 1:outputPatchSize(3):depthPad-inputPatchSize(3)+1
+                    for j = 1:outputPatchSize(2):widthPad-inputPatchSize(2)+1
+                        for i = 1:outputPatchSize(1):heightPad-inputPatchSize(1)+1
                             %try
                             patch = volPadded( i:i+inputPatchSize(1)-1,...
                                 j:j+inputPatchSize(2)-1,...
@@ -310,21 +318,21 @@ function startPrediction3D(obj)
                             [patchSeg, ~, scoreBlock] = semanticseg(squeeze(patch), net, ...
                                 'OutputType', 'uint8', 'ExecutionEnvironment', executionEnvironment, ...
                                 'MiniBatchSize', obj.BatchOpt.P_MiniBatchSize{1});
-                            x1 = i + padShift - 1;
-                            y1 = j + padShift - 1;
-                            z1 = min(k + padShift - 1, depthPad);
+                            x1 = i + padShift(1);
+                            y1 = j + padShift(2);
+                            z1 = k + padShift(3);
 
                             outputLabels(x1:x1+outputPatchSize(1)-1, ...
                                 y1:y1+outputPatchSize(2)-1, ...
-                                z1:z1+outputPatchSize(3)-1) = patchSeg(padShift:padShift+outputPatchSize(1)-1, ...
-                                padShift:padShift+outputPatchSize(2)-1, ...
-                                padShift:padShift+outputPatchSize(3)-1);
+                                z1:z1+outputPatchSize(3)-1) = patchSeg(padShift(1)+1:padShift(1)+outputPatchSize(1), ...
+                                padShift(2)+1:padShift(2)+outputPatchSize(2), ...
+                                padShift(3)+1:padShift(3)+outputPatchSize(3));
                             if generateScoreFiles > 0
                                 scoreImg(x1:x1+outputPatchSize(1)-1, ...
                                     y1:y1+outputPatchSize(2)-1, ...
-                                    z1:z1+outputPatchSize(3)-1,:) = scoreBlock(padShift:padShift+outputPatchSize(1)-1, ...
-                                    padShift:padShift+outputPatchSize(2)-1, ...
-                                    padShift:padShift+outputPatchSize(3)-1,:)*multipleScoreFactor;
+                                    z1:z1+outputPatchSize(3)-1,:) = scoreBlock(padShift(1)+1:padShift(1)+outputPatchSize(1), ...
+                                    padShift(2)+1:padShift(2)+outputPatchSize(2), ...
+                                    padShift(3)+1:padShift(3)+outputPatchSize(3),:)*multipleScoreFactor;
                             end
 
                             if obj.BatchOpt.showWaitbar
@@ -343,9 +351,9 @@ function startPrediction3D(obj)
                 end
 
                 % Remove the padding
-                outputLabels = outputLabels(padShift+1:padShift+height, padShift+1:padShift+width, padShift+1:padShift+depth);
+                outputLabels = outputLabels(padShift(1)+1:padShift(1)+height, padShift(2)+1:padShift(2)+width, padShift(3)+1:padShift(3)+depth);
                 if generateScoreFiles > 0
-                    scoreImg = scoreImg(padShift+1:padShift+height, padShift+1:padShift+width, padShift+1:padShift+depth, :);
+                    scoreImg = scoreImg(padShift(1)+1:padShift(1)+height, padShift(2)+1:padShift(2)+width, padShift(3)+1:padShift(3)+depth, :);
                 end
             end
         else    % the section below is for obj.BatchOpt.T_ConvolutionPadding{1} == 'valid'

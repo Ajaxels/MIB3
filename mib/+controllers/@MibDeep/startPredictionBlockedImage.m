@@ -27,6 +27,12 @@ function startPredictionBlockedImage(obj)
 % array, so ``predictZarrStore`` gathers them and they are saved here as for other
 % images (its memory check counts them).
 %
+% **Batches of patches.** ``blockedImage/apply`` never mixes patches of different images,
+% so small images and slices would be given to the network one by one. When the patches
+% of several images of the same size (or slices of a volume) fit into
+% ``BatchOpt.P_MiniBatchSize``, they are predicted together, see ``getImagesPerBatch``
+% and ``processBlocksInBatch``.
+%
 % **BigData model output** (``BatchOpt.P_ModelFiles = 'Zarr3 (BigData model)'``,
 % any type of input images; here the semantic workflows, 2D Instance is in
 % ``startPredictionInstances``). For each image ``writeModelStore`` creates a
@@ -235,6 +241,44 @@ function startPredictionBlockedImage(obj)
         predictionFiles = imgDS.Files;
     end
 
+    % the network is loaded before the results folders are emptied, because the loading can be cancelled
+    if obj.BatchOpt.showWaitbar
+        if pwb.CancelRequested; close(pwb); return; end
+        extraWaitbarInfo = '';
+        if patchwisePatchesPredictSwitch; extraWaitbarInfo = ' for the patch-wise mode'; end
+        pwb.Message = sprintf('Loading network%s\nPlease wait...', extraWaitbarInfo);
+    end
+    % loading: 'net', 'TrainingOptStruct', 'classNames',
+    % 'inputPatchSize', 'outputPatchSize', 'BatchOpt' variables
+    load(obj.BatchOpt.NetworkFilename, '-mat');
+    net = obj.convertToTrainNet(obj.BatchOpt.NetworkFilename, net);
+    if isempty(net); if obj.BatchOpt.showWaitbar; close(pwb); end; return; end     % cancelled
+
+    % make sure that the network matches the selected workflow,
+    % otherwise blockedImage/apply fails with a cryptic BlockSize error
+    workflowErrorText = '';
+    if exist('BatchOpt', 'var') && isfield(BatchOpt, 'Workflow') && ~strcmp(BatchOpt.Workflow{1}, obj.BatchOpt.Workflow{1})
+        workflowErrorText = sprintf(['The network was trained for the "%s" workflow,' ...
+            'but the "%s" workflow is currently selected.\n\n' ...
+            'Please select the "%s" workflow and start prediction again'], ...
+            BatchOpt.Workflow{1}, obj.BatchOpt.Workflow{1}, BatchOpt.Workflow{1});
+    elseif strcmp(obj.BatchOpt.Workflow{1}, '2.5D Semantic') && inputPatchSize(3) < 2
+        workflowErrorText = sprintf(['The "2.5D Semantic" workflow is selected, but the network input patch' ...
+            'has only one slice in depth (%s), i.e. it is a 2D network.\n\n' ...
+            'Please select the "2D Semantic" workflow, or retrain the network' ...
+            'with an odd depth of 3 or more (for example, "%d %d 3 %d")'], ...
+            strtrim(num2str(inputPatchSize, '%d ')), inputPatchSize(1), inputPatchSize(2), inputPatchSize(4));
+    end
+    if ~isempty(workflowErrorText)
+        if obj.BatchOpt.showWaitbar; close(pwb); end
+        mgsOpt.MsgBoxOnly = true;
+        mgsOpt.headerLines = 1;
+        mgsOpt.WindowHeight = 240;
+        mgsOpt.WindowWidth = 500;
+        utils.dlgs.inputUniversalDlg(obj.view.gui, 'Network does not match the selected workflow', {}, {workflowErrorText}, 'Wrong workflow', mgsOpt);
+        return;
+    end
+
     % destinations of the zarr stores (model and score files of any type of input images),
     % confirmed before anything is deleted
     writtenStores = {};
@@ -277,41 +321,6 @@ function startPredictionBlockedImage(obj)
     % isfolder(fullfile(obj.BatchOpt.ResultingImagesDir, 'PredictionImages', 'ResultsModels'))
     mkdir(fullfile(obj.BatchOpt.ResultingImagesDir, 'PredictionImages', 'ResultsScores'));
     mkdir(fullfile(obj.BatchOpt.ResultingImagesDir, 'PredictionImages', 'ResultsModels'));
-
-    if obj.BatchOpt.showWaitbar
-        if pwb.CancelRequested; close(pwb); return; end
-        extraWaitbarInfo = '';
-        if patchwisePatchesPredictSwitch; extraWaitbarInfo = ' for the patch-wise mode'; end
-        pwb.Message = sprintf('Loading network%s\nPlease wait...', extraWaitbarInfo);
-    end
-    % loading: 'net', 'TrainingOptStruct', 'classNames',
-    % 'inputPatchSize', 'outputPatchSize', 'BatchOpt' variables
-    load(obj.BatchOpt.NetworkFilename, '-mat');
-
-    % make sure that the network matches the selected workflow,
-    % otherwise blockedImage/apply fails with a cryptic BlockSize error
-    workflowErrorText = '';
-    if exist('BatchOpt', 'var') && isfield(BatchOpt, 'Workflow') && ~strcmp(BatchOpt.Workflow{1}, obj.BatchOpt.Workflow{1})
-        workflowErrorText = sprintf(['The network was trained for the "%s" workflow,' ...
-            'but the "%s" workflow is currently selected.\n\n' ...
-            'Please select the "%s" workflow and start prediction again'], ...
-            BatchOpt.Workflow{1}, obj.BatchOpt.Workflow{1}, BatchOpt.Workflow{1});
-    elseif strcmp(obj.BatchOpt.Workflow{1}, '2.5D Semantic') && inputPatchSize(3) < 2
-        workflowErrorText = sprintf(['The "2.5D Semantic" workflow is selected, but the network input patch' ...
-            'has only one slice in depth (%s), i.e. it is a 2D network.\n\n' ...
-            'Please select the "2D Semantic" workflow, or retrain the network' ...
-            'with an odd depth of 3 or more (for example, "%d %d 3 %d")'], ...
-            strtrim(num2str(inputPatchSize, '%d ')), inputPatchSize(1), inputPatchSize(2), inputPatchSize(4));
-    end
-    if ~isempty(workflowErrorText)
-        if obj.BatchOpt.showWaitbar; close(pwb); end
-        mgsOpt.MsgBoxOnly = true;
-        mgsOpt.headerLines = 1;
-        mgsOpt.WindowHeight = 240;
-        mgsOpt.WindowWidth = 500;
-        utils.dlgs.inputUniversalDlg(obj.view.gui, 'Network does not match the selected workflow', {}, {workflowErrorText}, 'Wrong workflow', mgsOpt);
-        return;
-    end
 
     numClasses = numel(classNames); %#ok<USENS>
     if exist('classColors', 'var')
@@ -404,7 +413,11 @@ function startPredictionBlockedImage(obj)
     t1 = tic;
     if obj.BatchOpt.showWaitbar; progressDialog = pwb; else; progressDialog = []; end
 
-    while hasdata(imgDS)
+    batchLabels = {};       % results of the images predicted together, the current image first
+    batchScores = {};
+    nextVolume = [];        % image that was read, but did not fit into the previous batch
+
+    while id <= noFiles
         % check for Cancel
         if obj.BatchOpt.showWaitbar && pwb.CancelRequested; close(pwb); return; end
 
@@ -491,7 +504,6 @@ function startPredictionBlockedImage(obj)
         if zarrInput
             % zarr stores are larger than memory as a rule: the store is read, predicted
             % and written slab by slab; only the formats written whole below are gathered
-            read(imgDS);    % the index of the store
             predictOpt = struct('net', net, 'inputPatchSize', inputPatchSize, 'outputPatchSize', outputPatchSize, ...
                 'blockSize', blockSize, 'padShift', padShift, 'dataDimension', dataDimension, ...
                 'patchwiseWorkflowSwitch', patchwiseWorkflowSwitch, 'classNames', {classNames}, ...
@@ -546,27 +558,62 @@ function startPredictionBlockedImage(obj)
                 fprintf('DeepMIB: score store written: %s\n', scoreStorePaths{id});
             end
         else
-            vol = read(imgDS);
+            % Images are predicted one by one, unless several of them fit into one batch
+            % of patches; then the following files of the same size and class are read
+            % and predicted together with the current one, and the next iterations of
+            % this loop only save their results.
+            if isempty(batchLabels)
+                if isempty(nextVolume)
+                    volumes = {readimage(imgDS, id)};
+                else
+                    volumes = {nextVolume};
+                    nextVolume = [];
+                end
 
-            % downsample the input image corresponding to the
-            % downsampling factor
-            if obj.BatchOpt.P_ImageDownsamplingFactor{1} ~= 1
-                imResizeOpt.imgType = '3D';
-                imResizeOpt.showWaitbar = false;
+                % size of the image, before and after the downsampling
+                downsamplingFactor = obj.BatchOpt.P_ImageDownsamplingFactor{1};
+                imgHeight = size(volumes{1}, 1);
+                imgWidth = size(volumes{1}, 2);
                 if dataDimension == 2
-                    [imgHeight, imgWidth, noColors] = size(vol);
+                    noColors = size(volumes{1}, 3);
                     imgDepth = 1;
                 else
-                    [imgHeight, imgWidth, imgDepth, noColors] = size(vol);
+                    imgDepth = size(volumes{1}, 3);
+                    noColors = size(volumes{1}, 4);
                 end
-                if noColors > 1; imResizeOpt.imgType = '4D'; end
-                imResizeOpt.width = round(imgWidth/obj.BatchOpt.P_ImageDownsamplingFactor{1});  % new width value, overrides the scale parameter
-                imResizeOpt.height = round(imgHeight/obj.BatchOpt.P_ImageDownsamplingFactor{1});  % new height value, overrides the scale parameter
-                imResizeOpt.depth = imgDepth;
+                predictedSize = [round(imgHeight/downsamplingFactor), round(imgWidth/downsamplingFactor), imgDepth];
                 if dataDimension == 3 % for 3D downsample all dimensions
-                    imResizeOpt.depth = round(imgDepth/obj.BatchOpt.P_ImageDownsamplingFactor{1}); % % new depth value, overrides the scale parameter
+                    predictedSize(3) = round(imgDepth/downsamplingFactor);
                 end
-                vol = utils.resizeImage3d(vol, [], imResizeOpt);
+
+                % volumes that are predicted slice by slice fill the batch with their own slices
+                sliceBySlice = strcmp(obj.BatchOpt.Workflow{1}, '2.5D Semantic') || ...
+                    (dataDimension == 2 && size(volumes{1}, 3) > 3 && size(volumes{1}, 3) ~= inputPatchSize(4));
+                if ~sliceBySlice
+                    imagesPerBatch = obj.getImagesPerBatch(predictedSize, blockSize, inputPatchSize, patchwiseWorkflowSwitch);
+                    while numel(volumes) < imagesPerBatch && id + numel(volumes) <= noFiles
+                        try
+                            nextVolume = readimage(imgDS, id + numel(volumes));
+                        catch
+                            break;  % reported when it is the turn of this file, after the previous results are saved
+                        end
+                        if ~isequal(size(nextVolume), size(volumes{1})) || ~strcmp(class(nextVolume), class(volumes{1})); break; end
+                        volumes{end+1} = nextVolume; %#ok<AGROW>
+                        nextVolume = [];
+                    end
+                end
+
+                % downsample the input images corresponding to the
+                % downsampling factor
+                if downsamplingFactor ~= 1
+                    imResizeOpt = struct('imgType', '3D', 'showWaitbar', false);
+                    if noColors > 1; imResizeOpt.imgType = '4D'; end
+                    imResizeOpt.height = predictedSize(1);  % new height value, overrides the scale parameter
+                    imResizeOpt.width = predictedSize(2);   % new width value, overrides the scale parameter
+                    imResizeOpt.depth = predictedSize(3);   % new depth value, overrides the scale parameter
+                    volumes = cellfun(@(volume) utils.resizeImage3d(volume, [], imResizeOpt), volumes, 'UniformOutput', false);
+                end
+                vol = volumes{1};
             end
 
             % depth of the volume
@@ -578,20 +625,34 @@ function startPredictionBlockedImage(obj)
                 padShift(3) = 0;
                 paddingValue = floor(inputPatchSize(3)/2);
 
-                for zValue = 1:volDepth
-                    if zValue <= paddingValue
-                        subVol = padarray(vol(:,:,max([zValue-paddingValue,1]):zValue+paddingValue), [0, 0, paddingValue-zValue+1], 'symmetric', 'pre');
-                    elseif zValue > volDepth-paddingValue
-                        subVol = padarray(vol(:,:, zValue-paddingValue:min([zValue+paddingValue,volDepth])), [0, 0, zValue-volDepth+paddingValue], 'symmetric', 'post');
-                    else
-                        subVol = vol(:,:,zValue-paddingValue:zValue+paddingValue);
-                    end
+                % slices with few patches are predicted together, to fill the batch
+                slicesPerBatch = obj.getImagesPerBatch([size(vol, 1), size(vol, 2), blockSize(3)], ...
+                    blockSize, inputPatchSize, patchwiseWorkflowSwitch);
 
-                    [outputLabelsCurrent, scoreImgCurrent, cancelled] = obj.processBlocksBlockedImage(subVol, zValue, net, ...
-                        inputPatchSize, outputPatchSize, blockSize, padShift, ...
-                        dataDimension, patchwiseWorkflowSwitch, patchwisePatchesPredictSwitch, ...
-                        classNames, generateScoreFiles, executionEnvironment, fn, progressDialog);
-                    if cancelled; if obj.BatchOpt.showWaitbar; close(pwb); end; return; end
+                for zValue = 1:volDepth
+                    batchPosition = mod(zValue-1, slicesPerBatch) + 1;
+                    if batchPosition == 1
+                        batchSlices = zValue:min(volDepth, zValue+slicesPerBatch-1);
+                        subVolumes = cell(1, numel(batchSlices));
+                        for index = 1:numel(batchSlices)
+                            batchZ = batchSlices(index);
+                            if batchZ <= paddingValue
+                                subVolumes{index} = padarray(vol(:,:,max([batchZ-paddingValue,1]):batchZ+paddingValue), [0, 0, paddingValue-batchZ+1], 'symmetric', 'pre');
+                            elseif batchZ > volDepth-paddingValue
+                                subVolumes{index} = padarray(vol(:,:, batchZ-paddingValue:min([batchZ+paddingValue,volDepth])), [0, 0, batchZ-volDepth+paddingValue], 'symmetric', 'post');
+                            else
+                                subVolumes{index} = vol(:,:,batchZ-paddingValue:batchZ+paddingValue);
+                            end
+                        end
+
+                        [sliceLabels, sliceScores, cancelled] = obj.processBlocksInBatch(subVolumes, batchSlices, net, ...
+                            inputPatchSize, outputPatchSize, blockSize, padShift, ...
+                            dataDimension, patchwiseWorkflowSwitch, patchwisePatchesPredictSwitch, ...
+                            classNames, generateScoreFiles, executionEnvironment, fn, progressDialog);
+                        if cancelled; if obj.BatchOpt.showWaitbar; close(pwb); end; return; end
+                    end
+                    outputLabelsCurrent = sliceLabels{batchPosition};
+                    scoreImgCurrent = sliceScores{batchPosition};
 
                     if zValue == 1
                         outputLabels = zeros([size(outputLabelsCurrent,1), size(outputLabelsCurrent,2), volDepth], 'uint8');
@@ -648,12 +709,23 @@ function startPredictionBlockedImage(obj)
                 end
 
                 if use3DdatasetWith2Dnet
+                    % slices with few patches are predicted together, to fill the batch
+                    slicesPerBatch = obj.getImagesPerBatch([size(vol, 1), size(vol, 2)], ...
+                        blockSize, inputPatchSize, patchwiseWorkflowSwitch);
+
                     for zValue = 1:volDepth
-                        [outputLabelsCurrent, scoreImgCurrent, cancelled] = obj.processBlocksBlockedImage(squeeze(vol(:,:,zValue,:)), zValue, net, ...
-                            inputPatchSize, outputPatchSize, blockSize, padShift, ...
-                            dataDimension, patchwiseWorkflowSwitch, patchwisePatchesPredictSwitch, ...
-                            classNames, generateScoreFiles, executionEnvironment, fn, progressDialog);
-                        if cancelled; if obj.BatchOpt.showWaitbar; close(pwb); end; return; end
+                        batchPosition = mod(zValue-1, slicesPerBatch) + 1;
+                        if batchPosition == 1
+                            batchSlices = zValue:min(volDepth, zValue+slicesPerBatch-1);
+                            subVolumes = arrayfun(@(z) squeeze(vol(:,:,z,:)), batchSlices, 'UniformOutput', false);
+                            [sliceLabels, sliceScores, cancelled] = obj.processBlocksInBatch(subVolumes, batchSlices, net, ...
+                                inputPatchSize, outputPatchSize, blockSize, padShift, ...
+                                dataDimension, patchwiseWorkflowSwitch, patchwisePatchesPredictSwitch, ...
+                                classNames, generateScoreFiles, executionEnvironment, fn, progressDialog);
+                            if cancelled; if obj.BatchOpt.showWaitbar; close(pwb); end; return; end
+                        end
+                        outputLabelsCurrent = sliceLabels{batchPosition};
+                        scoreImgCurrent = sliceScores{batchPosition};
                         if zValue == 1
                             outputLabels = zeros([size(outputLabelsCurrent,1), size(outputLabelsCurrent,2), volDepth], 'uint8');
                             if generateScoreFiles > 0
@@ -688,15 +760,21 @@ function startPredictionBlockedImage(obj)
                         end
                     end
                 else
-                    zValue = NaN;
-                    [outputLabels, scoreImg, cancelled] = obj.processBlocksBlockedImage(vol, zValue, net, ...
-                        inputPatchSize, outputPatchSize, blockSize, padShift, ...
-                        dataDimension, patchwiseWorkflowSwitch, patchwisePatchesPredictSwitch, ...
-                        classNames, generateScoreFiles, executionEnvironment, fn, progressDialog);
-                    if cancelled; if obj.BatchOpt.showWaitbar; close(pwb); end; return; end
-                    
-                    % remove exterior
-                    if generateScoreFiles > 0 && ~obj.ScoreExportOpt.IncludeExterior
+                    if isempty(batchLabels)
+                        [~, batchNames] = cellfun(@fileparts, predictionFiles(id:id+numel(volumes)-1), 'UniformOutput', false);
+                        [batchLabels, batchScores, cancelled] = obj.processBlocksInBatch(volumes, nan(1, numel(volumes)), net, ...
+                            inputPatchSize, outputPatchSize, blockSize, padShift, ...
+                            dataDimension, patchwiseWorkflowSwitch, patchwisePatchesPredictSwitch, ...
+                            classNames, generateScoreFiles, executionEnvironment, batchNames, progressDialog);
+                        if cancelled; if obj.BatchOpt.showWaitbar; close(pwb); end; return; end
+                    end
+                    outputLabels = batchLabels{1};
+                    scoreImg = batchScores{1};
+                    batchLabels(1) = [];
+                    batchScores(1) = [];
+
+                    % remove exterior; patch-wise networks do not have it, their first class is a normal class
+                    if generateScoreFiles > 0 && ~obj.ScoreExportOpt.IncludeExterior && ~patchwiseWorkflowSwitch
                         scoreImg = scoreImg(:,:,2:end,:);
                     end
 

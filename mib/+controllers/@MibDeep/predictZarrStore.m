@@ -146,7 +146,8 @@ function [outputLabels, scoreImg, cancelled] = predictZarrStore(obj, storeInfo, 
     bytesPerPixel = numel(typecast(cast(0, storeInfo.imgClass), 'uint8'));
     dataDimension = predictOpt.dataDimension;
     numClasses = numel(predictOpt.classNames);
-    numScoreClasses = numClasses - ~obj.ScoreExportOpt.IncludeExterior;
+    removeExterior = ~obj.ScoreExportOpt.IncludeExterior && ~predictOpt.patchwiseWorkflowSwitch;   % patch-wise networks do not have exterior
+    numScoreClasses = numClasses - removeExterior;
     scoreBytes = 1;
     if predictOpt.generateScoreFiles == 4; scoreBytes = 4; end   % the 0-1 range format keeps single
     writeModel = ~isempty(predictOpt.modelStorePath);
@@ -380,20 +381,34 @@ function [outputLabels, scoreImg, cancelled] = predictZarrStore(obj, storeInfo, 
             slabLabels = slabLabels(:, :, coreSlices);
             if predictOpt.generateScoreFiles > 0; slabScores = slabScores(:, :, :, coreSlices); end
         else
+            % slices with few patches are predicted together, to fill the batch
+            slicesPerBatch = obj.getImagesPerBatch([size(vol, 1), size(vol, 2), 2*contextHalf + 1], ...
+                predictOpt.blockSize, predictOpt.inputPatchSize, predictOpt.patchwiseWorkflowSwitch);
             for z = zFirst:zLast
-                if dataDimension == 2
-                    unitVol = squeeze(vol(:, :, z - readFirst + 1, :));    % [y x c]
-                else    % 2.5D: the slice with its neighbours, mirrored at the ends of the level
-                    contextSlices = max(1, z - contextHalf):min(depth, z + contextHalf);
-                    unitVol = vol(:, :, contextSlices - readFirst + 1, :);
-                    unitVol = padarray(unitVol, [0, 0, max(0, contextHalf - z + 1)], 'symmetric', 'pre');
-                    unitVol = padarray(unitVol, [0, 0, max(0, z + contextHalf - depth)], 'symmetric', 'post');
+                batchPosition = mod(z - zFirst, slicesPerBatch) + 1;
+                if batchPosition == 1
+                    batchSlices = z:min(zLast, z + slicesPerBatch - 1);
+                    unitVolumes = cell(1, numel(batchSlices));
+                    for index = 1:numel(batchSlices)
+                        batchZ = batchSlices(index);
+                        if dataDimension == 2
+                            unitVol = squeeze(vol(:, :, batchZ - readFirst + 1, :));    % [y x c]
+                        else    % 2.5D: the slice with its neighbours, mirrored at the ends of the level
+                            contextSlices = max(1, batchZ - contextHalf):min(depth, batchZ + contextHalf);
+                            unitVol = vol(:, :, contextSlices - readFirst + 1, :);
+                            unitVol = padarray(unitVol, [0, 0, max(0, contextHalf - batchZ + 1)], 'symmetric', 'pre');
+                            unitVol = padarray(unitVol, [0, 0, max(0, batchZ + contextHalf - depth)], 'symmetric', 'post');
+                        end
+                        unitVolumes{index} = unitVol;
+                    end
+                    [batchLabels, batchScores, isCancelled] = obj.processBlocksInBatch(unitVolumes, batchSlices, predictOpt.net, ...
+                        predictOpt.inputPatchSize, predictOpt.outputPatchSize, predictOpt.blockSize, predictOpt.padShift, ...
+                        dataDimension, predictOpt.patchwiseWorkflowSwitch, false, ...
+                        predictOpt.classNames, predictOpt.generateScoreFiles, predictOpt.executionEnvironment, predictOpt.fn, predictOpt.pwb);
+                    if isCancelled; error(cancelId, 'Cancelled'); end
                 end
-                [sliceLabels, sliceScores, isCancelled] = obj.processBlocksBlockedImage(unitVol, z, predictOpt.net, ...
-                    predictOpt.inputPatchSize, predictOpt.outputPatchSize, predictOpt.blockSize, predictOpt.padShift, ...
-                    dataDimension, predictOpt.patchwiseWorkflowSwitch, false, ...
-                    predictOpt.classNames, predictOpt.generateScoreFiles, predictOpt.executionEnvironment, predictOpt.fn, predictOpt.pwb);
-                if isCancelled; error(cancelId, 'Cancelled'); end
+                sliceLabels = batchLabels{batchPosition};
+                sliceScores = batchScores{batchPosition};
                 if isempty(slabLabels)
                     slabLabels = zeros([size(sliceLabels, 1), size(sliceLabels, 2), slabLength], 'uint8');
                     if predictOpt.generateScoreFiles > 0
@@ -429,7 +444,7 @@ function [outputLabels, scoreImg, cancelled] = predictZarrStore(obj, storeInfo, 
                 slabScores = permute(utils.resizeImage3d(permute(slabScores, [1 2 4 3]), [], resizeOptions), [1 2 4 3]);
             end
         end
-        if predictOpt.generateScoreFiles > 0 && ~obj.ScoreExportOpt.IncludeExterior
+        if predictOpt.generateScoreFiles > 0 && removeExterior
             slabScores = slabScores(:, :, 2:end, :);
         end
 

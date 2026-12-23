@@ -191,6 +191,12 @@ The <span class="widget widget-button">Network filename</span> button selects a 
     
     The button is color-coded to match the active tab for ease of use.
 
+!!! tip "DeepLab v3+ networks made with earlier versions of MIB"
+
+    When such a network or its config file is opened, MIB offers to convert the network to the new format.
+    The predictions stay the same, and the original file is kept with the `.old` extension.
+    With **Keep the old format** the network can still be used for prediction and further training.
+
 ---
 
 ## GPU dropdown

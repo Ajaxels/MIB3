@@ -242,7 +242,7 @@ try
             'Options',{'Continue using last-iteration output', 'Cancel'}, ...
             'DefaultOption', 'Cancel', ...
             'Icon','warning');
-        if strcmp(selection, 'Cancel'); delete(obj.wb); return; end
+        if strcmp(selection, 'Cancel'); if obj.BatchOpt.showWaitbar; delete(obj.wb); end; return; end     % TrainingOptions is an empty struct
         trainingOpt.OutputNetwork = 'last-iteration';
         obj.TrainingOpt.OutputNetwork = 'last-iteration';   % remember, so a second phase does not ask again
     end

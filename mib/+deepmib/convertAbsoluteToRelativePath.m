@@ -40,6 +40,8 @@ result = absolutePath;
 % fix the slash characters 
 absolutePath = strrep(absolutePath, '/', filesep);
 absolutePath = strrep(absolutePath, '\', filesep);
+relativePath = strrep(relativePath, '/', filesep);
+relativePath = strrep(relativePath, '\', filesep);
 
 if ispc
     % check whether the absolutePath and relativePath are on different logical drives
@@ -51,20 +53,14 @@ end
 
 if contains(absolutePath, relativePath, 'IgnoreCase', true)
     % relative path is included into the abosulte path
+    % the root of a drive ends with a slash ("C:\"), it has to stay in the result
+    if relativePath(end) == filesep; templateText = [templateText filesep]; end
     result = strrep(absolutePath, relativePath, templateText);
 else
     clippedPath = fileparts(relativePath);
-    templateText = fullfile(templateText, '..');
-    result = deepmib.convertAbsoluteToRelativePath(absolutePath, clippedPath, templateText);
-
-    if ispc
-        % check for the root directory
-        clippedPath = regexprep(clippedPath, '^[A-Za-z]+:', '');
-        % return when the root directory is reached
-        if clippedPath == '\'; return; end
-    end
-
+    % the root is reached and the paths have no common part, for example they are on different
+    % network servers: the absolute path is returned
+    if isempty(clippedPath) || strcmp(clippedPath, relativePath); return; end
+    result = deepmib.convertAbsoluteToRelativePath(absolutePath, clippedPath, fullfile(templateText, '..'));
 end
-
-
 end

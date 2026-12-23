@@ -56,6 +56,17 @@ function startPrediction2D(obj)
             'Value', 0);
     end
 
+    % the network is loaded before the results folders are emptied, because the loading can be cancelled
+    if obj.BatchOpt.showWaitbar
+        if pwb.CancelRequested; close(pwb); return; end
+        pwb.Message = 'Loading network...';
+    end
+    % loading: 'net', 'TrainingOptStruct', 'classNames',
+    % 'inputPatchSize', 'outputPatchSize', 'BatchOpt' variables
+    load(obj.BatchOpt.NetworkFilename, '-mat');
+    net = obj.convertToTrainNet(obj.BatchOpt.NetworkFilename, net);
+    if isempty(net); if obj.BatchOpt.showWaitbar; close(pwb); end; return; end     % cancelled
+
     % creating output directories
     warning('off', 'MATLAB:MKDIR:DirectoryExists');
     % check whether the output folder exists and whether there are
@@ -108,14 +119,6 @@ function startPrediction2D(obj)
         if obj.BatchOpt.showWaitbar; close(pwb); end
         return;
     end
-
-    if obj.BatchOpt.showWaitbar
-        if pwb.CancelRequested; close(pwb); return; end
-        pwb.Message = 'Loading network...';
-    end
-    % loading: 'net', 'TrainingOptStruct', 'classNames',
-    % 'inputPatchSize', 'outputPatchSize', 'BatchOpt' variables
-    load(obj.BatchOpt.NetworkFilename, '-mat');
 
     numClasses = numel(classNames); %#ok<USENS>
     if exist('classColors', 'var')
@@ -224,17 +227,24 @@ function startPrediction2D(obj)
                 % pad the image to include extended areas due to
                 % the overlapping strategy
                 %padShift = (obj.BatchOpt.T_FilterSize{1}-1)*obj.BatchOpt.T_EncoderDepth{1};
-                padShift = ceil(inputPatchSize(1)*obj.BatchOpt.P_OverlappingTilesPercentage{1}/100);
-
-                padSize  = repmat(padShift, [1 nDims]);
-                volPadded = padarray(vol, padSize, 0, 'both');
+                padShift = ceil(inputPatchSize(1:nDims)*obj.BatchOpt.P_OverlappingTilesPercentage{1}/100);
+                if any(inputPatchSize(1:nDims)-padShift*2 < 1)   % nothing is left of the patch
+                    mgsOpt.MsgBoxOnly = true;
+                    mgsOpt.Icon = 'puffin_error';
+                    utils.dlgs.inputUniversalDlg(obj.view.gui, ...
+                        sprintf('The overlap of %d%% is too large for this patch size\n\nDecrease the overlap percentage, it should be below 50%%', obj.BatchOpt.P_OverlappingTilesPercentage{1}), ...
+                        {}, {}, 'Too large overlap', mgsOpt);
+                    if obj.BatchOpt.showWaitbar; close(pwb); end
+                    return;
+                end
+                volPadded = padarray(vol, padShift, 0, 'both');
 
                 % pad image to have dimensions as multiples of patchSize
                 [heightPad, widthPad, colorPad] = size(volPadded);
-                outputPatchSize = max(inputPatchSize-padShift*2, 1);  % recompute output patch size, it is smaller than input patch size
+                outputPatchSize = inputPatchSize(1:nDims)-padShift*2;  % recompute output patch size, it is smaller than input patch size
 
-                padSize(1) = ceil(heightPad/outputPatchSize(1))*outputPatchSize(1) + padShift*2 - heightPad;
-                padSize(2) = ceil(widthPad/outputPatchSize(2))*outputPatchSize(2) + padShift*2 - widthPad;
+                padSize(1) = ceil(heightPad/outputPatchSize(1))*outputPatchSize(1) + padShift(1)*2 - heightPad;
+                padSize(2) = ceil(widthPad/outputPatchSize(2))*outputPatchSize(2) + padShift(2)*2 - widthPad;
                 volPadded = padarray(volPadded, padSize, 0, 'post');
 
                 [heightPad, widthPad, colorPad] = size(volPadded);
@@ -248,24 +258,24 @@ function startPrediction2D(obj)
                 end
 
 
-                for j = 1:outputPatchSize(2):widthPad-outputPatchSize(2)+1
-                    for i = 1:outputPatchSize(1):heightPad-outputPatchSize(1)+1
+                for j = 1:outputPatchSize(2):widthPad-inputPatchSize(2)+1
+                    for i = 1:outputPatchSize(1):heightPad-inputPatchSize(1)+1
                         patch = volPadded( i:i+inputPatchSize(1)-1,...
                             j:j+inputPatchSize(2)-1, :);
                         [patchSeg, ~, scoreBlock] = semanticseg(squeeze(patch), net, ...
                             'OutputType', 'uint8', 'ExecutionEnvironment', executionEnvironment,...
                             'MiniBatchSize', obj.BatchOpt.P_MiniBatchSize{1});
-                        x1 = i + padShift - 1;
-                        y1 = j + padShift - 1;
+                        x1 = i + padShift(1);
+                        y1 = j + padShift(2);
 
                         outputLabels(x1:x1+outputPatchSize(1)-1, ...
-                            y1:y1+outputPatchSize(2)-1) = patchSeg(padShift:padShift+outputPatchSize(1)-1, ...
-                            padShift:padShift+outputPatchSize(2)-1);
+                            y1:y1+outputPatchSize(2)-1) = patchSeg(padShift(1)+1:padShift(1)+outputPatchSize(1), ...
+                            padShift(2)+1:padShift(2)+outputPatchSize(2));
 
                         if generateScoreFiles > 0
                             scoreImg(x1:x1+outputPatchSize(1)-1, ...
-                                y1:y1+outputPatchSize(2)-1,:) = scoreBlock(padShift:padShift+outputPatchSize(1)-1, ...
-                                padShift:padShift+outputPatchSize(2)-1, ...
+                                y1:y1+outputPatchSize(2)-1,:) = scoreBlock(padShift(1)+1:padShift(1)+outputPatchSize(1), ...
+                                padShift(2)+1:padShift(2)+outputPatchSize(2), ...
                                 :)*multiplyScoreFactor;
                         end
                         patchCount = patchCount + 1;
@@ -273,9 +283,9 @@ function startPrediction2D(obj)
                 end
 
                 % Remove the padding
-                outputLabels = outputLabels(padShift+1:padShift+height, padShift+1:padShift+width);
+                outputLabels = outputLabels(padShift(1)+1:padShift(1)+height, padShift(2)+1:padShift(2)+width);
                 if generateScoreFiles > 0
-                    scoreImg = scoreImg(padShift+1:padShift+height, padShift+1:padShift+width, :);
+                    scoreImg = scoreImg(padShift(1)+1:padShift(1)+height, padShift(2)+1:padShift(2)+width, :);
                 end
             end
         else    % the section below is for obj.BatchOpt.T_ConvolutionPadding{1} == 'valid'

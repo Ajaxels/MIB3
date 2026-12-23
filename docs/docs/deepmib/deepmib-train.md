@@ -380,7 +380,7 @@ Click <span class="widget widget-button">Train</span> to begin. If a network fil
 in <span class="widget widget-edit">Network filename...</span>, a dialog offers to resume training.<br> 
 A `.mibCfg` config file is saved in the same directory, loadable via **Options tab → Config files → Load**.
 
-During training, a loss function plot appears (blue = training, red = validation), with accuracy gauges at the bottom left. 
+During training, a loss function plot appears (blue = training, red = validation), with accuracy gauges at the bottom left. The accuracy counts only the labelled pixels: areas that rotation, scaling or shear leave empty at the borders of patches are left out, as in the loss. 
 Perform <mouse class="right"></mouse> over the plot to scale it via a context menu.<br>
 Stop training with <span class="widget widget-button">Stop</span> or <span class="widget widget-button">Emergency brake</span> (faster but may not finalize networks with batch normalization).
 

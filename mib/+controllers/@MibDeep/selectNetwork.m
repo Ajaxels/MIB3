@@ -1,24 +1,27 @@
-function net = selectNetwork(obj, networkName)
+function net = selectNetwork(obj, networkName, offerConversion)
 % SELECTNETWORK - select a filename for a new network in the Train mode, or.
 %
 % Syntax:
 %   .. code-block:: matlab
 %
-%       net = obj.selectNetwork(networkName)
+%       net = obj.selectNetwork(networkName, offerConversion)
 %
 % select a network to use for the Predict mode
 %
 % Input Arguments:
 %   - **networkName** - optional parameter with the network full filename
+%   - **offerConversion** - optional logical, offer to convert an old DeepLab v3+ network when it is loaded,
+%     see :func:`convertToTrainNet`, default ``true``
 %
 % Output Arguments:
-%   - **net** - trained network
+%   - **net** - trained network, ``[]`` when cancelled
 %
 
 if obj.mibModel.preferences.System.DeveloperMode
     fprintf('controllers.MibDeep.selectNetwork: triggered\n');
 end
 
+    if nargin < 3; offerConversion = true; end
     if nargin < 2; networkName = '';  end
     net = [];
 
@@ -48,6 +51,15 @@ end
 
             res = load(networkName, '-mat');     % loading 'net', 'TrainingOptions', 'classNames' variables
             net = res.net;   % generate output network
+            if offerConversion
+                obj.keepOldNetworks(strcmp(obj.keepOldNetworks, networkName)) = [];    % ask again at every opening
+                net = obj.convertToTrainNet(networkName, net);
+            end
+            if isempty(net)     % cancelled, keep the current network and settings
+                delete(obj.wb);
+                obj.view.Figure.NetworkFilename.Value = obj.BatchOpt.NetworkFilename;
+                return;
+            end
 
             % update waitbar
             obj.wb.Value = 0.5;

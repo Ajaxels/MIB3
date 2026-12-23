@@ -67,7 +67,7 @@ minimize edge artefacts and improve segmentation. Define overlap percentage in <
 <span class="widget widget-edit">Padding, %%</span> pads images symmetrically to reduce edge artifacts  
 <span class="widget widget-edit">Downsample factor for images</span> downsamples prediction images to match training 
 (if applicable), upsampling results to original size and in case of networks with 2 classes are also smoothed; with a **StarDist** network values below 1 enlarge the images, see [StarDist: prediction without training](deepmib-instance.md#stardist-prediction-without-training); SOLOv2 does not use it  
-<span class="widget widget-edit">Batch size for prediction...</span> sets the number of patches processed by GPU simultaneously, limited by GPU memory  
+<span class="widget widget-edit">Batch size for prediction...</span> sets the number of patches processed by GPU simultaneously, limited by GPU memory. In the <span class="widget widget-dropdown">Blocked-image</span> mode, increase it to speed up prediction of many small images or slices  
 <span class="widget widget-dropdown">Model files</span> selects output format for models (CSV for patch-wise), configured via the ![Settings button](images/DeepLearningTrainSettingsBtn.png){.inline-image} button  
 ??? abstract "list of available image formats for the model files"
 

@@ -101,12 +101,16 @@ try
     % shown on the accuracy gauges of the progress window
     isStarDist = strcmp(obj.BatchOpt.Workflow{1}, '2D Instance') && strcmp(obj.BatchOpt.Architecture{1}, 'StarDist');
     if isStarDist
+        % called here and not in the text below, so that MATLAB Compiler finds it
+        starDistMetrics = deepmib.stardist.trainingMetrics(); %#ok<NASGU>
         evalTrainingOptions = join([evalTrainingOptions, ...
-            "'Metrics', deepmib.stardist.trainingMetrics(),"
+            "'Metrics', starDistMetrics,"
             ], ' ');
     elseif strcmp(obj.TrainEngine, 'trainnet')
+        % accuracy of the labelled pixels only; called here and not in the text below, so that MATLAB Compiler finds it
+        segmentationMetrics = deepmib.segmentationMetrics(); %#ok<NASGU>
         evalTrainingOptions = join([evalTrainingOptions, ...
-            "'Metrics', 'accuracy',"
+            "'Metrics', segmentationMetrics,"
             ], ' ');
     end
 
@@ -232,7 +236,7 @@ try
                 'Options',{'Continue using last-iteration output', 'Cancel'}, ...
                 'DefaultOption', 'Cancel', ...
                 'Icon','warning');
-            if strcmp(selection, 'Cancel'); delete(obj.wb); return; end
+            if strcmp(selection, 'Cancel'); if obj.BatchOpt.showWaitbar; delete(obj.wb); end; return; end     % TrainingOptions is an empty struct
             obj.TrainingOpt.OutputNetwork = 'last-iteration';
         end
 

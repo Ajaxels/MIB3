@@ -163,7 +163,8 @@ if numel(checkPointFiles) > 1
             % "<yyMMddHHmm>_<network name>" prefix, so runs cannot overwrite each other
             % and the history of a project stays intact.
             if obj.BatchOpt.T_SaveProgress
-                delete(fullfile(obj.BatchOpt.ResultingImagesDir, 'ScoreNetwork', 'net_checkpoint__*.mat'));
+                delete(fullfile(obj.BatchOpt.ResultingImagesDir, 'ScoreNetwork', 'net_checkpoint__*.mat'), ...
+                    fullfile(obj.BatchOpt.ResultingImagesDir, 'ScoreNetwork', 'net_checkpoint__*.mat.old'));   % see convertToTrainNet
             end
         case 2  % continue from the loaded net
             if exist(obj.BatchOpt.NetworkFilename, 'file') == 2     % when the mibDeep file is present
@@ -548,6 +549,11 @@ try
             end
         else
             res = load(checkPointRestoreFile, '-mat');
+            res.net = obj.convertToTrainNet(checkPointRestoreFile, res.net);
+            if isempty(res.net)     % cancelled
+                if showWaitbarLocal; delete(obj.wb); end
+                return;
+            end
             if isfield(res, 'outputPatchSize')
                 outputPatchSize = res.outputPatchSize;
                 lgraph = res.net;
@@ -557,6 +563,8 @@ try
                     if showWaitbarLocal; delete(obj.wb); end
                     return;
                 end
+                % the user decided to keep the old format: train it with trainNetwork, see below
+                if ismember(checkPointRestoreFile, obj.keepOldNetworks); lgraph = res.net; end
             end
         end
     catch err
@@ -618,9 +626,9 @@ try
         case {'3D', '2.'}   % '2.5D Semantic' and '3D Semantic'
             % define options for the augmenter function
             mibDeepAugmentOpt.Workflow = obj.BatchOpt.Workflow{1};
-            mibDeepAugmentOpt.Aug3DFuncNames = obj.Aug3DFuncNames;
+            mibDeepAugmentOpt.Aug3DFuncNames = [];    % filled below when the augmentation is on, 'crop' reads it too
+            mibDeepAugmentOpt.Aug3DFuncProbability = [];
             mibDeepAugmentOpt.AugOpt3D = obj.AugOpt3D;
-            mibDeepAugmentOpt.Aug3DFuncProbability = obj.Aug3DFuncProbability;
             mibDeepAugmentOpt.T_ConvolutionPadding = obj.BatchOpt.T_ConvolutionPadding{1};
     
             mibDeepAugmentOpt.O_PreviewImagePatches = obj.BatchOpt.O_PreviewImagePatches;
@@ -645,6 +653,9 @@ try
                     if showWaitbarLocal; delete(obj.wb); end
                     return;
                 end
+                % copy the list after setAugFuncHandles has filled it, the transform keeps this copy
+                mibDeepAugmentOpt.Aug3DFuncNames = obj.Aug3DFuncNames;
+                mibDeepAugmentOpt.Aug3DFuncProbability = obj.Aug3DFuncProbability;
                 
                 AugTrainDS = transform(patchDS, @(patchIn, info)augmentFunctionHandle(patchIn, info, inputPatchSize(1:3), outputPatchSize, 'aug', mibDeepAugmentOpt), 'IncludeInfo', true);
                 if ~isempty(valPatchDS)
@@ -665,15 +676,20 @@ try
                 else
                     % no cropping needed for the same padding
                     AugTrainDS = transform(patchDS, @(patchIn, info)augmentFunctionHandle(patchIn, info, inputPatchSize, outputPatchSize, 'show', mibDeepAugmentOpt), 'IncludeInfo', true);
-                    valDS = valPatchDS;
+                    % the same for validation: the 2.5D Z2C networks need only the middle slice of the labels
+                    if ~isempty(valPatchDS)
+                        valDS = transform(valPatchDS, @(patchIn, info)augmentFunctionHandle(patchIn, info, inputPatchSize, outputPatchSize, 'show', mibDeepAugmentOpt), 'IncludeInfo', true);
+                    else
+                        valDS = [];
+                    end
                 end
             end
         case '2D'
             % define options for the augmenter function
             mibDeepAugmentOpt.Workflow = obj.BatchOpt.Workflow{1};
-            mibDeepAugmentOpt.Aug2DFuncNames = obj.Aug2DFuncNames;
+            mibDeepAugmentOpt.Aug2DFuncNames = [];    % filled below when the augmentation is on, 'crop' reads it too
+            mibDeepAugmentOpt.Aug2DFuncProbability = [];
             mibDeepAugmentOpt.AugOpt2D = obj.AugOpt2D;
-            mibDeepAugmentOpt.Aug2DFuncProbability = obj.Aug2DFuncProbability;
             mibDeepAugmentOpt.T_ConvolutionPadding = obj.BatchOpt.T_ConvolutionPadding{1};
             
             % define augmenting function; the functions are essentially the same, but the multi-gpu
@@ -699,6 +715,9 @@ try
                     if showWaitbarLocal; delete(obj.wb); end
                     return;
                 end
+                % copy the list after setAugFuncHandles has filled it, the transform keeps this copy
+                mibDeepAugmentOpt.Aug2DFuncNames = obj.Aug2DFuncNames;
+                mibDeepAugmentOpt.Aug2DFuncProbability = obj.Aug2DFuncProbability;
                 
                 AugTrainDS = transform(patchDS, @(patchIn, info)augmentFunctionHandle(patchIn, info, inputPatchSize, outputPatchSize, 'aug', mibDeepAugmentOpt), ...
                     'IncludeInfo', true);
@@ -732,6 +751,7 @@ try
                 end
             end
     end
+    localReportAugmentation(mibDeepAugmentOpt, obj.BatchOpt.T_augmentation);
     
     % randomPatchExtractionDatastore crops fresh random patches on every pass, so without
     % this the validation loss is measured on different data at every evaluation and
@@ -762,6 +782,7 @@ try
     
     % generate training options structure
     TrainingOptions = obj.preprareTrainingOptions(valDS);
+    if isstruct(TrainingOptions); mibDeepTrainingProgressStruct = struct(); return; end   % cancelled, or wrong options
     
     %% Train Network
     % After configuring the training options and the data source, train the 3-D U-Net network
@@ -1158,6 +1179,21 @@ if strcmp(obj.TrainEngine, 'trainnet') && contains(info.StopReason, 'NaN')
         height(info.TrainingHistory) + 1);
     utils.dlgs.inputUniversalDlg(obj.view.gui, header, {}, {}, 'Training was stopped', mgsOpt);
 end
+end
+
+% -------------------------------------------------------------------------------------
+function localReportAugmentation(augmentOpt, isAugmentationOn)
+% print the augmentations that are given to the training, as stored in the options of the datastore
+if ~isAugmentationOn
+    fprintf('DeepMIB: augmentation is OFF\n');
+    return;
+end
+augDim = '2D';
+if isfield(augmentOpt, 'Aug3DFuncNames'); augDim = '3D'; end
+names = string(augmentOpt.(['Aug' augDim 'FuncNames']));
+operations = strjoin(names(:)' + " (" + string(augmentOpt.(['Aug' augDim 'FuncProbability'])(:)') + ")", ', ');
+fprintf('DeepMIB: augmentation is ON, fraction of patches: %g, operations: %d\n    operation (probability): %s\n', ...
+    augmentOpt.(['AugOpt' augDim]).Fraction, numel(names), operations);
 end
 
 % -------------------------------------------------------------------------------------
