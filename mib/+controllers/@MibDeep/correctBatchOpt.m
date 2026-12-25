@@ -78,6 +78,17 @@ function res = correctBatchOpt(obj, res)
             return;
         end
 
+    % "Downsample factor for images" (P_ImageDownsamplingFactor, 1 = off) was replaced with the
+    % "Image downsampling" checkbox and its settings in ImageDownsamplingOpt
+    if isfield(res.BatchOpt, 'P_ImageDownsamplingFactor')
+        factor = res.BatchOpt.P_ImageDownsamplingFactor{1};
+        res.BatchOpt.P_ImageDownsampling = factor ~= 1;
+        if res.BatchOpt.P_ImageDownsampling
+            res.ImageDownsamplingOpt = struct('Mode', 'Downsampling factor', 'KeepAspectRatio', true, 'Factor', [factor factor factor]);
+        end
+        res.BatchOpt = rmfield(res.BatchOpt, 'P_ImageDownsamplingFactor');
+    end
+
     if ~isfield(res.AugOpt2DStruct, 'RandScale') || ~isstruct(res.AugOpt2DStruct.RandScale)
         res.AugOpt2DStruct = deepmib.oldAugSettingsToNew(res.AugOpt2DStruct, '2D');
     end

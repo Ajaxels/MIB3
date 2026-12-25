@@ -578,6 +578,12 @@ Prefs.Deep.DynamicMaskOpt.Method = 'Keep above threshold';  % 'Keep above thresh
 Prefs.Deep.DynamicMaskOpt.ThresholdValue = 0;
 Prefs.Deep.DynamicMaskOpt.InclusionThreshold = 0;     % Inclusion threshold for mask blocks
 
+% settings for resizing of images before prediction (updateImageDownsamplingSettings)
+Prefs.Deep.ImageDownsamplingOpt.Mode = 'Downsampling factor';   % 'Downsampling factor' or 'Image size'
+Prefs.Deep.ImageDownsamplingOpt.KeepAspectRatio = true;     % same scale for all dimensions
+Prefs.Deep.ImageDownsamplingOpt.Factor = [2 2 2];     % factors for [x y z]
+Prefs.Deep.ImageDownsamplingOpt.ImageSize = [];     % [width height] in pixels, [] = not specified yet
+
 % settings for stitching of instances across tiles during 2D Instance prediction
 Prefs.Deep.OverlapInstancesOpt.DetectionThreshold = 0.5;    % confidence threshold of segmentObjects [both overlap modes]
 Prefs.Deep.OverlapInstancesOpt.MergeIoU = 0.5;      % in-band intersection-over-union to merge detections ['IoU merge' mode]

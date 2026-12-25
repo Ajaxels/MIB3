@@ -1024,9 +1024,10 @@ end
 mibVersion.mibVersion = obj.mibController.mibVersion;
 mibVersion.mibVersionNumeric = obj.mibController.mibVersionNumeric;
 
+ImageDownsamplingOpt = obj.ImageDownsamplingOpt;
 % save training plot figure
 save(obj.BatchOpt.NetworkFilename, 'net', 'TrainingOptStruct', 'AugOpt2DStruct', 'AugOpt3DStruct', 'InputLayerOpt', ...
-    'ActivationLayerOpt', 'SegmentationLayerOpt', 'DynamicMaskOpt', ...
+    'ActivationLayerOpt', 'SegmentationLayerOpt', 'DynamicMaskOpt', 'ImageDownsamplingOpt', ...
     'classNames', 'classColors', 'inputPatchSize', 'outputPatchSize', 'BatchOpt', 'mibVersion', '-mat', '-v7.3');
 
 if showWaitbarLocal

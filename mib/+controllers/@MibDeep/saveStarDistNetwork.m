@@ -20,7 +20,7 @@ function saveStarDistNetwork(obj, networkFilename, net, config, inputPatchSize)
 % - ``StarDistOpt`` - the current ``obj.StarDistOpt``;
 % - ``TrainingOptStruct``, ``AugOpt2DStruct``, ``AugOpt3DStruct``, ``InputLayerOpt``,
 %   ``ActivationLayerOpt``, ``SegmentationLayerOpt``, ``DynamicMaskOpt``,
-%   ``OverlapInstancesOpt``, ``BatchOpt`` - the current DeepMIB settings, as in the networks of
+%   ``OverlapInstancesOpt``, ``ImageDownsamplingOpt``, ``BatchOpt`` - the current DeepMIB settings, as in the networks of
 %   the other workflows;
 % - ``classNames`` = ``{'object'}``, ``classColors`` - the first model material colour;
 % - ``inputPatchSize``, ``outputPatchSize`` = ``[patchSize./grid, 1, 1 + nRays]``;
@@ -45,6 +45,7 @@ ActivationLayerOpt = obj.ActivationLayerOpt;
 SegmentationLayerOpt = obj.SegmentationLayerOpt;
 DynamicMaskOpt = obj.DynamicMaskOpt;
 OverlapInstancesOpt = obj.OverlapInstancesOpt;
+ImageDownsamplingOpt = obj.ImageDownsamplingOpt;
 classNames = {'object'};
 classColors = obj.modelMaterialColors(1, :);
 outputPatchSize = [config.patchSize ./ config.grid, 1, 1 + config.nRays];
@@ -53,6 +54,6 @@ mibVersion.mibVersion = obj.mibController.mibVersion;
 mibVersion.mibVersionNumeric = obj.mibController.mibVersionNumeric;
 save(networkFilename, 'net', 'StarDistConfig', 'StarDistOpt', 'TrainingOptStruct', ...
     'AugOpt2DStruct', 'AugOpt3DStruct', 'InputLayerOpt', 'ActivationLayerOpt', 'SegmentationLayerOpt', ...
-    'DynamicMaskOpt', 'OverlapInstancesOpt', 'classNames', 'classColors', 'inputPatchSize', ...
+    'DynamicMaskOpt', 'OverlapInstancesOpt', 'ImageDownsamplingOpt', 'classNames', 'classColors', 'inputPatchSize', ...
     'outputPatchSize', 'BatchOpt', 'mibVersion', '-mat', '-v7.3');
 end

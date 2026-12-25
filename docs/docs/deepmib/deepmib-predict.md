@@ -65,8 +65,21 @@ minimize edge artefacts and improve segmentation. Define overlap percentage in <
           ![Patch-wise with masking](images/DeepLearningPredictDynMaskingResults.png){.on-glb}  
 
 <span class="widget widget-edit">Padding, %%</span> pads images symmetrically to reduce edge artifacts  
-<span class="widget widget-edit">Downsample factor for images</span> downsamples prediction images to match training 
-(if applicable), upsampling results to original size and in case of networks with 2 classes are also smoothed; with a **StarDist** network values below 1 enlarge the images, see [StarDist: prediction without training](deepmib-instance.md#stardist-prediction-without-training); SOLOv2 does not use it  
+<label class="widget widget-checkbox">Image downsampling</label>: resizes the images before prediction and returns the results at the original size, configured via the ![Settings button](images/DeepLearningTrainSettingsBtn.png){.inline-image} button. 
+Use it when the network was trained on smaller images than those to be segmented. The results of networks with 2 classes are also smoothed  
+??? abstract "Image downsampling settings"
+      <span class="widget widget-dropdown">Resize by</span> selects how the new size is defined:  
+
+      - **Downsampling factor**: the images are made this many times smaller, for example `2` for a half of the width and height  
+      - **Image size**: the images are resized to the given width and height in pixels. Use it for networks trained on whole images, 
+        for example photos of pages: enter the input size of the network and switch <label class="widget widget-checkbox">Overlapping tiles</label> off, so that each image is predicted as one tile  
+
+      <br><label class="widget widget-checkbox">Keep aspect ratio</label> (default) resizes width and height equally. An image with other 
+      proportions than the requested size is fitted inside it  
+      <br><span class="widget widget-edit">Downsampling factor...</span> one number. Without the aspect ratio: X, Y, Z, where Z is used only by 3D networks  
+      <br><span class="widget widget-edit">Image size...</span> width, height  
+
+With a **StarDist** network the settings have only the factor, and values below 1 enlarge the images, see [StarDist: prediction without training](deepmib-instance.md#stardist-prediction-without-training). SOLOv2 does not use the downsampling  
 <span class="widget widget-edit">Batch size for prediction...</span> sets the number of patches processed by GPU simultaneously, limited by GPU memory. In the <span class="widget widget-dropdown">Blocked-image</span> mode, increase it to speed up prediction of many small images or slices  
 <span class="widget widget-dropdown">Model files</span> selects output format for models (CSV for patch-wise), configured via the ![Settings button](images/DeepLearningTrainSettingsBtn.png){.inline-image} button  
 ??? abstract "list of available image formats for the model files"

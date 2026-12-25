@@ -6029,8 +6029,8 @@ For Bio-Formats collections, use <span class="widget widget-edit">Index</span> t
 <p>Select <span class="widget widget-dropdown">ZARR</span> to predict OME-Zarr images (v2 or v3) without converting 
 them. The field then becomes <span class="widget widget-edit">Level</span>: the pyramid level to segment, 
 where <code>1</code> is full resolution. Images are read and predicted slab by slab, so a level larger than the 
-memory can be predicted. With 3D networks, keep <span class="widget widget-edit">Downsample factor for images</span> 
-at <code>1</code> and choose a coarser level instead. The directory with images for prediction can also be
+memory can be predicted. With 3D networks, keep <label class="widget widget-checkbox">Image downsampling</label> 
+unchecked and choose a coarser level instead. The directory with images for prediction can also be
 a zarr store itself (a folder named <code>*.zarr</code>, <code>*.zarr2</code> or <code>*.zarr3</code>).</p>
 <p>If the prediction of a ZARR image stops on an error or Cancel, the zarr model and score stores 
 written so far are kept. Press <strong>Predict</strong> again with the same settings and choose <strong>Resume</strong> to 

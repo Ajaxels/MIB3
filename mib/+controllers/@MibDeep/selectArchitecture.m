@@ -16,14 +16,7 @@ function selectArchitecture(obj, event)
 % :func:`createStarDistFromPretrained`, so it can be used for prediction without training.
 % Loading a config or a network never shows it.
 %
-% "Downsample factor for images" (``P_ImageDownsamplingFactor``) is set per architecture:
-% limits ``[1 Inf]`` and enabled with the Blocked-image prediction mode for the semantic
-% workflows; disabled for SOLOv2, which ignores it; enabled with limits ``[0.1 Inf]`` and a
-% StarDist tooltip for StarDist, which predicts on the image resized by ``1 / factor`` (see
-% :func:`startPredictionInstances`). The limits and the tooltip are stored in ``BatchOpt``
-% (``{2}`` and ``mibBatchTooltip``) as well, because updateWidgets re-applies them from there;
-% a value below the new lower limit is raised to it. :func:`updateBatchOptFromGUI` keeps the
-% 2D Instance state when the prediction mode changes.
+% The "Image downsampling" widgets follow the architecture, see :func:`updateDownsamplingWidgets`.
 
 if obj.mibModel.preferences.System.DeveloperMode
     fprintf('controllers.MibDeep.selectArchitecture: triggered\n');
@@ -62,16 +55,7 @@ obj.view.handles.O_CalculateAccuracyInstances.Enable = 'off';
 obj.view.handles.P_ExtraPaddingPercentage.Enable = 'on';
 obj.view.handles.T_EncoderNetwork.Enable = 'off';
 obj.view.handles.T_NumAnisotropicBlocks.Enable = 'off';
-% "Downsample factor for images": the blocked-image prediction of the semantic workflows
-% downsamples by it (enabled per prediction mode, as P_PredictionModeValueChanged of
-% MibDeepGUI.mlapp does); 2D Instance sets its own state below
-if strcmp(obj.BatchOpt.P_PredictionMode{1}, 'Blocked-image')
-    obj.view.handles.P_ImageDownsamplingFactor.Enable = 'on';
-else
-    obj.view.handles.P_ImageDownsamplingFactor.Enable = 'off';
-end
-downsamplingLimits = [1 Inf];
-obj.BatchOpt.mibBatchTooltip.P_ImageDownsamplingFactor = 'Downsample images by this number of times before prediction, [default=1, no downsampling]; for 2 classes predictions are also smoothed';   % as in the MibDeep constructor
+obj.updateDownsamplingWidgets();
 
 obj.TrainEngine = 'trainNetwork'; % original method
 
@@ -184,9 +168,6 @@ switch obj.BatchOpt.Workflow{1}
         obj.view.handles.P_OverlapInstancesMode.Enable = 'on';
         obj.view.handles.P_OverlapInstancesSettings.Enable = 'on';
         obj.view.handles.P_mergeInstancesTo3D.Enable = 'on';
-        % instance prediction does not depend on the prediction mode, and SOLOv2 ignores the
-        % downsampling factor; StarDist enables it below
-        obj.view.handles.P_ImageDownsamplingFactor.Enable = 'off';
 
         if strcmp(obj.BatchOpt.Architecture{1}, 'StarDist')
             % StarDist has no exchangeable encoder; its design settings (rays, grid) are
@@ -203,25 +184,9 @@ switch obj.BatchOpt.Workflow{1}
             obj.view.handles.P_OverlappingTiles.Enable = 'off';
             obj.view.handles.P_OverlappingTilesPercentage.Enable = 'off';
             obj.view.handles.P_OverlapInstancesSettings.Tooltip = 'StarDist prediction settings: detection thresholds and tile size';
-            % StarDist predicts on the image resized by 1 / factor (startPredictionInstances),
-            % so objects of another size than in the training images can be found; values
-            % below 1 enlarge the image, for objects smaller than in the training images
-            obj.view.handles.P_ImageDownsamplingFactor.Enable = 'on';
-            downsamplingLimits = [0.1 Inf];
-            obj.BatchOpt.mibBatchTooltip.P_ImageDownsamplingFactor = ['StarDist: resize images by 1/factor before prediction, ' ...
-                'results at the original size; 2D_versatile_fluo expects nuclei of about 20 pixels: ' ...
-                'use diameter of your nuclei / 20; own network: 1'];
             obj.TrainEngine = 'trainnet';
         end
 end
-% the limits are kept in BatchOpt too, because updateWidgets re-applies them from there
-if obj.BatchOpt.P_ImageDownsamplingFactor{1} < downsamplingLimits(1)
-    obj.BatchOpt.P_ImageDownsamplingFactor{1} = downsamplingLimits(1);
-end
-obj.BatchOpt.P_ImageDownsamplingFactor{2} = downsamplingLimits;
-obj.view.handles.P_ImageDownsamplingFactor.Limits = downsamplingLimits;
-obj.view.handles.P_ImageDownsamplingFactor.Value = obj.BatchOpt.P_ImageDownsamplingFactor{1};
-obj.view.handles.P_ImageDownsamplingFactor.Tooltip = obj.BatchOpt.mibBatchTooltip.P_ImageDownsamplingFactor;
 
 if strcmp(obj.BatchOpt.T_ConvolutionPadding{1}, 'valid')
     obj.view.Figure.P_OverlappingTiles.Enable = 'off';
@@ -265,7 +230,7 @@ if pickedByUser && strcmp(obj.BatchOpt.Workflow{1}, '2D Instance') && strcmp(obj
     selection = uiconfirm(obj.view.gui, sprintf(['The pretrained StarDist model 2D_versatile_fluo segments nuclei ' ...
         'in fluorescence images and can be used for prediction directly, without training.\n\n' ...
         'It was trained on nuclei of about 20 pixels in diameter (most between 10 and 50). For larger or ' ...
-        'smaller nuclei set "Downsample factor for images" on the Predict tab to about diameter of your ' ...
+        'smaller nuclei tick "Image downsampling" on the Predict tab and set its factor to about diameter of your ' ...
         'nuclei / 20, for example 2 for nuclei of 40 pixels or 0.5 for nuclei of 10 pixels.\n\n' ...
         'Create a network file from it now? This is also available later in the StarDist settings ' ...
         '(the button next to "Starting weights").']), 'StarDist', ...

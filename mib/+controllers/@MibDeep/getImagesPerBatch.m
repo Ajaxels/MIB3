@@ -12,7 +12,7 @@ function numImages = getImagesPerBatch(obj, imageSize, blockSize, inputPatchSize
 %
 % Input Arguments:
 %   - **imageSize** - [numeric] ``[height, width]`` or ``[height, width, depth]`` of one
-%     image, after ``BatchOpt.P_ImageDownsamplingFactor``; the elements beyond those of
+%     image, after ``BatchOpt.P_ImageDownsampling``; the elements beyond those of
 %     **blockSize** are ignored
 %   - **blockSize** - [numeric] tile size without the overlap, as for ``processBlocksBlockedImage``
 %   - **inputPatchSize** - [numeric] patch size of the network

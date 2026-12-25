@@ -73,7 +73,27 @@ end
 
             % update res.BatchOpt to be compatible with DeepMIB v2.83
             res = obj.correctBatchOpt(res);
+            % select the workflow, the architecture and the encoder of the network first, as in loadConfig: otherwise
+            % updateWidgets fills the lists for the new workflow, and their first items replace the loaded values
+            if ~strcmp(obj.BatchOpt.Workflow{1}, res.BatchOpt.Workflow{1})
+                obj.view.handles.Workflow.Value = res.BatchOpt.Workflow{1};
+                obj.selectWorkflow();
+            end
+            if ~strcmp(obj.BatchOpt.Architecture{1}, res.BatchOpt.Architecture{1}) && ...
+                    ismember(res.BatchOpt.Architecture{1}, obj.view.handles.Architecture.Items)     % not in the list: no longer available
+                obj.view.handles.Architecture.Value = res.BatchOpt.Architecture{1};
+                obj.selectArchitecture();
+            end
             obj.BatchOpt = utils.updateBatchOptCombineFields_Shared(obj.BatchOpt, res.BatchOpt);
+            if ~strcmp(obj.view.handles.T_EncoderNetwork.Value, obj.BatchOpt.T_EncoderNetwork{1}) && ...
+                    ismember(obj.BatchOpt.T_EncoderNetwork{1}, obj.view.handles.T_EncoderNetwork.Items)
+                obj.view.handles.T_EncoderNetwork.Value = obj.BatchOpt.T_EncoderNetwork{1};
+                event.Source = obj.view.handles.T_EncoderNetwork;
+                obj.updateBatchOptFromGUI(event);   % remembers the encoder for this architecture
+            end
+            if isfield(res, 'ImageDownsamplingOpt') && isstruct(res.ImageDownsamplingOpt)   % belongs to P_ImageDownsampling, restored above
+                obj.ImageDownsamplingOpt = utils.concatenateStructures(obj.ImageDownsamplingOpt, res.ImageDownsamplingOpt);
+            end
             % the merge copies only element {1} of an already existing cell field, so the
             % list in T_StartingWeights{2} never arrives from the file and still describes
             % the previously selected network design; rebuild it for the restored one

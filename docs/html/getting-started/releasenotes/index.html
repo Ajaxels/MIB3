@@ -5713,6 +5713,17 @@ For the downloads visit <a href="https://mib.helsinki.fi/downloads.html">MIB web
   output, now available for any type of images, opens with a ZARR image as an editable BigData
   model; the score maps can be written as a BigData image (<em>Zarr3 (BigData)</em>), and <em>Model files</em>
   has a <em>Do not generate</em> option</li>
+<li><strong>DeepMIB, DeepLab v3+</strong>: networks made with earlier versions of MIB can be converted to the new format
+  when they are opened, used for prediction or trained further.
+  See <a href="../../deepmib/deepmib-networks.html#network-filename">Network filename</a></li>
+<li><strong>DeepMIB</strong>: faster prediction of small images and slices in the <em>Blocked-image</em> mode, when
+  <em>Batch size for prediction</em> is larger than 1</li>
+<li><strong>DeepMIB</strong>: the training accuracy counts only the labelled pixels, so it is also shown when augmentation leaves
+  unlabelled areas at the borders of patches; the augmentations in use are printed in the command window
+  at the start of training</li>
+<li><strong>DeepMIB, Image downsampling</strong>: replaces <em>Downsample factor for images</em> on the Predict tab. Images can be
+  resized by a factor or to a given size before prediction, and the results have the original size.
+  Earlier networks and config files keep their factor</li>
 <li><strong>DeepMIB</strong>: training can be limited in time (<em>MaxTime</em>); the progress window shows the time to go
   to whichever limit comes first</li>
 <li><strong>BigData instance model</strong>: new 16383- and 1073741823-material models for BigData datasets,
@@ -5871,6 +5882,26 @@ For the downloads visit <a href="https://mib.helsinki.fi/downloads.html">MIB web
 <li>Stitching: <em>Estimate overlap</em> failed when the tiles had different sizes</li>
 <li>Stitching, <em>Filename pattern</em>: tile numbers with three or more digits were read incorrectly</li>
 <li>DeepMIB: <em>Export network</em></li>
+<li>DeepMIB: the first training after opening DeepMIB ran without augmentation, although it was switched on,
+  and changed augmentation settings were used one training late. This concerned all workflows except
+  <em>2D Instance</em></li>
+<li>DeepMIB, 2.5D Semantic with Z2C networks: training with validation images stopped with an error when
+  the augmentation was off</li>
+<li>DeepMIB, 2.5D Semantic, <em>Z2C + U-net</em>: training with augmentation or with the <em>valid</em> padding stopped
+  with an error, as did prediction with the <em>valid</em> padding</li>
+<li>DeepMIB, 2.5D Semantic, <em>Z2C + U-net +Encoder</em>: training with the <em>valid</em> padding stopped with an error</li>
+<li>DeepMIB, <em>Legacy</em> prediction with overlapping tiles stopped with an error for large overlaps, for 3D networks also for small ones</li>
+<li>DeepMIB, 2D Patch-wise: score maps of large images were without the first class and did not match the labels when
+  overlapping tiles were used</li>
+<li>DeepMIB: <em>Cancel</em> in the question about missing validation images did not stop the training properly</li>
+<li>DeepMIB: saving a config could stop responding when its directories were on different network
+  servers; directories in another folder at the root of the same drive were not restored</li>
+<li>DeepMIB: with <em>Downsample factor for images</em>, the first image was downsampled differently from the others</li>
+<li>DeepMIB: with <em>Downsample factor for images</em>, score files did not keep the classes separate, and a stack
+  predicted with a 2D network was reduced to one slice</li>
+<li>DeepMIB: opening a network could select another architecture or encoder than the one saved in it, for
+  example SOLOv2 for a StarDist network</li>
+<li>DeepMIB, 2D Patch-wise: prediction of patches in subfolders failed when score files were generated</li>
 <li>Quantify: <em>Correlation</em> of 2D objects used the wrong color channels when some
   channels of the image were hidden</li>
 <li>the installation directory of MIB on macOS is detected correctly</li>

@@ -34,7 +34,7 @@ function [boundingBox, pixSize] = getSourceBoundingBox(filename, imageSize, load
 %   - **imageSize** - [1x3 double] ``[height, width, depth]`` of the image in
 %     pixels; ``depth`` is 1 for a 2D image. Used only for rule 3. When the
 %     results are resampled back to the size of the image (prediction with
-%     ``P_ImageDownsamplingFactor``), pass the size of the image, not of the
+%     ``P_ImageDownsampling``), pass the size of the image, not of the
 %     downsampled copy
 %   - **loadOptions** *(optional)* - struct with the options used to read the
 %     image, so the same loader and the same BioFormats series are used:

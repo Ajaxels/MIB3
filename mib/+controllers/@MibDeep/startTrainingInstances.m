@@ -1030,9 +1030,10 @@ if mibDeepTrainingProgressStruct.emergencyBrake && (obj.BatchOpt.Workflow{1}(1) 
 end
 
 OverlapInstancesOpt = obj.OverlapInstancesOpt;
+ImageDownsamplingOpt = obj.ImageDownsamplingOpt;
 StartingWeightsOpt = obj.StartingWeightsOpt;   %#ok<NASGU> saved below, records the two-phase schedule that produced this network
 save(obj.BatchOpt.NetworkFilename, 'net', 'TrainingOptStruct', 'AugOpt2DStruct', 'AugOpt3DStruct', 'InputLayerOpt', ...
-    'ActivationLayerOpt', 'SegmentationLayerOpt', 'DynamicMaskOpt', 'OverlapInstancesOpt', 'StartingWeightsOpt', ...
+    'ActivationLayerOpt', 'SegmentationLayerOpt', 'DynamicMaskOpt', 'OverlapInstancesOpt', 'StartingWeightsOpt', 'ImageDownsamplingOpt', ...
     'classNames', 'classColors', 'inputPatchSize', 'outputPatchSize', 'BatchOpt', '-mat', '-v7.3');
 
 if showWaitbarLocal

@@ -139,12 +139,13 @@ switch fileFilters{selectedIndx, 2}
         else
             ScoreExportOpt = obj.ScoreExportOpt;
         end
+        ImageDownsamplingOpt = importedParameters.ImageDownsamplingOpt;
 
         wb.Value = 0.7;
 
         % save network
         save(networkFileName, 'net', 'TrainingOptStruct', 'AugOpt2DStruct', 'AugOpt3DStruct', 'InputLayerOpt', ...
-            'ActivationLayerOpt', 'SegmentationLayerOpt', 'DynamicMaskOpt', 'ScoreExportOpt', ...
+            'ActivationLayerOpt', 'SegmentationLayerOpt', 'DynamicMaskOpt', 'ScoreExportOpt', 'ImageDownsamplingOpt', ...
             'classNames', 'classColors', 'inputPatchSize', 'outputPatchSize', 'BatchOpt', '-mat', '-v7.3');
         wb.Value = 1;
         delete(wb);

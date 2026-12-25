@@ -141,14 +141,14 @@ be used as it is: no ground-truth labels, preprocessing or training are needed.
    network file. Later, the same is available in the StarDist settings (the settings button next
    to <span class="widget widget-dropdown">Starting weights</span>): tick
    **Create a network file from the pretrained model**.
-3. If your nuclei are not about 20 pixels in diameter, set
-   <span class="widget widget-edit">Downsample factor for images</span> on the
+3. If your nuclei are not about 20 pixels in diameter, tick
+   <label class="widget widget-checkbox">Image downsampling</label> on the
    [Predict tab](deepmib-predict.md), see below.
 4. Segment the images as with a trained network, see [Prediction](#prediction).
 
 The model was trained on nuclei of about 20 pixels in diameter, most of them between 10 and 50
 pixels, and works best on nuclei of that size. Measure the diameter of a few typical nuclei in your
-images and set <span class="widget widget-edit">Downsample factor for images</span> to
+images, tick <label class="widget widget-checkbox">Image downsampling</label> and set the factor in its settings to
 `diameter / 20`: for example `2` for nuclei of 40 pixels, `0.5` for nuclei of 10 pixels. The
 results are returned at the original image size.
 
@@ -411,9 +411,9 @@ Predict tab sets how:
     - **Tile size** - larger tiles are faster but need more GPU memory; the result does not depend
       on it.
 
-    <span class="widget widget-edit">Downsample factor for images</span> on the Predict tab makes
-    the objects the size the network was trained on: the images are reduced by this factor before
-    detection, values below 1 enlarge them. Keep `1` for a network trained on images of the same
+    <label class="widget widget-checkbox">Image downsampling</label> on the Predict tab makes
+    the objects the size the network was trained on: the images are reduced by the factor in its settings before
+    detection, values below 1 enlarge them. Keep it unchecked for a network trained on images of the same
     resolution; for **2D_versatile_fluo** see
     [StarDist: prediction without training](#stardist-prediction-without-training). SOLOv2 does
     not use this factor.

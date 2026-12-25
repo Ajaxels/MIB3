@@ -100,11 +100,11 @@ end
                 zarrErrorText = sprintf('ZARR images can only be predicted using the Blocked-image prediction engine\n\nSwitch the Prediction engine:\n    "Legacy" -> "Blocked-image"');
             elseif zarrOutput && ~ismember(obj.BatchOpt.Workflow{1}, {'2D Semantic', '2.5D Semantic', '3D Semantic', '2D Instance'})
                 zarrErrorText = sprintf('"Zarr3 (BigData model)" output is not available for the %s workflow', obj.BatchOpt.Workflow{1});
-            elseif zarrInput && strcmp(obj.BatchOpt.Workflow{1}, '3D Semantic') && obj.BatchOpt.P_ImageDownsamplingFactor{1} ~= 1
+            elseif zarrInput && strcmp(obj.BatchOpt.Workflow{1}, '3D Semantic') && obj.BatchOpt.P_ImageDownsampling
                 % zarr images are predicted in Z-slabs (predictZarrStore), and a 3D
                 % resize of a slab would not match the resize of the whole level
                 zarrErrorText = sprintf(['ZARR images can not be downsampled for 3D networks\n\n' ...
-                    'Set "Downsample factor for images" to 1 and select a coarser pyramid level ' ...
+                    'Uncheck "Image downsampling" and select a coarser pyramid level ' ...
                     'in the "Level" field of the Directories and Preprocessing tab instead']);
             end
             if ~isempty(zarrErrorText)

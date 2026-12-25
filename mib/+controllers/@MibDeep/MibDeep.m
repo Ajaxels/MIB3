@@ -139,6 +139,13 @@ classdef MibDeep < handle
         % .MergeIoA = 0.8;   % in-band intersection-over-smaller-area to merge detections ['IoU merge' mode]
         SegmentationLayerOpt
         % options for the segmentation layer
+        ImageDownsamplingOpt
+        % options for resizing of images before prediction, used when BatchOpt.P_ImageDownsampling is true,
+        % edited with updateImageDownsamplingSettings (see deepmib.getDownsampledSize)
+        % .Mode = 'Downsampling factor';   % 'Downsampling factor' or 'Image size'
+        % .KeepAspectRatio = true;   % same scale for all dimensions; with 'Image size' the image is fitted inside ImageSize
+        % .Factor = [2 2 2];   % factors for [x y z], z is for 3D networks; only the first one is used with KeepAspectRatio and by StarDist
+        % .ImageSize = [];   % [width height] in pixels, [] = not specified yet
         InputLayerOpt
         % a structure with settings for the input layer
         % .Normalization = 'zerocenter';
@@ -362,6 +369,8 @@ classdef MibDeep < handle
         lgraph = updateConvolutionLayers(obj, lgraph)        % update the convolution layers by providing new set of weight initializers
         updateModelOutputSettings(obj)        % update settings for the "Zarr3 (BigData model)" output of prediction, the settings are stored in obj.ZarrModelOpt
         updateEncoderDepthLimits(obj)        % set the allowed encoder depth for the selected architecture and encoder
+        updateDownsamplingWidgets(obj)        % update state and tooltip of the "Image downsampling" widgets
+        updateImageDownsamplingSettings(obj)        % update settings for resizing of images before prediction, the settings are stored in obj.ImageDownsamplingOpt
         updateDynamicMaskSettings(obj)        % update settings for calculation of dynamic masks during prediction using blockedimage mode the settings are stored in obj.DynamicMaskOpt
         updateOverlapInstancesSettings(obj)        % update settings for stitching of instances across tiles during 2D Instance prediction, the settings are stored in obj.OverlapInstancesOpt; for StarDist the prediction settings in obj.StarDistOpt
         setStartingWeightsSettings(obj)        % update settings for the two-phase "COCO, frozen then trainable" schedule, the settings are stored in obj.StartingWeightsOpt
@@ -548,9 +557,7 @@ classdef MibDeep < handle
             obj.BatchOpt.P_ExtraPaddingPercentage{1} = 0;
             obj.BatchOpt.P_ExtraPaddingPercentage{2} = [0 100];
             obj.BatchOpt.P_ExtraPaddingPercentage{3} = false;
-            obj.BatchOpt.P_ImageDownsamplingFactor{1} = 1;
-            obj.BatchOpt.P_ImageDownsamplingFactor{2} = [1 Inf];
-            obj.BatchOpt.P_ImageDownsamplingFactor{3} = false;
+            obj.BatchOpt.P_ImageDownsampling = false;
             obj.BatchOpt.P_MiniBatchSize{1} = 1;
             obj.BatchOpt.P_MiniBatchSize{2} = [1 Inf];
             obj.BatchOpt.P_MiniBatchSize{3} = true;
@@ -623,7 +630,7 @@ classdef MibDeep < handle
             obj.BatchOpt.mibBatchTooltip.P_OverlappingTiles = 'The ooverlapping tiles mode can be used with "same" padding. It is slower but in general expected to give better predictions';
             obj.BatchOpt.mibBatchTooltip.P_OverlappingTilesPercentage = 'Overlap percentage between tiles when predicting with the Overlapping tiles mode';
             obj.BatchOpt.mibBatchTooltip.P_ExtraPaddingPercentage = 'Add symmetric padding to images for prediction; it helps to minimize edge artefacts';
-            obj.BatchOpt.mibBatchTooltip.P_ImageDownsamplingFactor = 'Downsample images by this number of times before prediction, [default=1, no downsampling]; for 2 classes predictions are also smoothed';
+            obj.BatchOpt.mibBatchTooltip.P_ImageDownsampling = 'Resize images before prediction, results at the original size; for 2 classes predictions are also smoothed';
             obj.BatchOpt.mibBatchTooltip.P_DynamicMasking = 'When enabled, the images for predictions are thresholded to detect masked areas where segmentation occurs';
             obj.BatchOpt.mibBatchTooltip.P_PredictionMode = 'Main processing mode for prediction, the blocked image mode is recommended';
             obj.BatchOpt.mibBatchTooltip.P_ScoreFiles = 'tweak generation of score files showing probability of each class; "Zarr3 (BigData)" (Blocked-image engine, semantic workflows) writes an image store with one channel per class, see the settings button';
@@ -695,6 +702,16 @@ classdef MibDeep < handle
             end
             if obj.ZarrModelOpt.CompressionLevel < 1     % 0 = "codec default" in earlier versions
                 obj.ZarrModelOpt.CompressionLevel = 7;
+            end
+
+            % settings of the image downsampling before prediction
+            obj.ImageDownsamplingOpt.Mode = 'Downsampling factor';
+            obj.ImageDownsamplingOpt.KeepAspectRatio = true;
+            obj.ImageDownsamplingOpt.Factor = [2 2 2];
+            obj.ImageDownsamplingOpt.ImageSize = [];
+            if isfield(obj.mibModel.preferences.Deep, 'ImageDownsamplingOpt') && isstruct(obj.mibModel.preferences.Deep.ImageDownsamplingOpt)
+                obj.ImageDownsamplingOpt = utils.concatenateStructures(obj.ImageDownsamplingOpt, ...
+                    obj.mibModel.preferences.Deep.ImageDownsamplingOpt);
             end
 
             % instance stitching properties

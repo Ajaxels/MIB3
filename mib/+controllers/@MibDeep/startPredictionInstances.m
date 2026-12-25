@@ -54,9 +54,9 @@ function startPredictionInstances(obj)
 % equal the ``nChannelIn`` of the network. The thresholds are those stored in the network
 % (tuned after training) unless ``obj.StarDistOpt.PredictThresholds`` is ``'Custom'``.
 %
-% "Downsample factor for images" (``BatchOpt.P_ImageDownsamplingFactor``, values below 1
-% allowed for StarDist, see selectArchitecture) gives StarDist the scale
-% ``1 / factor``. With a scale other than 1 the normalised slice is zoomed to
+% "Image downsampling" (``BatchOpt.P_ImageDownsampling``) gives StarDist the scale
+% ``1 / obj.ImageDownsamplingOpt.Factor(1)``; the other fields of the structure are not used,
+% and factors below 1 are allowed, see updateDownsamplingWidgets. With a scale other than 1 the normalised slice is zoomed to
 % ``round(size * scale)`` as ``scipy.ndimage.zoom`` with order 1 (linear, corner pixels aligned,
 % no antialiasing), and the kept polygon centres and ray lengths are divided by the scale before
 % they are drawn at the original size, as StarDist ``predict_instances(img, scale=...)``
@@ -210,7 +210,8 @@ if isStarDist
         starDistProbThresh = starDistConfig.probThresh;
         starDistNmsThresh = starDistConfig.nmsThresh;
     end
-    starDistScale = 1 / obj.BatchOpt.P_ImageDownsamplingFactor{1};
+    starDistScale = 1;
+    if obj.BatchOpt.P_ImageDownsampling; starDistScale = 1 / obj.ImageDownsamplingOpt.Factor(1); end
 end
 
 % select gpu or cpu for prediction and define executionEnvironment

@@ -44,6 +44,7 @@ end
     SegmentationLayerOpt = obj.SegmentationLayerOpt;
     DynamicMaskOpt = obj.DynamicMaskOpt;
     ScoreExportOpt = obj.ScoreExportOpt;
+    ImageDownsamplingOpt = obj.ImageDownsamplingOpt;
     OverlapInstancesOpt = obj.OverlapInstancesOpt;
     StartingWeightsOpt = obj.StartingWeightsOpt;
     StarDistOpt = obj.StarDistOpt;
@@ -62,7 +63,7 @@ end
     % generate config file; the config file is the same as *.mibDeep but without 'net' field
     save(configName, ...
         'TrainingOptStruct', 'AugOpt2DStruct', 'AugOpt3DStruct', ...
-        'SegmentationLayerOpt', 'ActivationLayerOpt', 'DynamicMaskOpt', 'ScoreExportOpt', ...
+        'SegmentationLayerOpt', 'ActivationLayerOpt', 'DynamicMaskOpt', 'ScoreExportOpt', 'ImageDownsamplingOpt', ...
         'OverlapInstancesOpt', 'StartingWeightsOpt', 'StarDistOpt', 'ZarrModelOpt', ...
         'InputLayerOpt', 'BatchOpt', 'mibVersion', '-mat', '-v7.3');
 end

@@ -107,6 +107,9 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
     - **DeepMIB**: the training accuracy counts only the labelled pixels, so it is also shown when augmentation leaves
       unlabelled areas at the borders of patches; the augmentations in use are printed in the command window
       at the start of training
+    - **DeepMIB, Image downsampling**: replaces *Downsample factor for images* on the Predict tab. Images can be
+      resized by a factor or to a given size before prediction, and the results have the original size.
+      Earlier networks and config files keep their factor
     - **DeepMIB**: training can be limited in time (*MaxTime*); the progress window shows the time to go
       to whichever limit comes first
     - **BigData instance model**: new 16383- and 1073741823-material models for BigData datasets,
@@ -270,6 +273,10 @@ For the downloads visit [MIB website](https://mib.helsinki.fi/downloads.html) fo
         - DeepMIB: saving a config could stop responding when its directories were on different network
           servers; directories in another folder at the root of the same drive were not restored
         - DeepMIB: with *Downsample factor for images*, the first image was downsampled differently from the others
+        - DeepMIB: with *Downsample factor for images*, score files did not keep the classes separate, and a stack
+          predicted with a 2D network was reduced to one slice
+        - DeepMIB: opening a network could select another architecture or encoder than the one saved in it, for
+          example SOLOv2 for a StarDist network
         - DeepMIB, 2D Patch-wise: prediction of patches in subfolders failed when score files were generated
         - Quantify: *Correlation* of 2D objects used the wrong color channels when some
           channels of the image were hidden

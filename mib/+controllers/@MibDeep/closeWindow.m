@@ -35,6 +35,7 @@ obj.mibModel.preferences.Deep.StartingWeightsOpt = obj.StartingWeightsOpt;
 obj.mibModel.preferences.Deep.StarDistOpt = obj.StarDistOpt;
 obj.mibModel.preferences.Deep.ZarrModelOpt = obj.ZarrModelOpt;
 obj.mibModel.preferences.Deep.ScoreExportOpt = obj.ScoreExportOpt;
+obj.mibModel.preferences.Deep.ImageDownsamplingOpt = obj.ImageDownsamplingOpt;
 
 obj.mibModel.preferences.Deep.SendReports = obj.SendReports;
 

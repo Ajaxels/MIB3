@@ -172,6 +172,9 @@ try
     if isfield(res, 'DynamicMaskOpt')   % new in MIB 2.83
         obj.DynamicMaskOpt = utils.concatenateStructures(obj.DynamicMaskOpt, res.DynamicMaskOpt);
     end
+    if isfield(res, 'ImageDownsamplingOpt') && isstruct(res.ImageDownsamplingOpt)   % new in MIB3, or converted from an old factor by correctBatchOpt
+        obj.ImageDownsamplingOpt = utils.concatenateStructures(obj.ImageDownsamplingOpt, res.ImageDownsamplingOpt);
+    end
     if isfield(res, 'ScoreExportOpt')   % new in MIB 2.9113
         obj.ScoreExportOpt = utils.concatenateStructures(obj.ScoreExportOpt, res.ScoreExportOpt);
     end

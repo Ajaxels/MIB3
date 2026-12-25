@@ -570,20 +570,11 @@ function startPredictionBlockedImage(obj)
                     nextVolume = [];
                 end
 
-                % size of the image, before and after the downsampling
-                downsamplingFactor = obj.BatchOpt.P_ImageDownsamplingFactor{1};
-                imgHeight = size(volumes{1}, 1);
-                imgWidth = size(volumes{1}, 2);
-                if dataDimension == 2
-                    noColors = size(volumes{1}, 3);
-                    imgDepth = 1;
-                else
-                    imgDepth = size(volumes{1}, 3);
-                    noColors = size(volumes{1}, 4);
-                end
-                predictedSize = [round(imgHeight/downsamplingFactor), round(imgWidth/downsamplingFactor), imgDepth];
-                if dataDimension == 3 % for 3D downsample all dimensions
-                    predictedSize(3) = round(imgDepth/downsamplingFactor);
+                % size of the image [y x z], before and after the downsampling; the images are [y x z c]
+                imageSize = size(volumes{1}, 1:3);
+                predictedSize = imageSize;
+                if obj.BatchOpt.P_ImageDownsampling
+                    [predictedSize, downsamplingFactor] = deepmib.getDownsampledSize(imageSize, dataDimension, obj.ImageDownsamplingOpt);
                 end
 
                 % volumes that are predicted slice by slice fill the batch with their own slices
@@ -603,14 +594,10 @@ function startPredictionBlockedImage(obj)
                     end
                 end
 
-                % downsample the input images corresponding to the
-                % downsampling factor
-                if downsamplingFactor ~= 1
-                    imResizeOpt = struct('imgType', '3D', 'showWaitbar', false);
-                    if noColors > 1; imResizeOpt.imgType = '4D'; end
-                    imResizeOpt.height = predictedSize(1);  % new height value, overrides the scale parameter
-                    imResizeOpt.width = predictedSize(2);   % new width value, overrides the scale parameter
-                    imResizeOpt.depth = predictedSize(3);   % new depth value, overrides the scale parameter
+                % downsample the input images
+                if ~isequal(predictedSize, imageSize)
+                    imResizeOpt = struct('showWaitbar', false, 'height', predictedSize(1), ...
+                        'width', predictedSize(2), 'depth', predictedSize(3));
                     volumes = cellfun(@(volume) utils.resizeImage3d(volume, [], imResizeOpt), volumes, 'UniformOutput', false);
                 end
                 vol = volumes{1};
@@ -792,23 +779,20 @@ function startPredictionBlockedImage(obj)
                 end
             end
 
-            % upsample results beased on downsampling factor
-            if obj.BatchOpt.P_ImageDownsamplingFactor{1} ~= 1
-                imResizeOpt.imgType = '3D';
-                imResizeOpt.width = imgWidth;  % upsample width value, overrides the scale parameter
-                imResizeOpt.height = imgHeight;  % upsample height value, overrides the scale parameter
-                imResizeOpt.depth = imgDepth;
-                imResizeOpt.method = 'nearest';
+            % resize the results back to the size of the image
+            if ~isequal(predictedSize, imageSize)
+                imResizeOpt = struct('showWaitbar', false, 'height', imageSize(1), ...
+                    'width', imageSize(2), 'depth', imageSize(3), 'method', 'nearest');
                 outputLabels = utils.resizeImage3d(outputLabels, [], imResizeOpt);
 
                 % % smooth models for 2 classes outputs
-                if numClasses == 2
+                if numClasses == 2 && downsamplingFactor > 1
                     % utils.doImageFiltering takes the ImageFilters BatchOpt format
                     smoothOptions.SourceLayer = {'labels'};
                     smoothOptions.FilterName = {'Gaussian'};
                     smoothOptions.Mode3D = dataDimension == 3;
-                    smoothOptions.Sigma = {obj.BatchOpt.P_ImageDownsamplingFactor{1}+1};
-                    smoothOptions.HSize = num2str(obj.BatchOpt.P_ImageDownsamplingFactor{1}*2+1);
+                    smoothOptions.Sigma = {downsamplingFactor+1};
+                    smoothOptions.HSize = num2str(downsamplingFactor*2+1);
                     smoothOptions.Padding = {'replicate'};
                     smoothOptions.PaddingValue = {0};
                     smoothOptions.FilterDomain = {'auto'};
@@ -816,9 +800,10 @@ function startPredictionBlockedImage(obj)
                     outputLabels = utils.doImageFiltering(outputLabels, smoothOptions);
                 end
 
-                if generateScoreFiles > 0
-                    imResizeOpt.imgType = '4D';
-                    scoreImg = utils.resizeImage3d(scoreImg, [], imResizeOpt);
+                if generateScoreFiles > 0    % [y x c z] -> [y x z c] for the resize, as in predictZarrStore
+                    imResizeOpt.method = 'bicubic';
+                    scoreImg = permute(utils.resizeImage3d(permute(scoreImg, [1 2 4 3]), [], imResizeOpt), [1 2 4 3]);
+                    if isfloat(scoreImg); scoreImg = min(max(scoreImg, 0), 1); end    % bicubic may overshoot the 0-1 range
                 end
             end
         end
@@ -827,7 +812,7 @@ function startPredictionBlockedImage(obj)
         % already written by predictZarrStore
         if ~patchwisePatchesPredictSwitch % standard semantic segmentation mode or patch-wise mode when prediction images are not in patches
             if ~zarrInput
-                % the results are at the size of the image, also after P_ImageDownsamplingFactor;
+                % the results are at the size of the image, also after P_ImageDownsampling;
                 % preprocessed .mibImg files carry the bounding box of their source file
                 if preprocessedSwitch
                     sourceLoadOpt = struct();

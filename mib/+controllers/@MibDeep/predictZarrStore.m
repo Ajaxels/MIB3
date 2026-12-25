@@ -27,9 +27,9 @@ function [outputLabels, scoreImg, cancelled] = predictZarrStore(obj, storeInfo, 
 %     the block depth, so the block grid and the context of every block are those
 %     of the whole level; the halo blocks are predicted twice.
 %
-% ``BatchOpt.P_ImageDownsamplingFactor`` resizes each slab in XY and the results
+% ``BatchOpt.P_ImageDownsampling`` resizes each slab in XY and the results
 % back, as for the whole level (2D and 2.5D; with 3D networks ``start`` refuses
-% a factor other than 1 for ZARR images).
+% the downsampling of ZARR images).
 %
 % **Outputs** (``predictOpt``):
 %
@@ -158,7 +158,12 @@ function [outputLabels, scoreImg, cancelled] = predictZarrStore(obj, storeInfo, 
         tifDescription = sprintf('DeepMIB segmentation: %s %s', obj.BatchOpt.Workflow{1}, obj.BatchOpt.Architecture{1});
     end
     writeScores = ~isempty(predictOpt.scoreStorePath);
-    downsampleFactor = obj.BatchOpt.P_ImageDownsamplingFactor{1};
+    predictedSize = [height, width, 1];     % size of a slice after the downsampling
+    downsampleFactor = 1;
+    if obj.BatchOpt.P_ImageDownsampling
+        [predictedSize, downsampleFactor] = deepmib.getDownsampledSize(predictedSize, dataDimension, obj.ImageDownsamplingOpt);
+    end
+    isResized = ~isequal(predictedSize, [height, width, 1]);
 
     % --- halo and the base unit of the slab depth ------------------------
     contextHalf = 0;    % 2.5D: neighbours on each side of a slice
@@ -361,9 +366,9 @@ function [outputLabels, scoreImg, cancelled] = predictZarrStore(obj, storeInfo, 
         readLast = min(depth, zLast + halo);
         vol = deepmib.readZarrSlab(levelArray, storeInfo, level, [readFirst readLast]);   % [y x z c]
 
-        if downsampleFactor ~= 1    % XY only, 2D and 2.5D
+        if isResized    % XY only, 2D and 2.5D
             resizeOptions = struct('imgType', '4D', 'showWaitbar', false, ...
-                'width', round(width/downsampleFactor), 'height', round(height/downsampleFactor), ...
+                'width', predictedSize(2), 'height', predictedSize(1), ...
                 'depth', size(vol, 3));
             vol = utils.resizeImage3d(vol, [], resizeOptions);
         end
@@ -421,11 +426,11 @@ function [outputLabels, scoreImg, cancelled] = predictZarrStore(obj, storeInfo, 
         end
         clear vol;
 
-        if downsampleFactor ~= 1    % back to the size of the level
+        if isResized    % back to the size of the level
             resizeOptions = struct('imgType', '3D', 'showWaitbar', false, 'method', 'nearest', ...
                 'width', width, 'height', height, 'depth', slabLength);
             slabLabels = utils.resizeImage3d(slabLabels, [], resizeOptions);
-            if numClasses == 2
+            if numClasses == 2 && downsampleFactor > 1
                 % smooth the models of 2 classes, as for images that are not zarr
                 smoothOptions.SourceLayer = {'labels'};
                 smoothOptions.FilterName = {'Gaussian'};
@@ -442,6 +447,7 @@ function [outputLabels, scoreImg, cancelled] = predictZarrStore(obj, storeInfo, 
                 resizeOptions.imgType = '4D';
                 resizeOptions.method = 'bicubic';
                 slabScores = permute(utils.resizeImage3d(permute(slabScores, [1 2 4 3]), [], resizeOptions), [1 2 4 3]);
+                if isfloat(slabScores); slabScores = min(max(slabScores, 0), 1); end    % bicubic may overshoot the 0-1 range
             end
         end
         if predictOpt.generateScoreFiles > 0 && removeExterior
@@ -515,6 +521,8 @@ function [outputLabels, scoreImg, cancelled] = predictZarrStore(obj, storeInfo, 
             'classNames', {cellstr(string(predictOpt.classNames(:)))}, ...
             'scoreFormat', predictOpt.generateScoreFiles, 'includeExterior', logical(obj.ScoreExportOpt.IncludeExterior));
         if fingerprint.dynamicMasking; fingerprint.dynamicMaskOpt = obj.DynamicMaskOpt; end
+        % the factor alone does not define the size when X and Y are resized differently
+        if ~isequal(predictedSize(1:2), round([height, width]/downsampleFactor)); fingerprint.predictedSize = predictedSize(1:2); end
     end
 
     function finishedSlices = readModelRecord()
