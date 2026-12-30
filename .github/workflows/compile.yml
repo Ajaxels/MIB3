@@ -1,0 +1,210 @@
+# Compiles MIB3 with MATLAB Compiler and makes the installers for Windows, Linux and macOS (Apple
+# silicon), without the MATLAB Runtime. It runs the same scripts as a local build:
+# deployment/deploymentScript_Win.m, _Linux.m and _Mac.m.
+#
+# Trial build:   Actions > Compile MIB3 > Run workflow; the installers are at the bottom of the run's page
+# Release build: push a tag, v and the version of mib/+utils/getMibVersion.m, for example v2026.12;
+#                the installers are also attached to a draft release, which only the owners see
+#
+# MATLAB Compiler needs a batch licensing token in the repository secret MLM_LICENSE_TOKEN, the current
+# one is valid until 08.12.2027. Without it build locally with the scripts above.
+
+name: Compile MIB3
+
+on:
+  push:
+    tags: ['v20*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MATLAB_RELEASE: R2026a
+
+jobs:
+  # finds mistakes in seconds, before MATLAB is installed on three computers
+  check:
+    name: Check the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      suffix: ${{ steps.version.outputs.suffix }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(sed -n "s|^mibVersion = 'ver\. \([0-9.]*\) /.*|\1|p" mib/+utils/getMibVersion.m)
+          if [ -z "$version" ]; then
+            echo "::error::No version found in mib/+utils/getMibVersion.m"; exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but getMibVersion.m has version $version"; exit 1
+          fi
+          # end of the file names: 2026.12 -> 2026-12_R2026a, 2026.12.51 -> 2026-1251_R2026a
+          suffix="$(echo "$version" | sed 's/\./-/; s/\.//')_$MATLAB_RELEASE"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+          echo "MIB3 $version, files: MIB3_*_$suffix" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Check that the token is there
+        run: |
+          if [ -z "$MLM_LICENSE_TOKEN" ]; then
+            echo "::error::The repository secret MLM_LICENSE_TOKEN is missing, MATLAB Compiler cannot run"; exit 1
+          fi
+        env:
+          MLM_LICENSE_TOKEN: ${{ secrets.MLM_LICENSE_TOKEN }}
+
+  build:
+    name: ${{ matrix.name }}
+    needs: check
+    strategy:
+      fail-fast: false      # a failure on one system does not stop the other two
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            script: deploymentScript_Win.m
+            folder: win
+          # the same systems as in mex.yml; GitHub removes ubuntu-22.04 on 17.04.2027
+          - name: Linux
+            os: ubuntu-22.04
+            script: deploymentScript_Linux.m
+            folder: linux
+          - name: macOS
+            os: macos-15
+            script: deploymentScript_Mac.m
+            folder: mac
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      SUFFIX: ${{ needs.check.outputs.suffix }}
+      FOLDER: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # the list of products: step 3.5 of deployment/release_checklist.md
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: ${{ env.MATLAB_RELEASE }}
+          products: >
+            MATLAB_Compiler
+            Image_Processing_Toolbox
+            Computer_Vision_Toolbox
+            Deep_Learning_Toolbox
+            Parallel_Computing_Toolbox
+            Statistics_and_Machine_Learning_Toolbox
+            Medical_Imaging_Toolbox
+            Computer_Vision_Toolbox_Model_for_SOLOv2_Instance_Segmentation
+            Deep_Learning_Toolbox_Converter_for_ONNX_Model_Format
+            Deep_Learning_Toolbox_Converter_for_TensorFlow_models
+
+      # the deployment scripts only warn about missing MEX files, here the build stops.
+      # the project puts the folders of mib/external on the path, as in a local build
+      - name: Compile
+        uses: matlab-actions/run-command@v3
+        with:
+          command: |
+            openProject(pwd);
+            warning('error', 'deploymentScript:missingMex');
+            run(fullfile('deployment', '${{ matrix.script }}'))
+        env:
+          MLM_LICENSE_TOKEN: ${{ secrets.MLM_LICENSE_TOKEN }}
+
+      # the installer gets the version into its name and goes into a zip file, as in the earlier
+      # releases; a zip also keeps the permission to start it on Linux and macOS
+      - name: Pack the installer
+        run: |
+          mkdir release report
+          cd "deployed/$FOLDER/installer"
+          ls -la
+          case "$FOLDER" in
+            win)
+              mv MIB3_Win.exe "MIB3_Win_$SUFFIX.exe"
+              7z a -tzip -mx1 "$GITHUB_WORKSPACE/release/MIB3_Win_$SUFFIX.zip" "MIB3_Win_$SUFFIX.exe"
+              ;;
+            linux)
+              mv MIB3_Linux.install "MIB3_Linux_$SUFFIX.install"
+              chmod +x "MIB3_Linux_$SUFFIX.install"
+              zip -q1 "$GITHUB_WORKSPACE/release/MIB3_Linux_${SUFFIX}_installer.zip" "MIB3_Linux_$SUFFIX.install"
+              cd ../files
+              zip -qry1 "$GITHUB_WORKSPACE/release/MIB3_Linux_${SUFFIX}_files.zip" .
+              ;;
+            mac)
+              mv MIB3_Mac.app "MIB3_Mac_$SUFFIX.app"
+              ditto -c -k --sequesterRsrc --keepParent "MIB3_Mac_$SUFFIX.app" "$GITHUB_WORKSPACE/release/MIB3_Mac_$SUFFIX.zip"
+              ;;
+          esac
+          cd "$GITHUB_WORKSPACE"
+          ls -la release | tee -a "$GITHUB_STEP_SUMMARY"
+          df -h .
+
+      # what was compiled: products, support packages and the list of files
+      - name: Make the report
+        run: |
+          cp "deployed/$FOLDER/files"/*.txt report/
+          (cd "deployed/$FOLDER/files" && find . -type f | sort) > report/file_list.txt
+          for file in includedSupportPackages requiredMCRProducts; do
+            echo "== $file"; cat "report/$file.txt"; echo
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: report-${{ matrix.name }}
+          path: report
+
+      # archive: false - the file is uploaded as it is, not in another zip file
+      - uses: actions/upload-artifact@v7
+        with:
+          path: release/MIB3_*_${{ env.SUFFIX }}${{ matrix.folder == 'linux' && '_installer' || '' }}.zip
+          archive: false
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.folder == 'linux'
+        with:
+          path: release/MIB3_Linux_${{ env.SUFFIX }}_files.zip
+          archive: false
+          if-no-files-found: error
+
+  # only for a tag, and only when all three systems are ready
+  release:
+    name: Draft release
+    needs: [check, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # skip-decompress: the installers have to stay zip files
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: MIB3_*
+          path: release
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: Create the draft
+        run: |
+          find release -type f -exec ls -la {} +
+          if [ "$(find release -type f -name 'MIB3_*.zip' | wc -l)" -ne 4 ]; then
+            echo "::error::Expected 4 zip files: Windows, macOS, Linux installer and Linux files"; exit 1
+          fi
+          if gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft > isDraft.txt; then
+            if [ "$(cat isDraft.txt)" != "true" ]; then
+              echo "::error::The release $GITHUB_REF_NAME is already published, its files are not replaced"; exit 1
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "MIB3 v$VERSION" \
+              --notes "Add the release notes before publishing."
+          fi
+          find release -type f -name 'MIB3_*.zip' -print0 | xargs -0 gh release upload "$GITHUB_REF_NAME" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}

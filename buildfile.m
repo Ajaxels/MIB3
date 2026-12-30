@@ -59,7 +59,7 @@ results = runtests(testsFolder, IncludeSubfolders=true, Tag="Unit");
 
 % on GitHub: show each failed test class with its tests and its first error on the page of the run;
 % the log itself is long and needs signing in. GitHub shows at most 10 messages of a step
-if strcmp(getenv('GITHUB_ACTIONS'), 'true')
+if any([results.Failed]) && strcmp(getenv('GITHUB_ACTIONS'), 'true')
     failedResults = results([results.Failed]);
     failedClasses = extractBefore(string({failedResults.Name}), "/");
     for className = unique(failedClasses, 'stable')
