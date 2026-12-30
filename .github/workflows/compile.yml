@@ -117,7 +117,8 @@ jobs:
           MLM_LICENSE_TOKEN: ${{ secrets.MLM_LICENSE_TOKEN }}
 
       # the installer gets the version into its name and goes into a zip file, as in the earlier
-      # releases; a zip also keeps the permission to start it on Linux and macOS
+      # releases; a zip also keeps the permission to start it on Linux and macOS.
+      # "files" is the compiled program without the installer, for Windows and Linux
       - name: Pack the installer
         run: |
           mkdir release report
@@ -127,6 +128,8 @@ jobs:
             win)
               mv MIB3_Win.exe "MIB3_Win_$SUFFIX.exe"
               7z a -tzip -mx1 "$GITHUB_WORKSPACE/release/MIB3_Win_$SUFFIX.zip" "MIB3_Win_$SUFFIX.exe"
+              cd ../files
+              7z a -tzip -mx1 "$GITHUB_WORKSPACE/release/MIB3_Win_${SUFFIX}_files.zip" .
               ;;
             linux)
               mv MIB3_Linux.install "MIB3_Linux_$SUFFIX.install"
@@ -166,9 +169,9 @@ jobs:
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
-        if: matrix.folder == 'linux'
+        if: matrix.folder != 'mac'
         with:
-          path: release/MIB3_Linux_${{ env.SUFFIX }}_files.zip
+          path: release/MIB3_*_${{ env.SUFFIX }}_files.zip
           archive: false
           if-no-files-found: error
 
@@ -192,8 +195,8 @@ jobs:
       - name: Create the draft
         run: |
           find release -type f -exec ls -la {} +
-          if [ "$(find release -type f -name 'MIB3_*.zip' | wc -l)" -ne 4 ]; then
-            echo "::error::Expected 4 zip files: Windows, macOS, Linux installer and Linux files"; exit 1
+          if [ "$(find release -type f -name 'MIB3_*.zip' | wc -l)" -ne 5 ]; then
+            echo "::error::Expected 5 zip files: installers for Windows, Linux and macOS, files for Windows and Linux"; exit 1
           fi
           if gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft > isDraft.txt; then
             if [ "$(cat isDraft.txt)" != "true" ]; then
