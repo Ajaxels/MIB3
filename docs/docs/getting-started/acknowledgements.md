@@ -9,7 +9,7 @@
 - **Ken Deeley**, The MathWorks, for support with implementation of AppContainers GUI framework for MIB3
 - **John Heumann**, The Boulder Laboratory For 3-D Electron Microscopy of Cells, for help with Mattomo
 - **František Kitzberger** (Inst. of Parasitology, Biology Centre CAS) and **Leonhard Breitsprecher** (University of Osnabrueck) for beta testing of MIB3
-- **Konstantin Kogan**, University of Helsinki and **Lucrezia Scandella**, University of Milanfor assistance with Mac OS
+- **Konstantin Kogan**, University of Helsinki, and **Lucrezia Scandella**, University of Milan, for assistance with Mac OS
 - **David Legland**, INRA, France, for modification of the [Region Adjacency Graph (imRAG)](http://www.mathworks.com/matlabcentral/fileexchange/16938-region-adjacency-graph--rag-) function for detection of indices between watershed regions and help with a few other functions
 - **Vladimir Moltchanov**, for discussions on software architectures
 - **Norman Rzepka**, Scalable Minds GmbH, for implementation of Zarr2/3 libraries for MATLAB

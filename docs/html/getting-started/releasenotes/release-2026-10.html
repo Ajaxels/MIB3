@@ -12,10 +12,10 @@
         <meta name="author" content="Ilya Belevich">
       
       
-        <link rel="canonical" href="https://mib.helsinki.fi/getting-started/releasenotes/release-notes-history.html">
+        <link rel="canonical" href="https://mib.helsinki.fi/getting-started/releasenotes/release-2026-10.html">
       
       
-        <link rel="prev" href="./index.html">
+        <link rel="prev" href="./release-2026-12.html">
       
       
         <link rel="next" href="../licenses/index.html">
@@ -29,7 +29,7 @@
     
     
       
-        <title>History of Releases - Microscopy Image Browser v3</title>
+        <title>MIB 2026.10 - Microscopy Image Browser v3</title>
       
     
     
@@ -89,7 +89,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#history-of-releases" class="md-skip">
+        <a href="#mib-202610" class="md-skip">
           Skip to content
         </a>
       
@@ -124,7 +124,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              History of Releases
+              MIB 2026.10
             
           </span>
         </div>
@@ -721,6 +721,8 @@
       
         
       
+        
+      
     
     
     
@@ -772,6 +774,33 @@
                 
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="./release-2026-12.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MIB 2026.12
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
     
   
   
@@ -791,7 +820,7 @@
   <span class="md-ellipsis">
     
   
-  History
+  MIB 2026.10
 
     
   </span>
@@ -801,14 +830,14 @@
           <span class="md-nav__icon md-icon"></span>
         </label>
       
-      <a href="release-notes-history.html" class="md-nav__link md-nav__link--active">
+      <a href="release-2026-10.html" class="md-nav__link md-nav__link--active">
         
   
   
   <span class="md-ellipsis">
     
   
-  History
+  MIB 2026.10
 
     
   </span>
@@ -834,10 +863,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#earlier-versions" class="md-nav__link">
+  <a href="#highlights" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Earlier versions
+        Highlights
       </span>
     </span>
   </a>
@@ -5606,10 +5635,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#earlier-versions" class="md-nav__link">
+  <a href="#highlights" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Earlier versions
+        Highlights
       </span>
     </span>
   </a>
@@ -5666,6 +5695,8 @@
       
         
       
+        
+      
     
     
     
@@ -5692,41 +5723,19 @@
                 
                   
 
-<h1 id="history-of-releases">History of Releases<a class="headerlink" href="#history-of-releases" title="Permanent link">&para;</a></h1>
+<h1 id="mib-202610">MIB 2026.10<a class="headerlink" href="#mib-202610" title="Permanent link">&para;</a></h1>
+<p>Released on 04.10.2026. The first release of MIB3.</p>
+<h2 id="highlights">Highlights<a class="headerlink" href="#highlights" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>New graphical user interface</strong>: ribbon with tabs, dockable image documents, a Datasets panel for up
+  to 10 open datasets per set, light and dark themes</li>
+<li><strong>Stitching</strong>: assembles 2D and 3D image tiles into a single mosaic</li>
+<li><strong>Instance segmentation</strong>: the SOLOv2 network in DeepMIB, where each object receives its own label;
+  the 2D instances can be linked into 3D objects</li>
+<li><strong>BigData</strong>: segmentation of datasets far larger than the computer memory</li>
+</ul>
 <hr />
-<p>This page summarises the release history of <strong>Microscopy Image Browser (MIB)</strong>.
-For the current version see the <a href="index.html">Current release notes</a>; for the latest downloads visit the <a href="https://mib.helsinki.fi/downloads.html">MIB website</a>.</p>
-<h2 id="earlier-versions">Earlier versions<a class="headerlink" href="#earlier-versions" title="Permanent link">&para;</a></h2>
-<p>Detailed per-release notes for the older generations of MIB are kept with their source
-repositories. Each generation targets a different range of MATLAB versions:</p>
-<table>
-<thead>
-<tr>
-<th>Version</th>
-<th>Repository</th>
-<th>Recommended MATLAB</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><strong>MIB2</strong></td>
-<td><a href="https://github.com/Ajaxels/MIB2">github.com/Ajaxels/MIB2</a></td>
-<td>R2014b - R2024b</td>
-</tr>
-<tr>
-<td><strong>MIB</strong> (original)</td>
-<td><a href="https://github.com/Ajaxels/MIB">github.com/Ajaxels/MIB</a></td>
-<td>R2011a - R2017a</td>
-</tr>
-</tbody>
-</table>
-<div class="admonition tip">
-<p class="admonition-title">Tip</p>
-<p>If you are running MATLAB older than R2025a, use <strong>MIB2</strong> (or the original <strong>MIB</strong> for the
-oldest releases). See also <a href="../configuration/index.html#previous-versions">Configuration files → Previous versions</a>.</p>
-</div>
-<hr />
-<p><em>Back to <a href="../../index.html">MIB</a> | <a href="../index.html">Getting started</a> | <a href="index.html">Current release notes</a></em></p>
+<p><em>Back to <a href="../../index.html">MIB</a> | <a href="../index.html">Getting started</a> | <a href="index.html">Release notes</a></em></p>
 
 
 
@@ -5766,7 +5775,7 @@ oldest releases). See also <a href="../configuration/index.html#previous-version
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="./index.html" class="md-footer__link md-footer__link--prev" aria-label="Previous: Current Release Notes">
+          <a href="./release-2026-12.html" class="md-footer__link md-footer__link--prev" aria-label="Previous: MIB 2026.12">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M19 12H5"/></svg>
@@ -5776,7 +5785,7 @@ oldest releases). See also <a href="../configuration/index.html#previous-version
                 Previous
               </span>
               <div class="md-ellipsis">
-                Current Release Notes
+                MIB 2026.12
               </div>
             </div>
           </a>

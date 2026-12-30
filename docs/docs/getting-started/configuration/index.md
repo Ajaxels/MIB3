@@ -112,7 +112,7 @@ This documentation describes **MIB3** - the current release. Previous releases a
 | **MIB** | [github.com/Ajaxels/MIB](https://github.com/Ajaxels/MIB) | original release, recommended for MATLAB releases: R2011a - R2017a |
 
 !!! tip
-    If you are running MATLAB older than R2026a, use **MIB2** from the link above.
+    If you are running MATLAB older than R2025a, use **MIB2** from the link above.
 
 ---
 

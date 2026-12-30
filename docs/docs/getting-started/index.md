@@ -11,7 +11,7 @@ features and understanding its licensing.
 
 1. :warning: **R2026a or newer is recommended**
 
-:fontawesome-brands-youtube:{.red-color} [MIB3: What's new?](https://youtu.be/gO4tTp4O7hg])
+:fontawesome-brands-youtube:{.red-color} [MIB3: What's new?](https://youtu.be/gO4tTp4O7hg)
 
 ![A model of a human macrophage cell](images/demoImageMacrophage.png){.on-glb }
 
@@ -29,6 +29,7 @@ features and understanding its licensing.
 - [Tutorials](tutorials/index.md) - step-by-step guides and video demonstrations.
 - [Configuration files](configuration/index.md) - where MIB stores its settings, and notes on previous versions.
 - [Troubleshooting](troubleshooting/index.md) - solutions to known problems, for example a pen tablet that does not draw.
+- [Release notes](releasenotes/index.md) - new features, improvements and fixes in each release.
 - [Acknowledgements](acknowledgements.md) - recognition of contributors and code sources.
 - [Licenses](licenses/index.md) - details on MIB's licensing and external dependencies.
 

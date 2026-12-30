@@ -12,10 +12,6 @@ Resampling can be done using:
 - Percentage XYZ mode
 - Percentage XY mode
 
-<div class="h3-like">Demonstration</div>
-
-- [:fontawesome-brands-youtube:{.red-color} Resample dataset demonstration](https://youtu.be/placeholder)
-
 <div class="clear-float"></div>
 
 Select the resampling mode to define how the dataset is resized.<br> 

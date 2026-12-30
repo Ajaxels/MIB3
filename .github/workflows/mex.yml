@@ -1,7 +1,7 @@
 # Compiles the MEX files of MIB3 for Linux and macOS (Apple silicon), tests them and offers them for
 # download. Nothing is committed: unpack the downloaded files over the repository and commit them.
 # No license token is needed, see tests.yml.
-# Started only by hand: Actions > MEX files > Run workflow, see step 3.3 of deployment/release_checklist.md.
+# Started only by hand: Actions > MEX files > Run workflow, see step 4.3 of deployment/release_checklist.md.
 
 name: MEX files
 

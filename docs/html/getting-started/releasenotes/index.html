@@ -18,7 +18,7 @@
         <link rel="prev" href="../tutorials/index.html">
       
       
-        <link rel="next" href="./release-notes-history.html">
+        <link rel="next" href="./release-2026-12.html">
       
       
         
@@ -29,7 +29,7 @@
     
     
       
-        <title>Current Release Notes - Microscopy Image Browser v3</title>
+        <title>Release notes - Microscopy Image Browser v3</title>
       
     
     
@@ -89,7 +89,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#current-release-notes" class="md-skip">
+        <a href="#release-notes" class="md-skip">
           Skip to content
         </a>
       
@@ -124,7 +124,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Current Release Notes
+              Release notes
             
           </span>
         </div>
@@ -721,6 +721,8 @@
       
         
       
+        
+      
     
     
     
@@ -775,14 +777,41 @@
   
   
     <li class="md-nav__item">
-      <a href="./release-notes-history.html" class="md-nav__link">
+      <a href="./release-2026-12.html" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  History
+  MIB 2026.12
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./release-2026-10.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MIB 2026.10
 
     
   </span>
@@ -5524,6 +5553,11 @@
                       
                     
                     
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
                   
                   <div class="md-sidebar__inner">
                     
@@ -5535,6 +5569,64 @@
   
     
   
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#releases" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Releases
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Releases">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#mib-202612" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        MIB 2026.12
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#mib-202610" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        MIB 2026.10
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#earlier-versions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Earlier versions
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
   
 </nav>
                   </div>
@@ -5584,6 +5676,8 @@
       
         
       
+        
+      
     
     
     
@@ -5610,321 +5704,54 @@
                 
                   
 
-<h1 id="current-release-notes">Current Release Notes<a class="headerlink" href="#current-release-notes" title="Permanent link">&para;</a></h1>
-<p>This page lists the current and potentially beta-version release notes for <strong>Microscopy Image Browser (MIB)</strong>, detailing new features, improvements, and fixes across versions.<br> 
-For the latest updates, visit <a href="https://mib.helsinki.fi/downloads.html">MIB website</a> or check the <a href="index.html">Current release notes</a>.
-For the downloads visit <a href="https://mib.helsinki.fi/downloads.html">MIB website</a> for the development history click <a href="release-notes-history.html">here</a>.</p>
-<!-- mib.helsinki.fi/downloads.html shows this block as the "GitHub nightly version" notes: it reads the
-     built docs/html copy of this page from GitHub master and picks the collapsible block whose title
-     starts with "NEXT RELEASE". Keep that title prefix while the block exists; renaming it at a release
-     hides the box on the website. -->
+<h1 id="release-notes">Release notes<a class="headerlink" href="#release-notes" title="Permanent link">&para;</a></h1>
+<p>New features, improvements and fixes in each release of <strong>Microscopy Image Browser (MIB)</strong>.
+The latest release is available from the <a href="https://mib.helsinki.fi/downloads.html">MIB website</a>.</p>
+<!-- During development the changes are collected here, above "Releases", in a block that starts with
+     ???+ info "NEXT RELEASE (in development)"
+     mib.helsinki.fi/downloads.html shows this block as the "GitHub nightly version" notes: it reads the built
+     docs/html copy of this page from GitHub master and picks the collapsible block whose title starts with
+     "NEXT RELEASE". At a release move the block to its own page, release-<year>-<month>.md, and add the page
+     to the list below and to docs/zensical.toml; without the block the box on the website is hidden. -->
 
-<details class="info" open="open">
-<summary>NEXT RELEASE (in development)</summary>
-<ul>
-<li><strong>Alignment, Manual</strong>: align the slices by hand in the image view, one pair at a time, with
-  translation, rigid, similarity or affine moves. The mouse drags the next slice over the current
-  one, right clicks pin anchor points, and <span class="keys"><kbd class="key-shift">Shift</kbd></span> + click snaps a structure onto its match by
-  local correlation, also after the slice was turned or scaled by hand. All later slices follow,
-  and the alignment is applied in one go at the end; until then it can be cancelled without
-  changing the dataset. Also works on BigData datasets, writing the result to a new store.
-  The same way, the new <strong>Color channels, manual</strong> mode aligns the color channels to a
-  reference channel, with one correction per channel for the whole stack; it replaces the
-  annotation-based <em>Color channels, multi points</em>. <em>Three landmark points</em> and <em>Automatic
-  feature-based</em> (version 1) were removed: use <em>Manual</em>, <em>Landmarks, multi points</em> or
-  <em>Automatic feature-based v2</em> instead.
-  See <a href="../../user-interface/ribbon/dataset/dataset-alignment.html#manual">Alignment</a> and
-  <a href="../../user-interface/ribbon/dataset/dataset-alignment.html#color-channels-manual">Color channels, manual</a></li>
-<li><strong>Alignment, Automatic feature-based v2</strong>: <em>Subarea</em> limits the search for features to a
-  manually specified area, the selection or the mask, while the whole image is transformed;
-  <em>Preview</em> shows the points found inside the same area.
-  See <a href="../../user-interface/ribbon/dataset/dataset-alignment.html#options-panel">Alignment</a></li>
-<li><strong>3D viewer, Animation editor</strong>: a new window for designing movies of the 3D viewer on a
-  timeline. The camera flies between keyframes along an arc around the dataset, with turns
-  inserted anywhere; at the same time the settings of <em>3D Controls</em> (colormap, slices,
-  transparency of materials and surfaces, renderer and more) can change at chosen moments,
-  recorded with the <em>Record</em> button. Animations are saved as files; old animation paths can be
-  loaded. It replaces the <em>Animation</em> tab of <em>3D Controls</em>.
-  See <a href="../../user-interface/ribbon/home/home-mib3Dviewer-animation.html">Animation editor</a></li>
-<li><strong>MRC files (IMOD, SerialEM)</strong>: a new reader opens MRC files faster and with less memory, and
-  also opens them in the <strong>Virtual</strong> mode, so a stack larger than RAM can be browsed slice by slice.
-  <strong>Load part of dataset</strong> now works for MRC files and reads only the selected part. Floating
-  point MRC files ask how to convert the intensities, as other floating point formats do, int16
-  stacks keep their values shifted to the positive range, and float16, RGB and 4-bit MRC files
-  can be opened. Saving to MRC needs much less memory, can be cancelled, and now also works for
-  16-bit images and for models with more than 255 materials. Saved MRC files keep the bounding
-  box of the dataset, so a cropped volume opens in MIB at its original position.</li>
-<li><strong>Import of IMOD contour models (<code>*.mod</code>)</strong>: contours drawn in IMOD can be loaded as a model, also
-  when the open image is a cropped or binned copy of the volume used in IMOD. Slices that were
-  skipped during tracing can be filled by interpolation, and a model that is outside of the
-  open image can be shifted to the current view.
-  See <a href="../../user-interface/ribbon/model/index.html#imod-contours">Load model</a></li>
-<li><strong>Export of models as IMOD contours (<code>*.mod</code>)</strong>: many times faster for models with many
-  separate objects, and can be cancelled. Exported models are no longer upside down in IMOD;
-  export again the <code>*.mod</code> files made with earlier versions. When a material is empty, the following materials
-  now keep their own names and colours in IMOD. The export dialog no longer offers
-  <em>Show detected points in the selection layer</em>.
-  See <a href="../dataset-types/index.html#virtual">Dataset types</a></li>
-<li><strong>Mask display, Max pooling</strong>: a new <em>Downsampling</em> setting keeps thin mask lines, such as the
-  Stereology grid, visible at every zoom level. Set it in
-  <a href="../../user-interface/ribbon/home/home-preferences.html#masks">Preferences → Colors and styles → Masks</a>
-  or in the <a href="../../user-interface/ribbon/tools/tools-stereology.html">Stereology</a> tool</li>
-<li><strong>3D viewer, Alpha curve</strong>: points of the curve are now moved by dragging them with the left mouse
-  button; selecting a point with the right mouse button first is no longer needed.
-  See <a href="../../user-interface/ribbon/home/home-mib3Dviewer.html">3D viewer</a></li>
-<li><strong>Make movie of the 3D viewer</strong>: <em>Spin</em> and <em>Animation</em> modes; the spin is set by its number of
-  frames. See <a href="../../user-interface/ribbon/home/home-makevideo.html#movies-of-the-3d-viewer">Make movie</a></li>
-<li><strong>OME-Zarr pyramids</strong>: every coarser level is now exactly half the size of the level above, so
-  all levels line up with the full-resolution image, also in other OME-Zarr viewers. The same
-  data gives the same pyramid whether it is converted to BigData, saved as OME-Zarr, or written
-  by the Image converter. Pyramids written by earlier versions can differ slightly at the coarser
-  levels when the image width or height is an odd number.</li>
-<li><strong>OME-Zarr pyramids with an isotropic level</strong>: the new downsampling strategy
-  <strong>Anisotropy-preserving + isotropic level</strong> adds the level where the XY voxel equals the Z voxel,
-  for example 30 × 30 × 30 nm for a 5 × 5 × 30 nm stack. It is available in <strong>Export to Zarr3</strong>,
-  <strong>Convert to BigData</strong> and the Image converter.</li>
-<li><strong>Image converter, OME-Zarr output</strong>:<ul>
-<li>a <strong>Downsample strategy</strong> setting</li>
-<li>faster; with <strong>Parallel processing</strong> the workers share the conversion</li>
-<li>an interrupted or cancelled conversion can be resumed with the same settings</li>
-<li>TIF images too large for the memory are converted in parts</li>
-<li>volumes such as MRC, AmiraMesh, NRRD, HDF5 and multi-page TIF are read a few slices at a
-  time, which needs much less memory</li>
-<li>the intensity range of 32-bit images is asked for once and used for all files; 32-bit
-  labels are no longer converted to 16-bit</li>
-<li>the memory needed is checked before the conversion starts</li>
-<li>a failed conversion is reported as failed, and MIB warns when an incomplete dataset is opened</li>
-<li>the output directory must be empty or hold a previous Zarr dataset</li>
-</ul>
-</li>
-<li><strong>DeepMIB, StarDist</strong>: a new architecture of the 2D Instance workflow for round and oval objects
-  such as nuclei, round cells or vesicles, also when they are packed densely. Fine-tune the
-  pretrained <code>2D_versatile_fluo</code> model (downloaded on first use) or train a new network; no
-  Python is needed, also in the standalone version. Includes a test of whether the objects suit
-  StarDist and tuning of the detection thresholds after training.
-  See <a href="../../deepmib/deepmib-instance.html#stardist">2D Instance Segmentation</a></li>
-<li><strong>DeepMIB, evaluation of 2D Instance predictions</strong>: <em>Evaluate segmentation</em> matches the
-  predicted objects with the ground-truth objects and reports precision, recall, F1 and panoptic
-  quality over a range of IoU thresholds, per image and for the whole set; export to MATLAB,
-  Excel or CSV. See <a href="../../deepmib/deepmib-instance.html#evaluating-the-predictions">Evaluating the predictions</a></li>
-<li><strong>DeepMIB, OME-Zarr images</strong>: OME-Zarr images (v2 and v3) are predicted from disk without being
-  loaded into memory: they are read slab by slab at a chosen pyramid level, so images larger than
-  the memory can be predicted; an interrupted prediction can be resumed. The <em>Zarr3 (BigData model)</em>
-  output, now available for any type of images, opens with a ZARR image as an editable BigData
-  model; the score maps can be written as a BigData image (<em>Zarr3 (BigData)</em>), and <em>Model files</em>
-  has a <em>Do not generate</em> option</li>
-<li><strong>DeepMIB, DeepLab v3+</strong>: networks made with earlier versions of MIB can be converted to the new format
-  when they are opened, used for prediction or trained further.
-  See <a href="../../deepmib/deepmib-networks.html#network-filename">Network filename</a></li>
-<li><strong>DeepMIB</strong>: faster prediction of small images and slices in the <em>Blocked-image</em> mode, when
-  <em>Batch size for prediction</em> is larger than 1</li>
-<li><strong>DeepMIB</strong>: the training accuracy counts only the labelled pixels, so it is also shown when augmentation leaves
-  unlabelled areas at the borders of patches; the augmentations in use are printed in the command window
-  at the start of training</li>
-<li><strong>DeepMIB, Image downsampling</strong>: replaces <em>Downsample factor for images</em> on the Predict tab. Images can be
-  resized by a factor or to a given size before prediction, and the results have the original size.
-  Earlier networks and config files keep their factor</li>
-<li><strong>DeepMIB</strong>: training can be limited in time (<em>MaxTime</em>); the progress window shows the time to go
-  to whichever limit comes first</li>
-<li><strong>BigData instance model</strong>: new 16383- and 1073741823-material models for BigData datasets,
-  one index per object; a BigData model can be converted to another of these types, into a new
-  model store. The Instance editor works with models that use very high object numbers</li>
-<li><strong>Object classes</strong>: the objects of a model with more than 255 materials can get class names,
-  such as a cell type: one object at a time with <span class="keys"><kbd class="key-f2">F2</kbd></span>, a range of indices, or all objects under
-  the selection or mask. The materials table and the status bar show the class after the index.
-  Objects are colored by their class, optionally with a different shade for each object.
-  Quantification can measure the objects of one class, and the exported results have a column
-  with the class of each object. The classes can be converted to a model with one material per
-  class, and are saved with the model.
-  See <a href="../../user-interface/ribbon/model/object-classes.html">Object classes</a></li>
-<li><strong>Close model</strong>: new entry of the buffer context menu in the Datasets panel; closes the model and
-  keeps the dataset open, <span class="keys"><kbd class="key-control">Ctrl</kbd><span>+</span><kbd class="key-z">Z</kbd></span> brings the model back</li>
-<li><strong>Chunk dataset</strong>: a downsampled pyramid level of a BigData or OME-Zarr dataset can be chunked;
-  a model segmented on these tiles is fused back into the matching level of the BigData model</li>
-<li><strong>Stitching</strong>: the inspector handles mosaics of Z-stacks; the <em>Fix Z</em> table lists the section
-  or slice boundaries, each opened in the Fix Z boundary view</li>
-<li><strong>Stitching, Thermo Fisher Maps projects</strong>: tile sets of a Maps project can be stitched, one at a
-  time or a whole group as a stack of sections, using the seams measured in Maps.
-  See <a href="../../user-interface/ribbon/dataset/dataset-stitch.html#thermo-fisher-maps-projects">Stitching</a></li>
-<li><strong>Directory contents, Thermo Fisher Maps projects</strong>: double-clicking <code>MapsProject.xml</code> opens the
-  tiles of the chosen tile sets as a stack, one tile per slice, without stitching. An <code>.xml</code> that
-  is neither a Maps project nor an HDF5 header gives a clear message</li>
-<li><strong>Stitching, Measure overlaps</strong>: tiles that are far from their expected position are now found;
-  overlaps that could not be measured are repeated in a wider area</li>
-<li><strong>Stitching</strong>: correcting a seam in the inspector is much faster for large mosaics and stacks of sections</li>
-<li><strong>Stitching Inspector</strong>: after a <em>Rigid</em>, <em>Similarity</em> or <em>Affine</em> solve, the pair view shows the
-  second tile turned as in the mosaic and the seam score rates it that way; a fix keeps the rotation.
-  A tile at a wrong angle can be turned by hand about a pinned point, as in the Manual mode of the
-  Alignment tool, with or without scaling. The seam table marks the seam on screen</li>
-<li><strong>Stitching, Filename pattern</strong>: tile names may use lower-case letters, such as <code>tile_x01_y02</code>,
-  and need a <code>Z</code> number only when there are several layers</li>
-<li><strong>Interval slicing</strong>: the new <em>Random start</em> checkbox starts the slicing from a randomly picked slice;
-  the new <em>Random selection</em> mode keeps a given number of randomly picked slices. <em>Random seed</em> repeats the same choice.
-  See <a href="../../user-interface/ribbon/dataset/dataset-slice.html#interval-slicing">Interval slicing</a></li>
-<li><strong>Quantification</strong>: MIB shortcuts, such as <span class="keys"><kbd class="key-a">A</kbd></span> and <span class="keys"><kbd class="key-s">S</kbd></span>, also work while the quantification window is active</li>
-<li><strong>Resize dataset</strong> can be cancelled; downloads show their progress</li>
-<li><strong>Resize dataset</strong>: <em>max pooling</em> and <em>min pooling</em> methods for images and labels keep thin
-  structures, such as membranes in a probability map, when the dataset is made smaller</li>
-<li><strong>Sharpness and noise</strong>: a new tool in <em>Image tools</em> that measures the resolution and noise of selected
-  areas, detects astigmatism and gives focus scores; results of different images collect in one
-  table for comparison.
-  See <a href="../../user-interface/ribbon/image/image-tools-sharpness.html">Sharpness and noise</a></li>
-<li><strong>BigData image processing</strong>: the image tools now work on BigData datasets too large for the
-  memory, reading them from disk:<ul>
-<li><a href="../../user-interface/ribbon/image/image-filters.html#bigdata-datasets">Image filters</a>,
-  <a href="../../user-interface/ribbon/image/image-tools-arithmetic.html#bigdata-datasets">Image Arithmetics</a>,
-  <a href="../../user-interface/ribbon/image/image-morphops.html#bigdata-datasets">MorphOps</a>,
-  <a href="../../user-interface/ribbon/image/image-tools-whitebalance.html#bigdata-datasets">White balance</a>
-  and <a href="../../user-interface/ribbon/image/normalize.html#bigdata-datasets">Normalize layers</a>
-  write the result to a new OME-Zarr store or to a Standard dataset in memory; Image filters
-  and Image Arithmetics can also overwrite the image on disk</li>
-<li><a href="../../user-interface/ribbon/dataset/dataset-resample.html#bigdata-datasets">Resize dataset</a>
-  resamples the image, from any pyramid level, into a new OME-Zarr store or a Standard dataset
-  in memory</li>
-<li><a href="../../user-interface/ribbon/tools/tools-globalthres.html#bigdata-datasets">Global thresholding</a>
-  and the Edge filters write into the mask or selection</li>
-<li>Image filters can be limited to the ROIs and can run on parallel workers; the pool is
-  started and stopped from <em>Home ribbon -&gt; Preferences -&gt; Parallel pool</em></li>
-<li>a cancelled run to a new store can be kept and resumed later</li>
-</ul>
-</li>
-<li><strong>Quantification of BigData datasets</strong>: objects of the model or mask of a BigData dataset can
-  be measured with <strong>Quantify</strong> (Mask and Model ribbon tabs). The <strong>Level</strong> dropdown selects the resolution level to
-  measure; a coarser level is faster and needs less memory. Values are given in the pixels of the
-  chosen level, while object positions are given in full-resolution pixels, so jumping to an
-  object, annotations and cropping of objects work at any level. Objects selected in the table
-  are highlighted at the chosen level.
-  See <a href="../../user-interface/ribbon/mask/mask-stats.html#material">Quantification</a></li>
-<li><strong>Crop of BigData datasets</strong>:<ul>
-<li>with <em>Output type</em> <strong>BigData</strong>, the crop is read and written piece by piece, so it can be
-  larger than the memory of the computer</li>
-<li>the new <strong>parallel processing</strong> checkbox uses several processor cores, which is faster for
-  large crops</li>
-<li>a crop stopped with <em>Cancel</em> can be kept and finished later with <em>Resume</em></li>
-<li>a model with up to 16383 objects keeps the numbers of its objects</li>
-<li>with <em>Output type</em> <strong>Standard</strong>, MIB first checks that the crop fits into the free memory;
-  if it does not, a message says how much memory is needed and nothing is cropped
-  See <a href="../../user-interface/ribbon/dataset/dataset-crop.html#bigdata-datasets">Crop dataset</a></li>
-</ul>
-</li>
-<li><strong>BigData locks</strong>: the image and the labels of a BigData dataset can be locked against
-  accidental changes; a loaded model opens locked by default.
-  See <a href="../dataset-types/index.html#bigdata">BigData datasets</a></li>
-<li><strong>Restrict to ROI</strong>: a new checkbox of the
-  <a href="../../user-interface/panels/selection_imview/selection.html#additional-controls">Selection panel</a>
-  limits the ROI-aware tools to the selected ROI, or to all ROIs</li>
-<li><strong>Selection in Standard datasets</strong>: moving a 3D selection to the model or mask and clearing it
-  take time and undo memory according to the size of the selection, not of the whole volume</li>
-<li><strong>Snapshot</strong>: outlines and labels of the ROIs can be added to the snapshot</li>
-<li><strong>Image converter</strong>: moved from <em>Plugins → File Processing</em> to <em>Ribbon → Home → I/O Tools</em>.
-  In Batch processing it is now listed in the <em>Ribbon → Home</em> section; saved protocols that
-  use it still run.
-  See <a href="../../user-interface/ribbon/home/home-imageconverter.html">Image converter</a></li>
-<li><strong>Rename files</strong>: the Multi Rename Tool moved from <em>Plugins → File Processing</em> to the new
-  <em>Files</em> section of the Tools tab, as <em>Ribbon → Tools → Files → Rename files</em>.
-  <em>Rename selected file</em> in the context menu of the Directory Contents panel opens it with
-  the selected files when several files are selected.
-  See <a href="../../user-interface/ribbon/tools/tools-renamefiles.html">Rename files</a></li>
-<li><strong>Preferences, Fine-tuning</strong>: a new category for small adjustments of existing actions, such
-  as the zoom step of the <span class="keys"><kbd class="key-q">Q</kbd></span> / <span class="keys"><kbd class="key-w">W</kbd></span> keys.
-  See <a href="../../user-interface/ribbon/home/home-preferences.html#fine-tuning">Fine-tuning</a></li>
-<li><strong>Amira Mesh, RLE compression</strong>: reading and writing RLE-compressed AM files is faster</li>
-<li><strong>BigData model creation</strong>: when a new model is created for a BigData dataset, the chunk size, shard
-  size and compression of its store can be set; they start from the settings of the image</li>
-<li><strong>Annotations</strong>: saved annotation files (<code>.ann</code>) keep the bounding box and pixel size of their
-  dataset. When such a file is loaded into a cropped or resampled dataset, you can recalculate the
-  annotation coordinates for the open dataset instead of importing them as pixels. Annotations
-  can also be loaded from PSI format ASCII files (<code>*.psi</code>)</li>
-<li><strong>Volume rendering</strong>:<ul>
-<li>the context menu of the material table has <strong>Show selected material(s)</strong> and <strong>Hide selected
-  material(s)</strong>, and that of the surface table <strong>Show surface</strong> and <strong>Hide surface</strong>, to switch
-  several rows at once</li>
-<li>a model with up to 255 objects is rendered with the exact color of every object; models with
-  more objects still cycle the colors</li>
-</ul>
-</li>
-<li><strong>Graphcut, 3D volume mode</strong>:<ul>
-<li><strong>use local window</strong>: every segmentation looks only at a box around the centre of the
-  view, so segmenting object after object in a large volume stays fast; objects segmented
-  earlier stay in the mask.
-  See <a href="../../user-interface/ribbon/tools/tools-graphcut.html#local-window">Local window</a></li>
-<li><strong>parallel</strong>: the supervoxels and the graph are calculated on several CPU cores, for both
-  SLIC and Watershed; with 12 cores about 5 times faster for SLIC and 8 times for Watershed</li>
-</ul>
-</li>
-<li><strong>Segment-anything model, SAM-2</strong>:<ul>
-<li>six micro-sam2 models trained on microscopy images can be selected as the backbone: four
-  for cells in light microscopy (tiny to large) and two for mitochondria and nuclei in
-  electron microscopy.
-  See <a href="../../user-interface/panels/segm/segm-sam.html#general-information-and-references">SAM-2 models</a></li>
-<li><strong>Automatic everything</strong> segments large images at the current zoom, so small objects are no
-  longer lost on large volume-EM slices; it works with BigData, can be limited to ROIs,
-  adds objects to an existing model with <em>add</em> or replaces them with <em>replace</em>, and can be
-  cancelled. See <a href="../../user-interface/panels/segm/segm-sam.html#automatic-everything">Automatic everything</a></li>
-<li>changed settings of the automatic mode are used at once, without restarting MIB</li>
-</ul>
-</li>
-<li><strong>Fixes</strong>:<ul>
-<li>Stitching: the pixel size was lost when <em>Optimize positions</em> was pressed before <em>Stitch</em></li>
-<li>Load model: needs much less memory for large datasets. A 255-material model that does not fit
-  in the memory can be opened with 63 materials, and loading can be cancelled</li>
-<li>Opening an image and creating a new model need less memory for large datasets</li>
-<li>Load model: the mask and the selection are kept when a model with 63 or 16383 materials is loaded</li>
-<li>Load model: models of time series in the <code>.model</code> format</li>
-<li>Resize dataset: the Selection and Mask layers of a dataset with an instance model follow the
-  new size, which previously caused an error when the resized image was displayed</li>
-<li>MATLAB no longer crashes at exit after ZARR files were opened in a session that also used
-  Computer Vision Toolbox features</li>
-<li>Image converter: OME-Zarr conversion of AmiraMesh volumes</li>
-<li>Image converter: conversion of HDF5 files without an XML header</li>
-<li>Image converter: conversion of pyramidal TIF files</li>
-<li><em>Load part of dataset</em> for multi-page TIF, NRRD, HDF5 and <code>.mibImg</code> files</li>
-<li>Stitching: <em>Estimate overlap</em> failed when the tiles had different sizes</li>
-<li>Stitching, <em>Filename pattern</em>: tile numbers with three or more digits were read incorrectly</li>
-<li>DeepMIB: <em>Export network</em></li>
-<li>DeepMIB: the first training after opening DeepMIB ran without augmentation, although it was switched on,
-  and changed augmentation settings were used one training late. This concerned all workflows except
-  <em>2D Instance</em></li>
-<li>DeepMIB, 2.5D Semantic with Z2C networks: training with validation images stopped with an error when
-  the augmentation was off</li>
-<li>DeepMIB, 2.5D Semantic, <em>Z2C + U-net</em>: training with augmentation or with the <em>valid</em> padding stopped
-  with an error, as did prediction with the <em>valid</em> padding</li>
-<li>DeepMIB, 2.5D Semantic, <em>Z2C + U-net +Encoder</em>: training with the <em>valid</em> padding stopped with an error</li>
-<li>DeepMIB, <em>Legacy</em> prediction with overlapping tiles stopped with an error for large overlaps, for 3D networks also for small ones</li>
-<li>DeepMIB, 2D Patch-wise: score maps of large images were without the first class and did not match the labels when
-  overlapping tiles were used</li>
-<li>DeepMIB: <em>Cancel</em> in the question about missing validation images did not stop the training properly</li>
-<li>DeepMIB: saving a config could stop responding when its directories were on different network
-  servers; directories in another folder at the root of the same drive were not restored</li>
-<li>DeepMIB: with <em>Downsample factor for images</em>, the first image was downsampled differently from the others</li>
-<li>DeepMIB: with <em>Downsample factor for images</em>, score files did not keep the classes separate, and a stack
-  predicted with a 2D network was reduced to one slice</li>
-<li>DeepMIB: opening a network could select another architecture or encoder than the one saved in it, for
-  example SOLOv2 for a StarDist network</li>
-<li>DeepMIB, 2D Patch-wise: prediction of patches in subfolders failed when score files were generated</li>
-<li>Quantify: <em>Correlation</em> of 2D objects used the wrong color channels when some
-  channels of the image were hidden</li>
-<li>the installation directory of MIB on macOS is detected correctly</li>
-<li>time-lapse files with a single Z-section, for example Airyscan CZI files, were opened as
-  black (all-zero) images</li>
-<li>switching to BigData mode with an unsaved dataset open, for example one of the <em>Examples</em>,
-  closed the dataset without a warning instead of offering to convert it</li>
-<li>Alignment: the <em>Color channel</em> list offered only the first channel</li>
-<li>Alignment, <em>Single landmark point</em>: a slow drift of less than half a pixel per slice was
-  ignored, so the slices were not shifted</li>
-<li>Alignment: after <em>Quit alignment</em> at the confirmation of the detected shifts, the next
-  <em>Continue</em> applied those shifts without asking</li>
-<li>Import image from MATLAB failed when no metadata variable was selected</li>
-</ul>
-</li>
-</ul>
-</details>
-<details class="info" open="open">
-<summary>RELEASE 2026.09 / 03.06.2025 (MIB3 release)</summary>
-<ul>
-<li>Release</li>
-</ul>
-</details>
+<h2 id="releases">Releases<a class="headerlink" href="#releases" title="Permanent link">&para;</a></h2>
+<h3 id="mib-202612">MIB 2026.12<a class="headerlink" href="#mib-202612" title="Permanent link">&para;</a></h3>
+<p>Released on 31.12.2026. Image tools for BigData datasets, StarDist in DeepMIB, alignment by hand,
+the Animation editor, object classes, and stitching of Thermo Fisher Maps projects.</p>
+<p><a href="release-2026-12.html">Read more</a></p>
+<h3 id="mib-202610">MIB 2026.10<a class="headerlink" href="#mib-202610" title="Permanent link">&para;</a></h3>
+<p>Released on 04.10.2026. The first release of MIB3, with a new user interface, stitching, instance
+segmentation and BigData datasets.</p>
+<p><a href="release-2026-10.html">Read more</a></p>
+<h2 id="earlier-versions">Earlier versions<a class="headerlink" href="#earlier-versions" title="Permanent link">&para;</a></h2>
+<p>The release notes of the older versions of MIB are kept with their source code:</p>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Repository</th>
+<th>Recommended MATLAB</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>MIB2</strong></td>
+<td><a href="https://github.com/Ajaxels/MIB2">github.com/Ajaxels/MIB2</a></td>
+<td>R2014b - R2024b</td>
+</tr>
+<tr>
+<td><strong>MIB</strong> (original)</td>
+<td><a href="https://github.com/Ajaxels/MIB">github.com/Ajaxels/MIB</a></td>
+<td>R2011a - R2017a</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition tip">
+<p class="admonition-title">Tip</p>
+<p>If you are running MATLAB older than R2025a, use <strong>MIB2</strong> (or the original <strong>MIB</strong> for the
+oldest releases). See also <a href="../configuration/index.html#previous-versions">Configuration files → Previous versions</a>.</p>
+</div>
+<hr />
 <p><em>Back to <a href="../../index.html">MIB</a> | <a href="../index.html">Getting started</a></em></p>
 
 
@@ -5982,13 +5809,13 @@ For the downloads visit <a href="https://mib.helsinki.fi/downloads.html">MIB web
         
         
           
-          <a href="./release-notes-history.html" class="md-footer__link md-footer__link--next" aria-label="Next: History">
+          <a href="./release-2026-12.html" class="md-footer__link md-footer__link--next" aria-label="Next: MIB 2026.12">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                History
+                MIB 2026.12
               </div>
             </div>
             <div class="md-footer__button md-icon">

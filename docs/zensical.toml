@@ -68,7 +68,8 @@ nav = [
   ]},
   { "Release notes" = [
     "getting-started/releasenotes/index.md",
-    { "History" = "getting-started/releasenotes/release-notes-history.md" },
+    { "MIB 2026.12" = "getting-started/releasenotes/release-2026-12.md" },
+    { "MIB 2026.10" = "getting-started/releasenotes/release-2026-10.md" },
   ]},
   { "Licenses" = [
     "getting-started/licenses/index.md",

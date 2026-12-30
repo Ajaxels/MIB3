@@ -12,7 +12,7 @@ segmentation tools.
 
 ## Requirements
 
-- MATLAB R2025b or newer (R2026a is recommended)
+- MATLAB R2025a or newer (R2026a is recommended)
 - A compiled standalone version, which does not require a MATLAB licence, is distributed
   separately from https://mib.helsinki.fi or github releases
 
