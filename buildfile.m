@@ -56,6 +56,22 @@ function testTask(context)
 % TEST - run Unit-tagged tests (fast, synthetic, offline).
 testsFolder = fullfile(context.Plan.RootFolder, "tests");
 results = runtests(testsFolder, IncludeSubfolders=true, Tag="Unit");
+
+% on GitHub: show each failed test class with its tests and its first error on the page of the run;
+% the log itself is long and needs signing in. GitHub shows at most 10 messages of a step
+if strcmp(getenv('GITHUB_ACTIONS'), 'true')
+    failedResults = results([results.Failed]);
+    failedClasses = extractBefore(string({failedResults.Name}), "/");
+    for className = unique(failedClasses, 'stable')
+        classResults = failedResults(failedClasses == className);
+        message = strjoin([string({classResults.Name}), ""], newline);
+        if ~isempty(classResults(1).Details.DiagnosticRecord)
+            message = message + extractBefore(pad(string(classResults(1).Details.DiagnosticRecord(1).Report), 2000), 2001);
+        end
+        message = replace(strip(message), ["%", char(13), newline], ["%25", "%0D", "%0A"]);
+        fprintf('\n::error title=%s::%s\n', className, message);
+    end
+end
 assert(~any([results.Failed]), sprintf('%d unit test(s) failed', sum([results.Failed])));
 end
 

@@ -511,8 +511,8 @@ classdef StitchLayoutTest < matlab.unittest.TestCase
         end
 
         function filenamePattern_namesWhatIsMissing(testCase)
-            missingY    = filenamePatternError({'C:\data\tile_x01.tif'});
-            missingBoth = filenamePatternError({'C:\data\tile_r1c1.tif'});
+            missingY    = filenamePatternError({fullfile(tempdir, 'tile_x01.tif')});
+            missingBoth = filenamePatternError({fullfile(tempdir, 'tile_r1c1.tif')});
 
             identifier = 'utils:stitch:buildLayoutFilenamePattern:missingToken';
             testCase.verifyEqual(missingY.identifier, identifier);
@@ -523,7 +523,7 @@ classdef StitchLayoutTest < matlab.unittest.TestCase
 
         function filenamePattern_zInOnlySomeNamesIsRefused(testCase)
             mixedZ = filenamePatternError( ...
-                {'C:\data\a_z01_x01_y01.tif', 'C:\data\b_x01_y02.tif'});
+                {fullfile(tempdir, 'a_z01_x01_y01.tif'), fullfile(tempdir, 'b_x01_y02.tif')});
 
             testCase.verifyEqual(mixedZ.identifier, ...
                 'utils:stitch:buildLayoutFilenamePattern:mixedZ');

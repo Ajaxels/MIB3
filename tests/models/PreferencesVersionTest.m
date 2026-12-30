@@ -13,10 +13,11 @@ classdef PreferencesVersionTest < matlab.unittest.TestCase
 %                        only the fields the running version already has
 %
 % These tests deliberately use the real ``Preferences = 'saved'`` path, which
-% reads mib3.mat from utils.getPrefDir(). USERPROFILE and APPDATA are redirected
-% to a temp folder for the duration of each test method, so the developer's own
-% preferences and statistics are never read or written. Every test restores the
-% environment through addTeardown, including on failure.
+% reads mib3.mat from utils.getPrefDir(). USERPROFILE and APPDATA (HOME
+% and XDG_DATA_HOME on Linux and macOS) are redirected to a temp folder for the
+% duration of each test method, so the developer's own preferences and statistics
+% are never read or written. Every test restores the environment through
+% addTeardown, including on failure.
 
     properties (Constant)
         NewVersion = 'ver. 2026.09 / 20.08.2026 (preview)'   % 2026.09
@@ -157,10 +158,10 @@ classdef PreferencesVersionTest < matlab.unittest.TestCase
         function sandbox = useSandbox(testCase)
             % redirect the preferences and statistics folders into a temp tree
             % for this test method, and restore the environment afterwards
-            originalUserProfile = getenv('USERPROFILE');
-            originalAppData     = getenv('APPDATA');
-            testCase.addTeardown(@() setenv('USERPROFILE', originalUserProfile));
-            testCase.addTeardown(@() setenv('APPDATA', originalAppData));
+            % (Windows: USERPROFILE and APPDATA; Linux and macOS: HOME and XDG_DATA_HOME)
+            for variableName = {'USERPROFILE', 'APPDATA', 'HOME', 'XDG_DATA_HOME'}
+                testCase.addTeardown(@setenv, variableName{1}, getenv(variableName{1}));
+            end
 
             sandbox = fullfile(tempname, 'mibPrefs');
             mkdir(fullfile(sandbox, 'Matlab'));
@@ -169,6 +170,8 @@ classdef PreferencesVersionTest < matlab.unittest.TestCase
 
             setenv('USERPROFILE', sandbox);
             setenv('APPDATA', fullfile(sandbox, 'AppData'));
+            setenv('HOME', sandbox);
+            setenv('XDG_DATA_HOME', fullfile(sandbox, 'AppData'));
         end
 
         function model = buildQuietly(testCase, mibVersion)

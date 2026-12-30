@@ -384,7 +384,7 @@ void mexFunction(int nlhs, mxArray *plhs[],
     //---------------------------
     int numelements   = mxGetNumberOfElements(prhs[0]) ;
     int numdims = mxGetNumberOfDimensions(prhs[0]) ;
-    dims  = (int*)mxGetDimensions(prhs[0]) ;
+    dims  = mxGetDimensions(prhs[0]) ;
     imgbytes  = (unsigned char*)mxGetData(prhs[0]) ;//mxGetData returns a void pointer, so cast it
     width = dims[1]; height = dims[0];//Note: first dimension provided is height and second is width
     sz = width*height;

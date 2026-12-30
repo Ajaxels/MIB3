@@ -1,0 +1,112 @@
+# Compiles the MEX files of MIB3 for Linux and macOS (Apple silicon), tests them and offers them for
+# download. Nothing is committed: unpack the downloaded files over the repository and commit them.
+# No license token is needed, see tests.yml.
+# Started by hand from the Actions tab, and by a push that changes this file or the compile script.
+
+name: MEX files
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'deployment/mib3_compile_c_files.m'
+      - '.github/workflows/mex.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # the oldest systems that GitHub offers: a MEX file does not load on a Linux that is older
+          # than the one it was compiled on. GitHub removes ubuntu-22.04 on 17.04.2027
+          - name: Linux
+            os: ubuntu-22.04
+            mexext: mexa64
+          - name: macOS
+            os: macos-15
+            mexext: mexmaca64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      # the Random Forest classifier needs a compiler with the plain name "gfortran";
+      # the macOS computers of GitHub have only gfortran-13, gfortran-14, ...
+      - name: Prepare gfortran
+        run: |
+          if ! command -v gfortran; then
+            if [ "$RUNNER_OS" = "macOS" ]; then
+              ln -s "$(ls /opt/homebrew/bin/gfortran-* | sort -V | tail -1)" /opt/homebrew/bin/gfortran
+            else
+              sudo apt-get update && sudo apt-get install -y gfortran
+            fi
+          fi
+          gfortran --version
+
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: R2026a
+          products: >
+            Image_Processing_Toolbox
+            Computer_Vision_Toolbox
+            Deep_Learning_Toolbox
+            Parallel_Computing_Toolbox
+            Statistics_and_Machine_Learning_Toolbox
+
+      - name: Compile
+        uses: matlab-actions/run-command@v3
+        with:
+          command: |
+            mex -setup C
+            mex -setup C++
+            run(fullfile('deployment', 'mib3_compile_c_files.m'))
+
+      # "new" are the files that the repository does not have yet, without those that MIB3 does not use
+      - name: Collect the files
+        run: |
+          mkdir new all
+          git ls-files --others --exclude-standard "mib/*.$MEXEXT" \
+            | grep -v -e RF_Reg_C -e slicomex > new.txt || true
+          find mib -name "*.$MEXEXT" > all.txt
+          if [ -s new.txt ]; then tar -cf - -T new.txt | tar -xf - -C new; fi
+          tar -cf - -T all.txt | tar -xf - -C all
+          echo "New files:"; cat new.txt
+          echo "Oldest system on which the new files load:"
+          while read -r file; do
+            if [ "$RUNNER_OS" = "macOS" ]; then
+              echo "$file: macOS $(otool -l "$file" | awk '/minos/ {print $2}')"
+            else
+              echo "$file: $(objdump -T "$file" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+            fi
+          done < new.txt
+        env:
+          MEXEXT: ${{ matrix.mexext }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mex-new-${{ matrix.name }}
+          path: new
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mex-all-${{ matrix.name }}
+          path: all
+
+      # a skipped test means that its MEX file is missing, so all tests have to pass
+      - name: Test the MEX files
+        uses: matlab-actions/run-command@v3
+        with:
+          command: |
+            openProject(pwd);
+            addpath('tests');
+            results = runtests({'tests/io/AmiraMeshRleTest.m', 'tests/io/ZarrPinNativeLibraryTest.m', ...
+                'tests/deepmib/StarDistTest.m', 'tests/utils/RandomForestMexTest.m'}, 'Tag', 'Unit');
+            disp(table(results));
+            assert(all([results.Passed]), 'Some tests failed or were skipped, see the list above');

@@ -110,7 +110,7 @@ void mexFunction( int nlhs, mxArray *plhs[],
     }
     
     int ndim=2;
-    int dims_ntest[]={ntest,1};
+    mwSize dims_ntest[]={(mwSize)ntest,1};
     plhs[0] = mxCreateNumericArray(ndim, dims_ntest, mxINT32_CLASS, mxREAL);
     
     dims_ntest[0]=nclass;
@@ -141,7 +141,7 @@ void mexFunction( int nlhs, mxArray *plhs[],
    
     if (DEBUG_ON) { 
         mexPrintf("\n\n\nntest %d\n",ntest);
-        mexPrintf("ndim=%d, dims_ntest={%d,%d}\n",ndim,dims_ntest[0],dims_ntest[1]);
+        mexPrintf("ndim=%d, dims_ntest={%d,%d}\n",ndim,(int)dims_ntest[0],(int)dims_ntest[1]);
         mexPrintf("p_size %d, n_size %d\n",p_size,n_size);fflush(stdout);
         mexPrintf("ntree %d\n",ntree);
         mexPrintf("nclass %d\n",nclass);

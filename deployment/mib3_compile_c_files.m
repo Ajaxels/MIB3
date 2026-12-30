@@ -170,7 +170,7 @@ else
     results(end).message = 'needs the Teem library, see mib/external/nrrd/compilethis.m';
 end
 
-if ~isempty(rfsubObject) && startsWith(rfsubObject, tempdir)
+if ~isempty(rfsubObject) && ~ispc   % on Windows it is the precompiled file of the repository
     delete(rfsubObject);
 end
 

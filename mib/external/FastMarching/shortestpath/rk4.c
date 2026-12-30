@@ -16,25 +16,25 @@
  * Function is written by D.Kroon University of Twente (July 2008)
  */
 
-__inline int mindex2(int x, int y, int sizx)  { return y*sizx+x;}
-__inline int mindex3(int x, int y, int z, int sizx, int sizy)  { return z*sizy*sizx+y*sizx+x;}
+static __inline int mindex2(int x, int y, int sizx)  { return y*sizx+x;}
+static __inline int mindex3(int x, int y, int z, int sizx, int sizy)  { return z*sizy*sizx+y*sizx+x;}
 
 
-__inline int checkBounds2d( double *point, int *Isize) {
+static __inline int checkBounds2d( double *point, int *Isize) {
     if((point[0]<0)||(point[1]<0)||(point[0]>(Isize[0]-1))||(point[1]>(Isize[1]-1))) { return false; }
     return true;
 }
 
-__inline int checkBounds3d( double *point, int *Isize) {
+static __inline int checkBounds3d( double *point, int *Isize) {
     if((point[0]<0)||(point[1]<0)||(point[2]<0)||(point[0]>(Isize[0]-1))||(point[1]>(Isize[1]-1))||(point[2]>(Isize[2]-1))) { return false; }
     return true;
 }
 
-__inline double norm2(double *a) { return sqrt(a[0]*a[0]+a[1]*a[1]); }
-__inline double norm3(double *a) { return sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]); }
+static __inline double norm2(double *a) { return sqrt(a[0]*a[0]+a[1]*a[1]); }
+static __inline double norm3(double *a) { return sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]); }
 
 
-__inline void interpgrad2d(double *Ireturn, double *I, int *Isize, double *point) {
+static __inline void interpgrad2d(double *Ireturn, double *I, int *Isize, double *point) {
     /*  Linear interpolation variables */
     int xBas0, xBas1, yBas0, yBas1;
     double perc[4]={0, 0, 0, 0};

@@ -176,10 +176,10 @@ classdef PreferencesOverrideTest < matlab.unittest.TestCase
         function mibPath = useSandbox(testCase)
             % redirect the preferences and statistics folders into a temp tree,
             % and return a folder that stands in for the MIB program folder
-            originalUserProfile = getenv('USERPROFILE');
-            originalAppData     = getenv('APPDATA');
-            testCase.addTeardown(@() setenv('USERPROFILE', originalUserProfile));
-            testCase.addTeardown(@() setenv('APPDATA', originalAppData));
+            % (Windows: USERPROFILE and APPDATA; Linux and macOS: HOME and XDG_DATA_HOME)
+            for variableName = {'USERPROFILE', 'APPDATA', 'HOME', 'XDG_DATA_HOME'}
+                testCase.addTeardown(@setenv, variableName{1}, getenv(variableName{1}));
+            end
 
             sandbox = fullfile(tempname, 'mibPrefs');
             mkdir(fullfile(sandbox, 'Matlab'));
@@ -193,6 +193,8 @@ classdef PreferencesOverrideTest < matlab.unittest.TestCase
 
             setenv('USERPROFILE', sandbox);
             setenv('APPDATA', fullfile(sandbox, 'AppData'));
+            setenv('HOME', sandbox);
+            setenv('XDG_DATA_HOME', fullfile(sandbox, 'AppData'));
         end
 
         function model = buildModel(~, mibPath, preferencesMode)
