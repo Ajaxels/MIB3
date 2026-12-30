@@ -29,7 +29,7 @@
 PROJECT_ROOT = string(fileparts(fileparts(mfilename('fullpath'))));
 OS_ID = 'win_runtime';
 
-% the version (release "2027.01.00", development build "2027.01.58") is written
+% the version (release "2027.01", development build "2027.01.58") is written
 % down only in mib/+utils/getMibVersion.m; the web-update file uses the numeric form 2027.0158
 
 % the same source deploymentScript_Win.m used for the compiled exe. The Store
@@ -48,7 +48,7 @@ DISPLAY_NAME = "Microscopy Image Browser";
 DESCRIPTION = "Processing, segmentation and visualization of multidimensional microscopy datasets";
 
 % The Store wants Major.Minor.Build.Revision, each part 0-65535, Revision 0:
-% "2027.01.58" -> 2027.1.58.0, "2027.01.00" -> 2027.1.0.0, "2026.10" -> 2026.10.0.0
+% "2027.01.58" -> 2027.1.58.0, "2027.01" -> 2027.1.0.0
 versionParts = str2double(split(VERSION, "."));
 if ~ismember(numel(versionParts), [2, 3]) || any(isnan(versionParts)) || ...
         any(versionParts ~= round(versionParts)) || any(versionParts > 65535)

@@ -1,0 +1,60 @@
+# Runs the code check and the unit tests ("buildtool check test") on Windows, Linux and macOS.
+# No license token is needed: MathWorks licenses MATLAB and its toolboxes automatically for public
+# repositories. Only MATLAB Compiler needs the token, and it is not used here.
+# Runs when a push to master changes the code or the tests; can also be started from the Actions tab.
+
+name: Tests
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'mib/**'
+      - 'tests/**'
+      - 'buildfile.m'
+      - '.github/workflows/tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false      # a failure on one system does not stop the other two
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: Linux
+            os: ubuntu-latest
+          - name: macOS (Apple silicon)
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      # the list of products: step 3.5 of deployment/release_checklist.md, without MATLAB Compiler
+      - uses: matlab-actions/setup-matlab@v3
+        with:
+          release: R2026a
+          products: >
+            Image_Processing_Toolbox
+            Computer_Vision_Toolbox
+            Deep_Learning_Toolbox
+            Parallel_Computing_Toolbox
+            Statistics_and_Machine_Learning_Toolbox
+            Medical_Imaging_Toolbox
+            Computer_Vision_Toolbox_Model_for_SOLOv2_Instance_Segmentation
+            Deep_Learning_Toolbox_Converter_for_ONNX_Model_Format
+            Deep_Learning_Toolbox_Converter_for_TensorFlow_models
+
+      - uses: matlab-actions/run-build@v3
+        with:
+          tasks: check test

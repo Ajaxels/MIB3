@@ -1105,7 +1105,11 @@ classdef VolRenApp < handle
             % Input Arguments:
             %   - **event** - [event] UI callback event; ``event.Source.Tag`` selects the action:
             %
-            %     - ``'surfaceTable_cm_saveSurface'`` - save the selected surface to an STL file
+            %     - ``'surfaceTable_cm_saveSurface'`` - save each selected surface to its own STL
+            %       file. The vertices are in the scaled coordinates of the viewer (voxel index
+            %       times pixel size), so surfaces saved to separate files keep their relative
+            %       positions. The mesh comes from ``extractIsosurface`` of Medical Imaging
+            %       Toolbox when it is available and from the slower ``isosurface`` otherwise
             %     - ``'surfaceTable_cm_showSurface'`` - tick *Show* of the selected surfaces and
             %       render them (also clears *Hide all*)
             %     - ``'surfaceTable_cm_hideSurface'`` - untick *Show* of the selected surfaces and
@@ -1131,11 +1135,25 @@ classdef VolRenApp < handle
                     % make waitbar
                     pwb = core.PoolWaitbar(numel(obj.surfaceTableIndex), sprintf('Exporting surface(s)\nPlease wait...'), obj.view.gui, 'Export surfaces', true);
 
+                    % from Medical Imaging Toolbox, several times faster than isosurface
+                    useExtractIsosurface = exist('extractIsosurface', 'file') > 0;
+
                     for surfIndex = 1:numel(obj.surfaceTableIndex)
                         surfId = obj.surfaceTableIndex(surfIndex);
                         pwb.updateText(sprintf('Exporting %s surface\nPlease wait...', obj.view.handles.surfaceTable.Data{surfId,2}));
 
-                        [fv.faces, fv.vertices] = extractIsosurface(obj.surfList{surfId}.Data, 0.5);
+                        if useExtractIsosurface
+                            [fv.faces, fv.vertices] = extractIsosurface(obj.surfList{surfId}.Data, 0.5);
+                        else
+                            % the empty margin closes objects that touch the edge of the block,
+                            % fliplr turns the triangles outwards as extractIsosurface does
+                            [fv.faces, fv.vertices] = isosurface(padarray(obj.surfList{surfId}.Data, [1 1 1]), 0.5);
+                            fv.faces = fliplr(fv.faces);
+                            fv.vertices = fv.vertices - 1;
+                        end
+                        % the mask is cropped to the object: put the surface back to its place
+                        % and scale it with the pixel size, as it is shown in the viewer
+                        fv.vertices = transformPointsForward(obj.surfList{surfId}.Transformation, double(fv.vertices));
                         outputFilename = fullfile(path, sprintf('%s_%s%s', filenameTemplate, obj.view.handles.surfaceTable.Data{surfId,2}, ext));
 
                         stlwrite(outputFilename, fv, 'FaceColor',obj.surfList{surfId}.Color*255);

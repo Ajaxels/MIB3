@@ -1,12 +1,19 @@
 %% UPDATE THE VERSION in mib/+utils/getMibVersion.m!
-%% UPDATE THE PATH!
 %% ADDONS:
 % - Computer Vision Toolbox Model for SOLOv2 Instance Segmentation
 % - Deep Learning Toolbox Converter for ONNX Model Format
 % - Deep Learning Toolbox Converter for TensorFlow Models
 
-PROJECT_ROOT = "c:\Matlab\MIB3\";  % <-- UPDATE THE PATH
-% the version (release "2027.01.00", development build "2027.01.58") is written
+% the MIB3 folder is taken from the location of this script, so it works on any
+% computer and on GitHub without editing. Run the whole script (F5): when only
+% a section or a selection is run, MATLAB does not know where the script is
+PROJECT_ROOT = string(fileparts(fileparts(mfilename('fullpath'))));
+if ~isfile(fullfile(PROJECT_ROOT, "mib", "mib3.m"))
+    error('deploymentScript:noProjectRoot', ...
+        'mib/mib3.m was not found in "%s", run the whole deployment script (F5) and not a part of it', PROJECT_ROOT);
+end
+
+% the version (release "2027.01", development build "2027.01.58") is written
 % down only in mib/+utils/getMibVersion.m; the web-update file uses the numeric form 2027.0158
 addpath(fullfile(PROJECT_ROOT, "mib"));
 [~, VERSION] = utils.getMibVersion();

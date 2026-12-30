@@ -31,8 +31,9 @@ function mib3_compile_c_files()
 %     the MEX file does not depend on the gfortran runtime. Without gfortran
 %     the two targets are skipped.
 %   - **NRRD reader** (``nrrdLoadWithMetadata``) needs the Teem library, see
-%     ``mib/external/nrrd/compilethis.m``; it is always skipped. macOS does not
-%     need it: ``io.loaders.NrrdLoader`` reads NRRD with ``nhdr_nrrd_read`` there.
+%     ``mib/external/nrrd/compilethis.m``; it is always skipped. Linux and
+%     macOS do not need it: ``io.loaders.NrrdLoader`` reads NRRD with
+%     ``nhdr_nrrd_read`` there.
 %   - **StarDist** (``stardistMex``, used by ``deepmib.stardist.nms`` and
 %     ``deepmib.stardist.computeTargets``) links ``-lut`` for Ctrl+C handling and
 %     is single-threaded: StarDist's OpenMP pragmas stay in the source but are not
@@ -163,8 +164,8 @@ end
 results(end+1).group = 'NRRD reader';
 results(end).file = fullfile('mib', 'external', 'nrrd', ['nrrdLoadWithMetadata.' mexext]);
 results(end).status = 'skipped';
-if ismac
-    results(end).message = 'not needed on macOS, MIB3 reads NRRD files with MATLAB code there';
+if ~ispc
+    results(end).message = 'not needed on Linux and macOS, MIB3 reads NRRD files with MATLAB code there';
 else
     results(end).message = 'needs the Teem library, see mib/external/nrrd/compilethis.m';
 end

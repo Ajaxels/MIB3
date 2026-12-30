@@ -190,7 +190,8 @@ List of widgets for tweaking visualization settings:
 - <label class="widget widget-checkbox">Show</label>: toggle show/hide the selected surface.
 - <label class="widget widget-checkbox">Wire</label>: toggle wireframe visualization.
 - <span class="widget widget-dropdown">Additional settings via right mouse click</span>:
-  - **Save surface(s)**: export selected surface(s) to SLT format.
+  - **Save surface(s)**: export each selected surface to its own STL file. The size and position
+    of the surfaces follow the pixel size of the dataset.
   - **Remove surface(s)**: remove the selected surface from the 3D viewer.
 
 <label class="widget widget-checkbox">Hide all</label>: toggle show/hide all surfaces from the view

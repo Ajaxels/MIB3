@@ -6,11 +6,12 @@ Image Browser", Store ID `9NPH3CQ79HL6`. Findings and background:
 
 ## Every release
 
-1. Set the version in `mib/+utils/getMibVersion.m` only. Scheme `year.MM.NN`: a release is
-   `2027.01.00`, the development builds after it are `2027.01.01`, `2027.01.02`, ..., the next
-   release is e.g. `2027.05.00`. The Store accepts only increasing versions: a fixed release takes
+1. Set the version in `mib/+utils/getMibVersion.m` only. A release is `year.MM`, e.g.
+   `2027.01`, the development builds after it are `2027.01.01`, `2027.01.02`, ..., the next
+   release is e.g. `2027.05`. The Store accepts only increasing versions: a fixed release takes
    the next build number.
-2. Website `web-update3/mib3_*.txt`, line 1: numeric form (`2027.0100` for `2027.01.00`).
+2. Website `web-update3/mib3_*.txt`, line 1: `2027.01` for the release `2027.01`, `2027.0101` for the build
+   `2027.01.01`.
 3. In MATLAB R2026a run:
    - `deployment/deploymentScript_Win_runtime.m` -> `deployed\win_runtime\files` (`RUNTIME_ROOT`
      in it must point to the MATLAB Runtime of the same release)

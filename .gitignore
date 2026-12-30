@@ -54,6 +54,10 @@ graphify-out/manifest.json
 graphify-out/cost.json
 # cache/ can be committed for speed, or skipped to keep the repo small
 graphify-out/cache/
+# intermediate files of a graphify run (.graphify_analysis.json and .graphify_labels.json are tracked)
+graphify-out/.graphify_ast.json
+graphify-out/.graphify_detect.json
+graphify-out/.graphify_extract.json
 # a graphify run from inside mib/ creates a second, cache-only output folder
 mib/graphify-out/
 
@@ -72,3 +76,9 @@ development
 # Personal and unreleased plugins, also excluded from compiled builds by
 # EXCLUDE_PLUGINS in deployment/deploymentScript_*.m. No trailing slash, as above.
 mib/plugins/MyPlugins
+
+# Preferences override files of single computers, see mib/mib3_override_params.md
+mib/mib3_prefs_override_*.json
+
+# Claude Code session settings created when it is started from tests/
+tests/.claude/

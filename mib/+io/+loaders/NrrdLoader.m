@@ -266,7 +266,7 @@ classdef NrrdLoader < io.loaders.BaseImageLoader
             %      [img, imginfo] = obj.loadImages(files, imginfo, options)
             %
             % This method loads actual image data.
-            % It uses ``nrrdLoadWithMetadata`` (Linux/Win) or ``nhdr_nrrd_read`` (Mac)
+            % It uses ``nrrdLoadWithMetadata`` (Windows) or ``nhdr_nrrd_read`` (Linux/Mac)
             % and handles dimension permutation.
             %
             % Input Arguments:
@@ -355,11 +355,11 @@ classdef NrrdLoader < io.loaders.BaseImageLoader
                     if isSection && obj.isRawEncoded(files(fnIndex).filename)
                         I.data = obj.readRawSlices(files(fnIndex).filename, files(fnIndex).zMin, files(fnIndex).zMax);
                         isSection = false;
-                    elseif ~ismac
-                        % Windows/Linux, faster
+                    elseif ispc
+                        % Windows, faster; the MEX file exists only for Windows
                         I = nrrdLoadWithMetadata(files(fnIndex).filename);
                     else
-                        % Mac, slower
+                        % Linux/Mac, slower
                         I = nhdr_nrrd_read(files(fnIndex).filename, 1);
                     end
                 catch err

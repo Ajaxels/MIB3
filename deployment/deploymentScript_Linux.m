@@ -1,11 +1,18 @@
 %% UPDATE THE VERSION in mib/+utils/getMibVersion.m!
-%% UPDATE THE PATH!
 %% ADDONS:
 % - Computer Vision Toolbox Model for SOLOv2 Instance Segmentation
 % - Deep Learning Toolbox Converter for ONNX Model Format
 % - Deep Learning Toolbox Converter for TensorFlow Models
 
-PROJECT_ROOT = "/users/belevich/Desktop/MIB3";   % <-- UPDATE THE PATH
+% the MIB3 folder is taken from the location of this script, so it works on any
+% computer and on GitHub without editing. Run the whole script (F5): when only
+% a section or a selection is run, MATLAB does not know where the script is
+PROJECT_ROOT = string(fileparts(fileparts(mfilename('fullpath'))));
+if ~isfile(fullfile(PROJECT_ROOT, "mib", "mib3.m"))
+    error('deploymentScript:noProjectRoot', ...
+        'mib/mib3.m was not found in "%s", run the whole deployment script (F5) and not a part of it', PROJECT_ROOT);
+end
+
 % the version (e.g. "2026.11.43") is written down only in mib/+utils/getMibVersion.m
 % web-update version stays as 2026.1143
 
@@ -14,6 +21,28 @@ addpath(fullfile(PROJECT_ROOT, "mib"));
 VERSION = string(VERSION);
 OS_ID = 'linux';
 SHOW_TERMINAL = true;
+
+% Every MEX function shipped for Windows must also exist for Linux, otherwise
+% the compiled application fails only when the tool that needs it is used.
+% They are built with deployment/mib3_compile_c_files.m. Not needed on Linux:
+% nrrdLoadWithMetadata (NRRD is read with nhdr_nrrd_read), maxflowmex
+% (superseded by maxflowmex_v222), slicomex (not used) and
+% mexRF_train/mexRF_predict (Random Forest regression, not used).
+MEX_NOT_NEEDED = ["nrrdLoadWithMetadata", "maxflowmex", "slicomex", "mexRF_train", "mexRF_predict"];
+windowsMexFiles = dir(fullfile(PROJECT_ROOT, "mib", "**", "*.mexw64"));
+missingMexFiles = strings(0);
+for mexIndex = 1:numel(windowsMexFiles)
+    [~, mexName] = fileparts(windowsMexFiles(mexIndex).name);
+    if ismember(mexName, MEX_NOT_NEEDED); continue; end
+    if ~isfile(fullfile(windowsMexFiles(mexIndex).folder, mexName + ".mexa64"))
+        missingMexFiles(end+1) = fullfile(windowsMexFiles(mexIndex).folder, mexName + ".mexa64"); %#ok<SAGROW>
+    end
+end
+if ~isempty(missingMexFiles)
+    warning('deploymentScript:missingMex', ...
+        'These MEX files are missing for Linux, the tools that use them will not work:\n%s', ...
+        join("  " + missingMexFiles, newline));
+end
 
 % Plugin folders under mib/plugins that must not be shipped, e.g. personal
 % or unreleased plugins. compiler.build.StandaloneApplicationOptions has no

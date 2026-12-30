@@ -15,7 +15,7 @@ function [mibVersion, versionText] = getMibVersion()
 % application itself. The deployment scripts (``deployment/deploymentScript_*.m``,
 % ``deployment/packageMsix_Win.m``) read ``versionText`` from here too, so the
 % compiled exe, the installer and the Microsoft Store package carry the same
-% number as theunning MIB.
+% number as the running MIB.
 %
 % .. warning::
 %
@@ -30,12 +30,12 @@ function [mibVersion, versionText] = getMibVersion()
 %
 % ATTENTION! it is important to have the version number between "ver." and "/"
 %
-% - Syntax since 2026.12: ``year.MM.NN``, followed by the build date.
-%   ``year.MM`` names the release, ``NN`` (00-99) is the build number: a release
-%   is ``NN = 00`` (``ver. 2027.01.00 / 15.01.2027``) and every development
-%   build until the next release takes the next running number
-%   (``ver. 2027.01.58 / 03.04.2027``); the next release starts again at
-%   ``00`` (``2027.05.00``). The version need not match the date. Numerically
+% - Syntax since 2026.12: a release is ``year.MM``, followed by the build date
+%   (``ver. 2027.01 / 15.01.2027``). Every development build or fix until the
+%   next release adds a running two-digit build number ``NN`` (01-99),
+%   ``year.MM.NN`` (``ver. 2027.01.58 / 03.04.2027``); the next release is
+%   again without it (``2027.05``). A release written as ``2027.01.00`` is the
+%   same version as ``2027.01``. The version need not match the date. Numerically
 %   ``2027.01.58`` is ``2027.0158``, see :func:`utils.getMibVersionNumberic`;
 %   it must grow with every build, because the Microsoft Store refuses a
 %   package version that is not higher than the last upload, and at most 99
@@ -71,15 +71,18 @@ arguments (Output)
 end
 
 % ATTENTION! it is important to have the version number between "ver." and "/"
-% Syntax: "ver. 2027.01.00 / 15.01.2027" for the release 2027.01, then
-% "ver. 2027.01.01", "ver. 2027.01.02", ... for the development builds after it
+% Syntax: 
+% "ver. 2026.12 / 30.12.2026" for the releases as 2026.12, then
+% "ver. 2026.12.51 / 15.01.2027" for the development updates of release 2026.12 
+%       Website update check version: mib3_*.txt -> 2026.1251
+
 % This is the ONLY place where the version string may be edited: mib3.m, the
 % default value of the mibVersion argument of models.MibModel and the deployment
 % scripts all read it from here, and a second copy that falls behind makes MIB
 % discard the preferences saved by the newer version (see
 % models.MibModel.initializePreferences)
 
-mibVersion = 'ver. 2026.11.52 / 25.12.2026';
+mibVersion = 'ver. 2026.12 / 30.12.2026';
 
 versionStart = strfind(mibVersion, 'ver.');
 versionEnd = strfind(mibVersion, '/');
