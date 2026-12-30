@@ -139,9 +139,30 @@ buildOpts.ExecutableVersion = VERSION;
 buildOpts.SupportPackages = "autodetect";  % none, autodetect
 buildOpts.TreatInputsAsNumeric = false;
 
+% The ONNX converter of R2026a stops every build on macOS: in ONNXPackageInfo.m,
+% which tells MATLAB Compiler what to include, one file name is a string and not
+% a character vector ("Error using cell/union ... must be cell arrays of character
+% vectors"). A corrected copy is placed in front of it on the path during the
+% build, the MATLAB installation is not changed. Without the converter, or when
+% MathWorks has corrected the file, nothing is done.
+onnxFixFolder = "";
+onnxInfoFile = which('matlab.addons.internal.ONNXPackageInfo');
+if ~isempty(onnxInfoFile)
+    onnxInfoText = fileread(onnxInfoFile);
+    if contains(onnxInfoText, '"onnxmex.mex"+macArch')
+        onnxFixFolder = fullfile(tempdir, "MIB3_build_staging", "onnx_fix");
+        onnxFixTarget = fullfile(onnxFixFolder, "+matlab", "+addons", "+internal");
+        if ~isfolder(onnxFixTarget); mkdir(onnxFixTarget); end
+        writelines(replace(onnxInfoText, '"onnxmex.mex"+macArch', '[''onnxmex.mex'' macArch]'), ...
+            fullfile(onnxFixTarget, "ONNXPackageInfo.m"));
+        addpath(onnxFixFolder);
+    end
+end
+
 % On macOS there is no standaloneWindowsApplication - standaloneApplication
 % makes the MIB3.app bundle
 buildResult = compiler.build.standaloneApplication(buildOpts);
+if strlength(onnxFixFolder) > 0; rmpath(onnxFixFolder); end
 
 % Create package options object, set package properties and package.
 packageOpts = compiler.package.InstallerOptions(buildResult);
