@@ -14,7 +14,7 @@ This file is a summary. The full license texts are distributed with MIB under
   mib/licenses/LICENSE_MIB_for_MATLAB    - GNU GPL v3, applies to the MIB source code
   mib/licenses/LICENSE_MIB_Standalone    - terms for the compiled standalone application
   mib/licenses/MATLAB_license.txt        - MathWorks, Inc. Software License Agreement
-  mib/licenses/MATLAB_MCR_license.txt    - MATLAB Runtime (MCR) license
+  mib/licenses/matlabruntime_license_agreement.pdf - MATLAB Runtime license
 
 Licenses of the third-party packages bundled with MIB are stored next to those
 packages in `mib/external/` (individual `*_license.txt` files and per-package
@@ -53,10 +53,14 @@ terms above:
     Runtime solely to run compiled applications such as MIB, and forbids
     modifying, reverse engineering or redistributing the Runtime on its own;
   - the applicable parts of the MathWorks, Inc. Software License Agreement;
-  - NO COMMERCIAL USE: the standalone version is compiled under an Academic
-    MATLAB license, therefore using these binaries for commercial purposes is
-    prohibited. This restriction comes from the build toolchain, not from MIB;
-    the source code itself remains GPL v3 and carries no such limitation.
+  - NO COMMERCIAL USE: the standalone versions of MIB distributed by the
+    University of Helsinki are compiled with an academic MATLAB license. They
+    may be used only for teaching and non-commercial academic research;
+    commercial use is not allowed.
+    This limit comes from the MATLAB license used for compiling, not from MIB.
+    The MIB source code is available under GPL v3 and may also be used for
+    commercial work, when it is run in MATLAB or compiled with a MATLAB
+    license that permits commercial use.
 
 The standalone version is provided "as is", without warranty of any kind.
 

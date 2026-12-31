@@ -3,8 +3,18 @@ By using the deployed compiled, standalone version of Microscopy Image Browser (
 - the disclaimer below
 - the MATLAB Compiler Runtime (MCR) libraries license
 - applicable parts of the MathWorks, Inc. Software License Agreement
-- as Microscopy Image Browser (MIB) was compiled using Academic license, its usage for for commercial purposes is prohibited
+- the terms of use below
 The corresponding license files are also included into the MIB distribution under MIB/licenses directory.
+
+Terms of use
+The standalone versions of MIB distributed by the University of Helsinki are
+compiled with an academic MATLAB license. They may be used only for teaching
+and non-commercial academic research; commercial use is not allowed.
+
+This limit comes from the MATLAB license used for compiling, not from MIB. The
+MIB source code is available under GPL v3 and may also be used for commercial
+work, when it is run in MATLAB or compiled with a MATLAB license that permits
+commercial use.
 
 Developed during 2010-2026 by
 Core developer:
